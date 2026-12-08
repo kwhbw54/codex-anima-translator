@@ -1,4 +1,5 @@
 #include "chat_history.h"
+#include "chat_translation.h"
 #include "overlay.h"
 #include "synthetic_replay.h"
 
@@ -14,8 +15,35 @@
 #include <QtTest>
 
 #include <array>
+#include <utility>
 
 namespace {
+
+struct SyntheticReception {
+    cact::ChatHistory history;
+    cact::SyntheticTranslationBackend backend;
+    cact::ChatTranslation translation = {history, backend};
+};
+
+class ControlledTranslationBackend final : public cact::TranslationBackend {
+public:
+    struct Job {
+        quint64 id;
+        cact::TranslationRequest request;
+    };
+
+    void submit(quint64 id, cact::TranslationRequest request) override
+    {
+        jobs.append({id, std::move(request)});
+    }
+
+    void complete(int job, const QString &text, bool succeeded)
+    {
+        emit finished(jobs.at(job).id, text, succeeded);
+    }
+
+    QList<Job> jobs;
+};
 
 void wheel(QQuickWindow &window, QQuickItem &view, int angleDelta)
 {
@@ -46,6 +74,8 @@ private slots:
     void sharesHistoryWithIndependentWindows();
     void appliesChannelPreferencesIndependently();
     void followsNewMessagesUnlessBrowsingHistory();
+    void sharesTranslationAcrossWindows();
+    void boundsPendingTranslationsAndDropsEvictedResults();
     void restoresWindowPreferences();
     void keepsPrivateContentInMemory();
     void savesAllOpenWindowsWhenQuitting();
@@ -74,13 +104,14 @@ void OverlayTest::retainsNewestHistory()
 
 void OverlayTest::showsAndScrollsSyntheticChat()
 {
-    cact::ChatHistory history;
+    SyntheticReception demo;
+    auto &history = demo.history;
     QList<QQmlError> warnings;
     QQmlEngine engine;
     connect(&engine, &QQmlEngine::warnings, this,
             [&warnings](const QList<QQmlError> &errors) { warnings.append(errors); });
 
-    QVERIFY(cact::replaySyntheticChat(history));
+    QVERIFY(cact::replaySyntheticChat(demo.translation));
     cact::OverlayManager manager(engine, history);
     auto *window = manager.openWindow();
     QVERIFY(window);
@@ -95,8 +126,10 @@ void OverlayTest::showsAndScrollsSyntheticChat()
     QCOMPARE(history.data(first, cact::ChatHistory::SenderRole).toString(), QStringLiteral("Synthetic EN 1"));
     QCOMPARE(history.data(first, cact::ChatHistory::MessageRole).toString(),
              QStringLiteral("The group is ready to leave at the next bell."));
-    QCOMPARE(history.data(first, cact::ChatHistory::TranslationRole).toString(),
-             QStringLiteral("次の鐘が鳴ったら出発できます。"));
+    QTRY_COMPARE(history.data(first, cact::ChatHistory::TranslationRole).toString(),
+                 QStringLiteral("次の鐘が鳴ったら出発できます。"));
+    QTRY_COMPARE(history.index(1, 0).data(cact::ChatHistory::TranslationRole).toString(),
+                 QStringLiteral("準備ができたら広場で会いましょう。"));
     QCOMPARE(history.data(first, cact::ChatHistory::OriginRole).toInt(),
              static_cast<int>(cact::MessageOrigin::Synthetic));
 
@@ -128,8 +161,9 @@ void OverlayTest::showsAndScrollsSyntheticChat()
 
 void OverlayTest::sharesHistoryWithIndependentWindows()
 {
-    cact::ChatHistory history;
-    QVERIFY(cact::replaySyntheticChat(history));
+    SyntheticReception demo;
+    auto &history = demo.history;
+    QVERIFY(cact::replaySyntheticChat(demo.translation));
     const int initialCount = history.rowCount();
     QQmlEngine engine;
     cact::OverlayManager manager(engine, history);
@@ -241,14 +275,15 @@ void OverlayTest::appliesChannelPreferencesIndependently()
 
 void OverlayTest::followsNewMessagesUnlessBrowsingHistory()
 {
-    cact::ChatHistory history;
-    QVERIFY(cact::replaySyntheticChat(history));
+    SyntheticReception demo;
+    auto &history = demo.history;
+    QVERIFY(cact::replaySyntheticChat(demo.translation));
     const int before = history.rowCount();
     QQmlEngine engine;
     cact::OverlayManager manager(engine, history);
     bool appended = false;
     connect(&manager, &cact::OverlayManager::sampleRequested, this,
-            [&history, &appended] { appended = cact::appendSyntheticSample(history, 0); });
+            [&demo, &appended] { appended = cact::appendSyntheticSample(demo.translation, 0); });
     auto *first = manager.openWindow();
     auto *second = manager.openWindow();
     QVERIFY(first);
@@ -259,6 +294,7 @@ void OverlayTest::followsNewMessagesUnlessBrowsingHistory()
     auto *right = second->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
     QVERIFY(left);
     QVERIFY(right);
+    QTRY_VERIFY(!history.index(before - 1, 0).data(cact::ChatHistory::TranslationPendingRole).toBool());
     QTRY_VERIFY(left->property("atYEnd").toBool());
     QTRY_VERIFY(right->property("atYEnd").toBool());
     const auto tailPosition = right->property("contentY").toReal();
@@ -286,23 +322,99 @@ void OverlayTest::followsNewMessagesUnlessBrowsingHistory()
     auto *preferences = first->findChild<cact::OverlayPreferences *>();
     QVERIFY(preferences);
     preferences->setAutoFollow(false);
-    QVERIFY(cact::appendSyntheticSample(history, 1));
+    QVERIFY(cact::appendSyntheticSample(demo.translation, 1));
     QTRY_VERIFY(!left->property("atYEnd").toBool());
     QTRY_VERIFY(right->property("atYEnd").toBool());
     preferences->setAutoFollow(true);
     QTRY_VERIFY(left->property("atYEnd").toBool());
 
     for (int row = history.rowCount(); row < cact::ChatHistory::MaxEntries; ++row) {
-        QVERIFY(cact::appendSyntheticSample(history, static_cast<unsigned int>(row)));
+        QVERIFY(cact::appendSyntheticSample(demo.translation, static_cast<unsigned int>(row)));
     }
     QTRY_VERIFY(left->property("atYEnd").toBool());
     QTRY_VERIFY(right->property("atYEnd").toBool());
     wheel(*first, *left, 120);
-    QVERIFY(cact::appendSyntheticSample(history, 2));
+    QVERIFY(cact::appendSyntheticSample(demo.translation, 2));
     QCOMPARE(history.rowCount(), cact::ChatHistory::MaxEntries);
     QTRY_VERIFY(right->property("atYEnd").toBool());
     QVERIFY(!left->property("atYEnd").toBool());
     QVERIFY(left->property("browsingHistory").toBool());
+}
+
+void OverlayTest::sharesTranslationAcrossWindows()
+{
+    cact::ChatHistory history;
+    ControlledTranslationBackend backend;
+    cact::ChatTranslation translation(history, backend);
+    const cact::ChatEvent event{QStringLiteral("Synthetic sender"), QStringLiteral("Synthetic text")};
+    QVERIFY(translation.append(event, cact::TranslationLanguage::English));
+    QVERIFY(translation.append(event, cact::TranslationLanguage::English));
+    QCOMPARE(backend.jobs.size(), 2);
+    QVERIFY(backend.jobs.at(0).id != backend.jobs.at(1).id);
+    QCOMPARE(backend.jobs.at(0).request.text, event.message);
+    QCOMPARE(backend.jobs.at(1).request.target, cact::TranslationLanguage::Japanese);
+
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history);
+    auto *first = manager.openWindow();
+    auto *second = manager.openWindow();
+    QVERIFY(first);
+    QVERIFY(second);
+    QTRY_VERIFY(first->isExposed());
+    QTRY_VERIFY(second->isExposed());
+    auto *left = first->findChild<cact::OverlayPreferences *>();
+    auto *right = second->findChild<cact::OverlayPreferences *>();
+    QVERIFY(left);
+    QVERIFY(right);
+    QCOMPARE(backend.jobs.size(), 2);
+    QVERIFY(left->index(0, 0).data(cact::ChatHistory::TranslationPendingRole).toBool());
+    QVERIFY(right->index(0, 0).data(cact::ChatHistory::TranslationPendingRole).toBool());
+
+    const QString translated = QStringLiteral("合成の訳文");
+    backend.complete(1, translated, true);
+    backend.complete(0, {}, false);
+    backend.complete(1, QStringLiteral("Duplicate result"), true);
+    QVERIFY(left->index(0, 0).data(cact::ChatHistory::TranslationFailedRole).toBool());
+    QVERIFY(right->index(0, 0).data(cact::ChatHistory::TranslationFailedRole).toBool());
+    QCOMPARE(right->index(0, 0).data(cact::ChatHistory::MessageRole).toString(), event.message);
+    QCOMPARE(left->index(1, 0).data(cact::ChatHistory::TranslationRole).toString(), translated);
+    QCOMPARE(right->index(1, 0).data(cact::ChatHistory::TranslationRole).toString(), translated);
+    QVERIFY(!right->index(1, 0).data(cact::ChatHistory::TranslationPendingRole).toBool());
+
+    auto *third = manager.openWindow();
+    QVERIFY(third);
+    QTRY_VERIFY(third->isExposed());
+    QCOMPARE(backend.jobs.size(), 2);
+}
+
+void OverlayTest::boundsPendingTranslationsAndDropsEvictedResults()
+{
+    cact::ChatHistory history;
+    ControlledTranslationBackend backend;
+    cact::ChatTranslation translation(history, backend);
+    for (int number = 0; number < cact::ChatHistory::MaxEntries; ++number) {
+        QVERIFY(translation.append(
+            {QStringLiteral("Synthetic sender"), QString::number(number)}, cact::TranslationLanguage::Korean));
+    }
+    const QString overflow = QStringLiteral("Synthetic message while busy");
+    QVERIFY(translation.append({QStringLiteral("Synthetic sender"), overflow}, cact::TranslationLanguage::Korean));
+    QCOMPARE(history.rowCount(), cact::ChatHistory::MaxEntries);
+    QCOMPARE(backend.jobs.size(), cact::ChatHistory::MaxEntries);
+    const auto last = history.index(history.rowCount() - 1, 0);
+    QVERIFY(last.data(cact::ChatHistory::TranslationFailedRole).toBool());
+    QCOMPARE(last.data(cact::ChatHistory::MessageRole).toString(), overflow);
+
+    backend.complete(0, QStringLiteral("Result for an evicted message"), true);
+    const auto first = history.index(0, 0);
+    QCOMPARE(first.data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("1"));
+    QVERIFY(first.data(cact::ChatHistory::TranslationPendingRole).toBool());
+    QVERIFY(first.data(cact::ChatHistory::TranslationRole).toString().isEmpty());
+    backend.complete(1, QString(cact::ChatHistory::MaxFieldUnits + 1, u'x'), true);
+    QVERIFY(first.data(cact::ChatHistory::TranslationFailedRole).toBool());
+    QVERIFY(first.data(cact::ChatHistory::TranslationRole).toString().isEmpty());
+    QVERIFY(translation.append(
+        {QStringLiteral("Synthetic sender"), QStringLiteral("New request")}, cact::TranslationLanguage::Korean));
+    QCOMPARE(backend.jobs.size(), cact::ChatHistory::MaxEntries + 1);
 }
 
 void OverlayTest::restoresWindowPreferences()
@@ -312,8 +424,9 @@ void OverlayTest::restoresWindowPreferences()
     const QString path = directory.filePath(QStringLiteral("CACT/overlays.json"));
     const int world = static_cast<int>(cact::ChatChannel::World);
     const int guild = static_cast<int>(cact::ChatChannel::Guild);
-    cact::ChatHistory history;
-    QVERIFY(cact::replaySyntheticChat(history));
+    SyntheticReception demo;
+    auto &history = demo.history;
+    QVERIFY(cact::replaySyntheticChat(demo.translation));
 
     {
         QQmlEngine engine;

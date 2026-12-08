@@ -21,8 +21,10 @@ target_include_directories(cact_fixtures PUBLIC fixtures src)
 target_link_libraries(cact_fixtures PUBLIC Qt6::Core)
 
 add_library(cact_overlay_ui OBJECT
+    src/translation_backend.h
     src/ui/chat_history.cpp
     src/ui/chat_history.h
+    src/ui/chat_translation.cpp
     src/ui/overlay.cpp
     src/ui/overlay.h
     src/ui/overlay.qrc

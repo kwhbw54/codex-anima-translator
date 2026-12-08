@@ -1,4 +1,5 @@
 #include "chat_history.h"
+#include "chat_translation.h"
 #include "overlay.h"
 #include "synthetic_replay.h"
 
@@ -19,7 +20,9 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("CACT"));
     cact::ChatHistory history;
-    if (!cact::replaySyntheticChat(history)) {
+    cact::SyntheticTranslationBackend backend;
+    cact::ChatTranslation translation(history, backend);
+    if (!cact::replaySyntheticChat(translation)) {
         return 1;
     }
     QQmlEngine engine;
@@ -27,8 +30,8 @@ int main(int argc, char *argv[])
     const auto path = settingsDirectory.isEmpty() ? QString{} : settingsDirectory + QStringLiteral("/overlays.json");
     cact::OverlayManager windows(engine, history, path);
     unsigned int nextSample = 0;
-    QObject::connect(&windows, &cact::OverlayManager::sampleRequested, &app, [&history, &nextSample] {
-        if (cact::appendSyntheticSample(history, nextSample)) {
+    QObject::connect(&windows, &cact::OverlayManager::sampleRequested, &app, [&translation, &nextSample] {
+        if (cact::appendSyntheticSample(translation, nextSample)) {
             ++nextSample;
         }
     });

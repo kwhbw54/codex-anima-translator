@@ -1,6 +1,7 @@
 #pragma once
 
 #include "chat_event.h"
+#include "translation_backend.h"
 
 #include <QByteArray>
 #include <QByteArrayView>
@@ -14,12 +15,13 @@ QByteArray chatFrame(QByteArrayView sender, QByteArrayView message);
 
 struct DemoFrame {
     QByteArray bytes;
-    QString translation;
+    TranslationLanguage language;
     ChatChannel channel;
     MessageKind kind;
 };
 
 inline constexpr int DemoEntryCount = 36;
 DemoFrame demoFrame(int index);
+[[nodiscard]] QString demoTranslation(const TranslationRequest &request);
 
 } // namespace cact::fixture

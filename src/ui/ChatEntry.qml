@@ -6,6 +6,8 @@ Rectangle {
     required property string sender
     required property string message
     required property string translation
+    required property bool translationPending
+    required property bool translationFailed
     required property int channel
     required property var preferences
     readonly property var channelStyle: preferences.channels[channel]
@@ -52,11 +54,17 @@ Rectangle {
 
         Text {
             width: lines.width
-            text: root.translation
-            visible: root.translation.length > 0
+            text: {
+                if (root.translationPending)
+                    return qsTr("翻訳中")
+                if (root.translationFailed)
+                    return qsTr("翻訳できませんでした")
+                return root.translation
+            }
+            visible: text.length > 0
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: "#aee4d1"
+            color: root.translationFailed ? "#ffcc74" : "#aee4d1"
             font.family: root.preferences.effectiveFontFamily
             font.pixelSize: root.preferences.fontSize
         }

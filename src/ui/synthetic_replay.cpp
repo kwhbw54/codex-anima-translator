@@ -2,8 +2,10 @@
 
 #include "chat_history.h"
 #include "chat_stream.h"
+#include "chat_translation.h"
 #include "synthetic_chat.h"
 
+#include <QTimer>
 #include <QtLogging>
 
 #include <utility>
@@ -11,7 +13,7 @@
 namespace cact {
 namespace {
 
-bool replay(ChatHistory &history, int start, int count)
+bool replay(ChatTranslation &translation, int start, int count)
 {
     static_assert(fixture::DemoEntryCount <= ChatHistory::MaxEntries);
     constexpr ConnectionId connection = 1;
@@ -41,7 +43,7 @@ bool replay(ChatHistory &history, int start, int count)
             event.channel = sample.channel;
             event.kind = sample.kind;
             event.origin = MessageOrigin::Synthetic;
-            accepted = history.append(std::move(event), sample.translation) && accepted;
+            accepted = translation.append(std::move(event), sample.language) && accepted;
         };
         const QByteArrayView bytes(sample.bytes);
         stream.feed({connection, sequence + firstChunkBytes, bytes.sliced(firstChunkBytes)},
@@ -59,14 +61,22 @@ bool replay(ChatHistory &history, int start, int count)
 
 } // namespace
 
-bool replaySyntheticChat(ChatHistory &history)
+void SyntheticTranslationBackend::submit(quint64 requestId, TranslationRequest request)
 {
-    return replay(history, 0, fixture::DemoEntryCount);
+    QTimer::singleShot(0, this, [this, requestId, request = std::move(request)] {
+        const auto translated = fixture::demoTranslation(request);
+        emit finished(requestId, translated, !translated.isEmpty());
+    });
 }
 
-bool appendSyntheticSample(ChatHistory &history, unsigned int sample)
+bool replaySyntheticChat(ChatTranslation &translation)
 {
-    return replay(history, static_cast<int>(sample % fixture::DemoEntryCount), 1);
+    return replay(translation, 0, fixture::DemoEntryCount);
+}
+
+bool appendSyntheticSample(ChatTranslation &translation, unsigned int sample)
+{
+    return replay(translation, static_cast<int>(sample % fixture::DemoEntryCount), 1);
 }
 
 } // namespace cact

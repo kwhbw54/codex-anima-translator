@@ -29,6 +29,10 @@ QVariant ChatHistory::data(const QModelIndex &index, int role) const
         return static_cast<int>(entry.event.kind);
     case OriginRole:
         return static_cast<int>(entry.event.origin);
+    case TranslationPendingRole:
+        return entry.translationState == TranslationState::Pending;
+    case TranslationFailedRole:
+        return entry.translationState == TranslationState::Failed;
     }
     return {};
 }
@@ -36,14 +40,44 @@ QVariant ChatHistory::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> ChatHistory::roleNames() const
 {
     return {{SenderRole, "sender"}, {MessageRole, "message"}, {TranslationRole, "translation"},
-            {ChannelRole, "channel"}, {KindRole, "messageKind"}, {OriginRole, "messageOrigin"}};
+            {ChannelRole, "channel"}, {KindRole, "messageKind"}, {OriginRole, "messageOrigin"},
+            {TranslationPendingRole, "translationPending"}, {TranslationFailedRole, "translationFailed"}};
 }
 
 bool ChatHistory::append(ChatEvent event, QString translation)
 {
-    if (event.sender.size() > MaxFieldUnits || event.message.size() > MaxFieldUnits ||
-        translation.size() > MaxFieldUnits) {
-        return false;
+    return appendEntry({std::move(event), std::move(translation), TranslationState::Complete}).isValid();
+}
+
+QPersistentModelIndex ChatHistory::appendPending(ChatEvent event)
+{
+    return appendEntry({std::move(event), {}, TranslationState::Pending});
+}
+
+void ChatHistory::finishTranslation(const QPersistentModelIndex &index, QString text, bool succeeded)
+{
+    if (!index.isValid() || index.model() != this || index.row() >= entries_.size()) {
+        return;
+    }
+    auto &entry = entries_[index.row()];
+    if (entry.translationState != TranslationState::Pending) {
+        return;
+    }
+
+    if (succeeded && !text.isEmpty() && text.size() <= MaxFieldUnits) {
+        entry.translation = std::move(text);
+        entry.translationState = TranslationState::Complete;
+    } else {
+        entry.translationState = TranslationState::Failed;
+    }
+    emit dataChanged(index, index, {TranslationRole, TranslationPendingRole, TranslationFailedRole});
+}
+
+QModelIndex ChatHistory::appendEntry(Entry entry)
+{
+    if (entry.event.sender.size() > MaxFieldUnits || entry.event.message.size() > MaxFieldUnits ||
+        entry.translation.size() > MaxFieldUnits) {
+        return {};
     }
     if (entries_.size() == MaxEntries) {
         beginRemoveRows({}, 0, 0);
@@ -53,9 +87,9 @@ bool ChatHistory::append(ChatEvent event, QString translation)
 
     const int row = rowCount();
     beginInsertRows({}, row, row);
-    entries_.append(Entry{std::move(event), std::move(translation)});
+    entries_.append(std::move(entry));
     endInsertRows();
-    return true;
+    return index(row, 0);
 }
 
 } // namespace cact

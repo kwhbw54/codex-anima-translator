@@ -10,16 +10,19 @@ namespace cact::fixture {
 namespace {
 
 struct DemoLine {
+    TranslationLanguage language;
     const char *sender;
     const char *message;
     const char *translation;
 };
 
 constexpr std::array DemoLines = {
-    DemoLine{"Synthetic EN", "The group is ready to leave at the next bell.",
+    DemoLine{TranslationLanguage::English, "Synthetic EN", "The group is ready to leave at the next bell.",
              "次の鐘が鳴ったら出発できます。"},
-    DemoLine{"샘플 한국어", "준비되면 광장에서 만나요.", "準備ができたら広場で会いましょう。"},
-    DemoLine{"合成サンプル", "休憩のあとでまた集まりましょう。", "休憩のあとでまた集まりましょう。"},
+    DemoLine{TranslationLanguage::Korean, "샘플 한국어", "준비되면 광장에서 만나요.",
+             "準備ができたら広場で会いましょう。"},
+    DemoLine{TranslationLanguage::Japanese, "合成サンプル", "休憩のあとでまた集まりましょう。",
+             "休憩のあとでまた集まりましょう。"},
 };
 
 constexpr std::array DemoChannels{
@@ -80,7 +83,19 @@ DemoFrame demoFrame(int index)
         kind = MessageKind::Announcement;
     }
     const auto sender = QStringLiteral("%1 %2").arg(QString::fromUtf8(line.sender)).arg(index + 1);
-    return {chatFrame(sender.toUtf8(), line.message), QString::fromUtf8(line.translation), channel, kind};
+    return {chatFrame(sender.toUtf8(), line.message), line.language, channel, kind};
+}
+
+QString demoTranslation(const TranslationRequest &request)
+{
+    if (request.target == TranslationLanguage::Japanese) {
+        for (const auto &line : DemoLines) {
+            if (request.source == line.language && request.text == QString::fromUtf8(line.message)) {
+                return QString::fromUtf8(line.translation);
+            }
+        }
+    }
+    return {};
 }
 
 } // namespace cact::fixture
