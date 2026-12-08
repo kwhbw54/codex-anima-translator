@@ -1,6 +1,8 @@
 #include "chat_history.h"
+#include "chat_stream.h"
 #include "chat_translation.h"
 #include "overlay.h"
+#include "synthetic_chat.h"
 #include "synthetic_replay.h"
 
 #include <QAbstractItemModelTester>
@@ -75,6 +77,7 @@ private slots:
     void appliesChannelPreferencesIndependently();
     void followsNewMessagesUnlessBrowsingHistory();
     void sharesTranslationAcrossWindows();
+    void queuesOnlyCompleteSyntheticMessagesAcrossReconnect();
     void boundsPendingTranslationsAndDropsEvictedResults();
     void restoresWindowPreferences();
     void keepsPrivateContentInMemory();
@@ -385,6 +388,58 @@ void OverlayTest::sharesTranslationAcrossWindows()
     QVERIFY(third);
     QTRY_VERIFY(third->isExposed());
     QCOMPARE(backend.jobs.size(), 2);
+}
+
+void OverlayTest::queuesOnlyCompleteSyntheticMessagesAcrossReconnect()
+{
+    cact::ChatHistory history;
+    ControlledTranslationBackend backend;
+    cact::ChatTranslation translation(history, backend);
+    cact::ChatStream stream;
+    QList<cact::ReceiveIssue> issues;
+    const cact::ChatStream::IssueSink onIssue = [&](cact::ReceiveIssue issue) { issues.append(issue); };
+    const cact::StreamDecoder::EventSink onEvent = [&](cact::ChatEvent event) {
+        QVERIFY(translation.append(std::move(event), cact::TranslationLanguage::English));
+    };
+    const auto frame = cact::fixture::chatFrame("Synthetic sender", "Wait outside the workshop.");
+    const QByteArrayView bytes(frame);
+    constexpr cact::ConnectionId oldConnection = 1;
+    constexpr cact::ConnectionId newConnection = 2;
+    constexpr quint32 firstSequence = 100;
+    constexpr cact::TcpReassembler::TimePoint now{};
+    const auto feed = [&](cact::ConnectionId connection, quint32 offset, QByteArrayView data) {
+        stream.feed({connection, firstSequence + offset, data}, now, onEvent, onIssue);
+    };
+
+    stream.start(oldConnection, firstSequence, now);
+    feed(oldConnection, 0, bytes.first(3));
+    feed(oldConnection, 4, bytes.sliced(4));
+    stream.finish(oldConnection, onIssue);
+    QCOMPARE(history.rowCount(), 0);
+    QVERIFY(backend.jobs.isEmpty());
+
+    stream.start(newConnection, firstSequence, now);
+    feed(newConnection, 3, bytes.sliced(3));
+    feed(oldConnection, 3, bytes.sliced(3));
+    feed(newConnection, 3, bytes.sliced(3));
+    QVERIFY(backend.jobs.isEmpty());
+    feed(newConnection, 0, bytes.first(3));
+    feed(newConnection, 0, bytes);
+    QCOMPARE(history.rowCount(), 1);
+    QCOMPARE(backend.jobs.size(), 1);
+
+    feed(newConnection, static_cast<quint32>(bytes.size()), bytes);
+    stream.finish(newConnection, onIssue);
+    QCOMPARE(history.rowCount(), 2);
+    QCOMPARE(backend.jobs.size(), 2);
+    QVERIFY(backend.jobs.at(0).id != backend.jobs.at(1).id);
+    QCOMPARE(backend.jobs.at(0).request.text, QStringLiteral("Wait outside the workshop."));
+    QCOMPARE(backend.jobs.at(1).request.text, backend.jobs.at(0).request.text);
+    const auto origin = history.index(0, 0).data(cact::ChatHistory::OriginRole).toInt();
+    QCOMPARE(origin, static_cast<int>(cact::MessageOrigin::Unverified));
+    const QList<cact::ReceiveIssue> expectedIssues{
+        cact::TcpIssue::MissingBytes, cact::DecodeIssue::TruncatedFrame, cact::TcpIssue::WrongConnection};
+    QCOMPARE(issues, expectedIssues);
 }
 
 void OverlayTest::boundsPendingTranslationsAndDropsEvictedResults()

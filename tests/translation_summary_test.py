@@ -53,8 +53,8 @@ class TranslationSummaryTest(unittest.TestCase):
     def test_runs_pool_repetitions_and_separate_dictionary_conditions(self):
         envelope = {"model": "synthetic:3b", "suite": "semantic", "dictionary": True}
         runs = [
+            {**envelope, "repeat": 2, "metrics": [row(310, checks=False)]},
             {**envelope, "repeat": 1, "metrics": [row(10), row(90)]},
-            {**envelope, "repeat": 2, "metrics": [row(310)]},
             {**envelope, "dictionary": False, "repeat": 1, "metrics": [row(13, "ko")]},
             {**envelope, "model": "synthetic:1b", "repeat": 1, "metrics": [row(8000, "en", "not_checked", False)]},
         ]
@@ -68,6 +68,12 @@ class TranslationSummaryTest(unittest.TestCase):
         self.assertEqual(summary[1]["total"]["median_ms"], 13)
         self.assertEqual(summary[2]["total"]["median_ms"], 90)
         self.assertEqual(summary[2]["total"]["p95_ms"], 310)
+        self.assertEqual(summary[2]["total"]["passed"], 2)
+        self.assertEqual((summary[2]["passed_min"], summary[2]["passed_max"]), (0, 2))
+        self.assertEqual(summary[2]["repetitions"], [
+            {"repeat": 1, "total": 2, "completed": 2, "passed": 2, "median_ms": 50, "p95_ms": 90},
+            {"repeat": 2, "total": 1, "completed": 1, "passed": 0, "median_ms": 310, "p95_ms": 310},
+        ])
 
     def test_invalid_or_text_bearing_rows_do_not_produce_partial_output(self):
         sentinel = "sensitive-case-text"

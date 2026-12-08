@@ -87,7 +87,7 @@ if(BUILD_TESTING)
     add_test(NAME cact-translation-quantity COMMAND cact-translation-quantity-test)
 
     add_executable(cact-overlay-test tests/overlay_test.cpp)
-    target_link_libraries(cact-overlay-test PRIVATE cact_overlay_ui Qt6::Test)
+    target_link_libraries(cact-overlay-test PRIVATE cact_overlay_ui cact_fixtures Qt6::Test)
     add_test(NAME cact-overlay-offscreen COMMAND cact-overlay-test)
     add_executable(cact-ollama-test tests/ollama_test.cpp)
     target_link_libraries(cact-ollama-test PRIVATE cact_overlay_ui Qt6::Sql Qt6::Test)
