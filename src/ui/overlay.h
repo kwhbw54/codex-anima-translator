@@ -6,6 +6,6 @@ namespace cact {
 
 class ChatHistory;
 
-bool loadSyntheticOverlay(QQmlApplicationEngine &engine, ChatHistory &history);
+bool loadOverlay(QQmlApplicationEngine &engine, ChatHistory &history);
 
 } // namespace cact

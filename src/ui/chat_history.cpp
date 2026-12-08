@@ -23,6 +23,12 @@ QVariant ChatHistory::data(const QModelIndex &index, int role) const
         return entry.event.message;
     case TranslationRole:
         return entry.translation;
+    case ChannelRole:
+        return static_cast<int>(entry.event.channel);
+    case KindRole:
+        return static_cast<int>(entry.event.kind);
+    case OriginRole:
+        return static_cast<int>(entry.event.origin);
     default:
         return {};
     }
@@ -30,11 +36,16 @@ QVariant ChatHistory::data(const QModelIndex &index, int role) const
 
 QHash<int, QByteArray> ChatHistory::roleNames() const
 {
-    return {{SenderRole, "sender"}, {MessageRole, "message"}, {TranslationRole, "translation"}};
+    return {{SenderRole, "sender"}, {MessageRole, "message"}, {TranslationRole, "translation"},
+            {ChannelRole, "channel"}, {KindRole, "messageKind"}, {OriginRole, "messageOrigin"}};
 }
 
-void ChatHistory::append(ChatEvent event, QString translation)
+bool ChatHistory::append(ChatEvent event, QString translation)
 {
+    if (event.sender.size() > MaxFieldUnits || event.message.size() > MaxFieldUnits ||
+        translation.size() > MaxFieldUnits) {
+        return false;
+    }
     if (entries_.size() == MaxEntries) {
         beginRemoveRows({}, 0, 0);
         entries_.removeFirst();
@@ -45,6 +56,7 @@ void ChatHistory::append(ChatEvent event, QString translation)
     beginInsertRows({}, row, row);
     entries_.append(Entry{std::move(event), std::move(translation)});
     endInsertRows();
+    return true;
 }
 
 } // namespace cact

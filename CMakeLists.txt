@@ -25,9 +25,10 @@ add_library(cact_overlay_ui OBJECT
     src/ui/chat_history.h
     src/ui/overlay.cpp
     src/ui/overlay.qrc
+    src/ui/synthetic_replay.cpp
 )
 target_include_directories(cact_overlay_ui PUBLIC src/ui)
-target_link_libraries(cact_overlay_ui PUBLIC cact_decoder Qt6::Quick PRIVATE cact_fixtures)
+target_link_libraries(cact_overlay_ui PUBLIC cact_receive Qt6::Quick PRIVATE cact_fixtures)
 
 add_executable(cact-overlay src/main.cpp)
 target_link_libraries(cact-overlay PRIVATE cact_overlay_ui)
@@ -47,8 +48,12 @@ if(BUILD_TESTING)
     add_executable(cact-overlay-test tests/overlay_test.cpp)
     target_link_libraries(cact-overlay-test PRIVATE cact_overlay_ui Qt6::Test)
     add_test(NAME cact-overlay-offscreen COMMAND cact-overlay-test)
-    set_tests_properties(cact-decoder cact-receive cact-overlay-offscreen PROPERTIES TIMEOUT 25)
-    set_tests_properties(cact-overlay-offscreen PROPERTIES
+    add_test(NAME cact-privacy COMMAND ${CMAKE_COMMAND}
+        "-DOVERLAY_TEST=$<TARGET_FILE:cact-overlay-test>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/privacy.cmake")
+    set_tests_properties(cact-decoder cact-receive cact-overlay-offscreen cact-privacy
+        PROPERTIES TIMEOUT 25)
+    set_tests_properties(cact-overlay-offscreen cact-privacy PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     )
 endif()

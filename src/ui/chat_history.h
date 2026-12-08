@@ -12,11 +12,15 @@ class ChatHistory final : public QAbstractListModel {
 
 public:
     static constexpr int MaxEntries = 100;
+    static constexpr qsizetype MaxFieldUnits = 64 * 1024;
 
     enum Role {
         SenderRole = Qt::UserRole + 1,
         MessageRole,
         TranslationRole,
+        ChannelRole,
+        KindRole,
+        OriginRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -25,7 +29,7 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    void append(ChatEvent event, QString translation);
+    [[nodiscard]] bool append(ChatEvent event, QString translation);
 
 private:
     struct Entry {

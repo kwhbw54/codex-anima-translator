@@ -1,5 +1,6 @@
 #include "chat_history.h"
 #include "overlay.h"
+#include "synthetic_replay.h"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -16,8 +17,11 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     cact::ChatHistory history;
+    if (!cact::replaySyntheticChat(history)) {
+        return 1;
+    }
     QQmlApplicationEngine engine;
-    if (!cact::loadSyntheticOverlay(engine, history)) {
+    if (!cact::loadOverlay(engine, history)) {
         return 1;
     }
     return app.exec();

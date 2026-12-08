@@ -1,5 +1,6 @@
 #include "chat_history.h"
 #include "overlay.h"
+#include "synthetic_replay.h"
 
 #include <QAbstractItemModelTester>
 #include <QQmlApplicationEngine>
@@ -9,6 +10,8 @@
 #include <QWheelEvent>
 #include <QtTest>
 
+#include <array>
+
 namespace {
 
 class OverlayTest final : public QObject {
@@ -17,6 +20,7 @@ class OverlayTest final : public QObject {
 private slots:
     void retainsNewestHistory();
     void showsAndScrollsSyntheticChat();
+    void keepsPrivateContentInMemory();
 };
 
 void OverlayTest::retainsNewestHistory()
@@ -25,9 +29,13 @@ void OverlayTest::retainsNewestHistory()
     const QAbstractItemModelTester tester(&history, QAbstractItemModelTester::FailureReportingMode::QtTest);
     for (int i = 0; i < cact::ChatHistory::MaxEntries + 5; ++i) {
         const auto sequence = QString::number(i);
-        history.append({QStringLiteral("Synthetic A"), sequence}, QStringLiteral("訳文 %1").arg(sequence));
+        QVERIFY(history.append({QStringLiteral("Synthetic A"), sequence},
+                               QStringLiteral("訳文 %1").arg(sequence)));
     }
 
+    const QString tooLong(cact::ChatHistory::MaxFieldUnits + 1, u'x');
+    QVERIFY(!history.append({QStringLiteral("Synthetic A"), tooLong}, {}));
+    QVERIFY(!history.append({QStringLiteral("Synthetic A"), QStringLiteral("Preview")}, tooLong));
     QCOMPARE(history.rowCount(), cact::ChatHistory::MaxEntries);
     const auto oldest = history.index(0, 0);
     const auto newest = history.index(history.rowCount() - 1, 0);
@@ -44,7 +52,8 @@ void OverlayTest::showsAndScrollsSyntheticChat()
     connect(&engine, &QQmlApplicationEngine::warnings, this,
             [&warnings](const QList<QQmlError> &errors) { warnings.append(errors); });
 
-    QVERIFY(cact::loadSyntheticOverlay(engine, history));
+    QVERIFY(cact::replaySyntheticChat(history));
+    QVERIFY(cact::loadOverlay(engine, history));
     QCOMPARE(engine.rootObjects().size(), 1);
 
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -62,6 +71,8 @@ void OverlayTest::showsAndScrollsSyntheticChat()
              QStringLiteral("The group is ready to leave at the next bell."));
     QCOMPARE(history.data(first, cact::ChatHistory::TranslationRole).toString(),
              QStringLiteral("次の鐘が鳴ったら出発できます。"));
+    QCOMPARE(history.data(first, cact::ChatHistory::OriginRole).toInt(),
+             static_cast<int>(cact::MessageOrigin::Synthetic));
 
     QTRY_VERIFY(view->property("contentHeight").toReal() > view->height());
     QVERIFY(view->property("atYBeginning").toBool());
@@ -91,6 +102,45 @@ void OverlayTest::showsAndScrollsSyntheticChat()
         QCOMPARE(window->position(), QPoint(27, 35));
     }
     QVERIFY2(warnings.isEmpty(), qPrintable(warnings.isEmpty() ? QString() : warnings.first().toString()));
+}
+
+void OverlayTest::keepsPrivateContentInMemory()
+{
+    using cact::ChatChannel;
+    using cact::MessageKind;
+    using cact::MessageOrigin;
+    constexpr std::array channels{ChatChannel::Whisper, ChatChannel::Private, ChatChannel::Mail};
+    cact::ChatHistory history;
+    for (const auto channel : channels) {
+        const auto marker = QStringLiteral("CACT_SYNTHETIC_PRIVATE_%1").arg(static_cast<int>(channel));
+        const auto message = QStringLiteral("<b>%1</b>").arg(marker);
+        const auto kind = channel == ChatChannel::Mail ? MessageKind::Mail : MessageKind::Chat;
+        QVERIFY(history.append({marker, message, channel, kind, MessageOrigin::Synthetic}, marker));
+        const auto index = history.index(history.rowCount() - 1, 0);
+        QCOMPARE(history.data(index, cact::ChatHistory::ChannelRole).toInt(), static_cast<int>(channel));
+        QCOMPARE(history.data(index, cact::ChatHistory::KindRole).toInt(), static_cast<int>(kind));
+        QVERIFY(history.data(index, cact::ChatHistory::MessageRole).toString() == message);
+        QVERIFY(history.data(index, cact::ChatHistory::TranslationRole).toString() == marker);
+    }
+
+    QQmlApplicationEngine engine;
+    QVERIFY(cact::loadOverlay(engine, history));
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QVERIFY(window);
+    QTRY_VERIFY(window->isExposed());
+    auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    QVERIFY(view);
+    QCOMPARE(view->property("count").toInt(), 3);
+    auto *content = view->property("contentItem").value<QQuickItem *>();
+    QVERIFY(content);
+    QTRY_VERIFY(!content->childItems().isEmpty());
+    auto *textItem = content->childItems().first()->findChild<QQuickItem *>(
+        QStringLiteral("originalChatText"));
+    QVERIFY(textItem);
+    // Verify markup-shaped content reaches a plain-text delegate unchanged.
+    QCOMPARE(textItem->property("textFormat").toInt(), static_cast<int>(Qt::PlainText));
+    QVERIFY(textItem->property("text").toString().startsWith(QStringLiteral("<b>")));
+    QVERIFY(window->close());
 }
 
 } // namespace

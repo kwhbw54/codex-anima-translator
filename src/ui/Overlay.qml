@@ -91,6 +91,7 @@ Window {
                 }
 
                 Text {
+                    objectName: "originalChatText"
                     width: parent.width
                     text: entry.message
                     textFormat: Text.PlainText
