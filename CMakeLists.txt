@@ -1,0 +1,60 @@
+cmake_minimum_required(VERSION 3.21)
+project(CACT LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Quick)
+
+add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
+target_include_directories(cact_decoder PUBLIC src)
+target_link_libraries(cact_decoder PUBLIC Qt6::Core)
+
+add_library(cact_receive STATIC src/chat_stream.cpp src/tcp_reassembler.cpp)
+target_link_libraries(cact_receive PUBLIC cact_decoder)
+
+add_library(cact_fixtures STATIC fixtures/synthetic_chat.cpp)
+target_include_directories(cact_fixtures PUBLIC fixtures)
+target_link_libraries(cact_fixtures PUBLIC Qt6::Core)
+
+add_library(cact_overlay_ui OBJECT
+    src/ui/chat_history.cpp
+    src/ui/chat_history.h
+    src/ui/overlay.cpp
+    src/ui/overlay.h
+    src/ui/overlay.qrc
+    src/ui/synthetic_replay.cpp
+)
+target_include_directories(cact_overlay_ui PUBLIC src/ui)
+target_link_libraries(cact_overlay_ui PUBLIC cact_receive Qt6::Quick PRIVATE cact_fixtures)
+
+add_executable(cact-overlay src/main.cpp)
+target_link_libraries(cact-overlay PRIVATE cact_overlay_ui)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+
+    add_executable(cact-decoder-test tests/decoder_test.cpp)
+    target_link_libraries(cact-decoder-test PRIVATE cact_decoder cact_fixtures Qt6::Test)
+    add_test(NAME cact-decoder COMMAND cact-decoder-test)
+
+    add_executable(cact-receive-test tests/receive_test.cpp)
+    target_link_libraries(cact-receive-test PRIVATE cact_receive cact_fixtures Qt6::Test)
+    add_test(NAME cact-receive COMMAND cact-receive-test)
+
+    add_executable(cact-overlay-test tests/overlay_test.cpp)
+    target_link_libraries(cact-overlay-test PRIVATE cact_overlay_ui Qt6::Test)
+    add_test(NAME cact-overlay-offscreen COMMAND cact-overlay-test)
+    add_test(NAME cact-privacy COMMAND ${CMAKE_COMMAND}
+        "-DOVERLAY_TEST=$<TARGET_FILE:cact-overlay-test>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/privacy.cmake")
+    set_tests_properties(cact-decoder cact-receive cact-overlay-offscreen cact-privacy
+        PROPERTIES TIMEOUT 25)
+    set_tests_properties(cact-overlay-offscreen cact-privacy PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+    )
+endif()
