@@ -9,8 +9,9 @@
 #include <utility>
 
 namespace cact {
+namespace {
 
-bool replaySyntheticChat(ChatHistory &history)
+bool replay(ChatHistory &history, int start, int count)
 {
     static_assert(fixture::DemoEntryCount <= ChatHistory::MaxEntries);
     constexpr ConnectionId connection = 1;
@@ -31,11 +32,14 @@ bool replaySyntheticChat(ChatHistory &history)
         }
     };
 
-    for (int i = 0; i < fixture::DemoEntryCount; ++i) {
+    for (int i = start; i < start + count; ++i) {
         const auto sample = fixture::demoFrame(i);
         int decoded = 0;
         const StreamDecoder::EventSink onEvent = [&](ChatEvent event) {
             ++decoded;
+            // These labels describe the demo fixture and are absent from the wire candidate.
+            event.channel = sample.channel;
+            event.kind = sample.kind;
             event.origin = MessageOrigin::Synthetic;
             accepted = history.append(std::move(event), sample.translation) && accepted;
         };
@@ -51,6 +55,18 @@ bool replaySyntheticChat(ChatHistory &history)
     }
     stream.finish(connection, onIssue);
     return accepted;
+}
+
+} // namespace
+
+bool replaySyntheticChat(ChatHistory &history)
+{
+    return replay(history, 0, fixture::DemoEntryCount);
+}
+
+bool appendSyntheticSample(ChatHistory &history, unsigned int sample)
+{
+    return replay(history, static_cast<int>(sample % fixture::DemoEntryCount), 1);
 }
 
 } // namespace cact

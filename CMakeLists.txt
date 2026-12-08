@@ -17,7 +17,7 @@ add_library(cact_receive STATIC src/chat_stream.cpp src/tcp_reassembler.cpp)
 target_link_libraries(cact_receive PUBLIC cact_decoder)
 
 add_library(cact_fixtures STATIC fixtures/synthetic_chat.cpp)
-target_include_directories(cact_fixtures PUBLIC fixtures)
+target_include_directories(cact_fixtures PUBLIC fixtures src)
 target_link_libraries(cact_fixtures PUBLIC Qt6::Core)
 
 add_library(cact_overlay_ui OBJECT
@@ -26,6 +26,8 @@ add_library(cact_overlay_ui OBJECT
     src/ui/overlay.cpp
     src/ui/overlay.h
     src/ui/overlay.qrc
+    src/ui/overlay_preferences.cpp
+    src/ui/overlay_preferences.h
     src/ui/synthetic_replay.cpp
 )
 target_include_directories(cact_overlay_ui PUBLIC src/ui)

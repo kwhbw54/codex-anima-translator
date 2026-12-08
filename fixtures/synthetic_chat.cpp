@@ -22,6 +22,12 @@ constexpr std::array DemoLines = {
     DemoLine{"合成サンプル", "休憩のあとでまた集まりましょう。", "休憩のあとでまた集まりましょう。"},
 };
 
+constexpr std::array DemoChannels{
+    ChatChannel::Unknown, ChatChannel::Normal, ChatChannel::Shout, ChatChannel::World,
+    ChatChannel::Party, ChatChannel::Guild, ChatChannel::Whisper, ChatChannel::Private,
+    ChatChannel::Anima, ChatChannel::System, ChatChannel::Announcement,
+};
+
 void appendField(QByteArray &body, QByteArrayView field)
 {
     if (field.size() > std::numeric_limits<quint16>::max()) {
@@ -64,9 +70,17 @@ QByteArray chatFrame(QByteArrayView sender, QByteArrayView message)
 DemoFrame demoFrame(int index)
 {
     Q_ASSERT(index >= 0 && index < DemoEntryCount);
-    const auto &line = DemoLines[static_cast<std::size_t>(index) % DemoLines.size()];
+    const auto sample = static_cast<std::size_t>(index);
+    const auto &line = DemoLines[sample % DemoLines.size()];
+    const auto channel = DemoChannels[sample % DemoChannels.size()];
+    auto kind = MessageKind::Chat;
+    if (channel == ChatChannel::System) {
+        kind = MessageKind::Notification;
+    } else if (channel == ChatChannel::Announcement) {
+        kind = MessageKind::Announcement;
+    }
     const auto sender = QStringLiteral("%1 %2").arg(QString::fromUtf8(line.sender)).arg(index + 1);
-    return {chatFrame(sender.toUtf8(), line.message), QString::fromUtf8(line.translation)};
+    return {chatFrame(sender.toUtf8(), line.message), QString::fromUtf8(line.translation), channel, kind};
 }
 
 } // namespace cact::fixture

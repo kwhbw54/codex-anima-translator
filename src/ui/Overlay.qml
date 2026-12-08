@@ -5,16 +5,22 @@ import QtQuick.Layouts
 Window {
     id: root
 
-    required property QtObject chatHistory
+    required property var preferences
     required property var windowManager
+    required property int windowNumber
 
-    title: qsTr("CACT · 合成チャット")
+    title: qsTr("CACT · 合成チャット %1").arg(windowNumber)
     width: 460
     height: 440
     minimumWidth: 320
     minimumHeight: 240
-    flags: Qt.Window | Qt.WindowStaysOnTopHint
-    color: "#17212c"
+    maximumWidth: 8192
+    maximumHeight: 8192
+    flags: Qt.Window
+           | (preferences.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
+           | (preferences.positionLocked ? Qt.FramelessWindowHint : 0)
+           | (preferences.clickThrough ? Qt.WindowTransparentForInput : 0)
+    color: Qt.rgba(23 / 255, 33 / 255, 44 / 255, preferences.backgroundOpacity)
 
     RowLayout {
         id: actions
@@ -42,43 +48,59 @@ Window {
             palette.buttonText: "#f4f7fa"
             onClicked: root.windowManager.openWindow()
         }
+
+        Button {
+            objectName: "openOverlaySettings"
+            text: qsTr("設定")
+            palette.button: "#2f4a61"
+            palette.buttonText: "#f4f7fa"
+            Layout.preferredWidth: 68
+            onClicked: root.windowManager.showSettings(root)
+        }
     }
 
-    ListView {
+    ChatList {
         id: history
         objectName: "chatHistoryView"
-        clip: true
-        spacing: 8
-        boundsBehavior: Flickable.StopAtBounds
-        model: root.chatHistory
-
-        delegate: ChatEntry {
-            id: entryDelegate
-            width: entryDelegate.ListView.view.width - 14
-        }
+        preferences: root.preferences
 
         anchors {
             top: actions.bottom
-            bottom: parent.bottom
+            bottom: footer.top
             left: parent.left
             right: parent.right
             margins: 12
         }
-        ScrollBar.vertical: ScrollBar {
-            objectName: "chatHistoryScrollBar"
-            policy: ScrollBar.AlwaysOn
-        }
+    }
 
-        WheelHandler {
-            target: null
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: function(event) {
-                const steps = event.angleDelta.y / 120
-                const delta = event.pixelDelta.y || steps * Application.styleHints.wheelScrollLines * 24
-                const start = history.originY
-                const end = start + Math.max(0, history.contentHeight - history.height)
-                history.contentY = Math.max(start, Math.min(end, history.contentY - delta))
-            }
+    RowLayout {
+        id: footer
+        spacing: 8
+
+        anchors {
+            left: parent.left
+            right: parent.right
+            bottom: parent.bottom
+            margins: 12
+        }
+        Button {
+            objectName: "appendSyntheticSample"
+            text: qsTr("合成メッセージを追加")
+            palette.button: "#2f4a61"
+            palette.buttonText: "#f4f7fa"
+            onClicked: root.windowManager.addSample()
+        }
+        Item {
+            Layout.fillWidth: true
+        }
+        Button {
+            objectName: "jumpToLatest"
+            text: qsTr("最新へ")
+            enabled: history.count > 0 && !history.atYEnd
+            opacity: enabled ? 1.0 : 0.55
+            palette.button: "#2f4a61"
+            palette.buttonText: "#f4f7fa"
+            onClicked: history.jumpToLatest()
         }
     }
 }
