@@ -1,0 +1,76 @@
+#include "decoder.h"
+
+#include <QtEndian>
+
+#include <algorithm>
+#include <utility>
+
+namespace cact {
+
+StreamDecoder::StreamDecoder(OpcodeRegistry registry)
+    : registry_(std::move(registry))
+{
+}
+
+void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue)
+{
+    if (blocked_) {
+        return;
+    }
+
+    while (!chunk.empty()) {
+        const qsizetype count = std::min(chunk.size(), frameBytes_ - buffered_);
+        std::copy_n(chunk.data(), count, buffer_.data() + buffered_);
+        buffered_ += count;
+        chunk = chunk.sliced(count);
+        if (buffered_ < frameBytes_) {
+            continue;
+        }
+
+        if (frameBytes_ == HeaderBytes) {
+            const quint32 bodyBytes = qFromLittleEndian<quint32>(buffer_.data() + sizeof(quint16));
+            if (bodyBytes > MaxBodyBytes) {
+                // There is no verified marker to recover a frame boundary.
+                buffered_ = 0;
+                blocked_ = true;
+                onIssue(DecodeIssue::BodyTooLarge);
+                return;
+            }
+            frameBytes_ = HeaderBytes + static_cast<qsizetype>(bodyBytes);
+            if (buffered_ < frameBytes_) {
+                continue;
+            }
+        }
+
+        const quint16 opcode = qFromLittleEndian<quint16>(buffer_.data());
+        const QByteArrayView body(buffer_.data() + HeaderBytes, frameBytes_ - HeaderBytes);
+        buffered_ = 0;
+        frameBytes_ = HeaderBytes;
+
+        auto decoded = registry_.decode(opcode, body);
+        if (auto *event = std::get_if<ChatEvent>(&decoded)) {
+            onEvent(std::move(*event));
+        } else {
+            onIssue(std::get<DecodeIssue>(decoded));
+        }
+    }
+}
+
+std::optional<DecodeIssue> StreamDecoder::finish()
+{
+    const bool truncated = buffered_ != 0;
+    reset();
+    if (truncated) {
+        return DecodeIssue::TruncatedFrame;
+    }
+    return std::nullopt;
+}
+
+void StreamDecoder::reset()
+{
+    buffered_ = 0;
+    frameBytes_ = HeaderBytes;
+    blocked_ = false;
+}
+
+} // namespace cact
