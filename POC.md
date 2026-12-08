@@ -8,7 +8,7 @@ C++20、CMake 3.21以上、Qt 6.4以上が必要。Ubuntuでの依存パッケ�
 
 ~~~sh
 sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-declarative-dev \
-  qt6-declarative-dev-tools qt6-qpa-plugins qt6-wayland fonts-noto-cjk \
+  qt6-declarative-dev-tools qt6-qpa-plugins qt6-wayland libqt6sql6-sqlite fonts-noto-cjk \
   qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
   qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-controls \
   qml6-module-qtquick-templates qml6-module-qtquick-layouts

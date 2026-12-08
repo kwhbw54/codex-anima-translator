@@ -1,0 +1,92 @@
+[
+  {
+    "id": "en-two-potions",
+    "lang": "en",
+    "source": "Please bring two healing potions to Silverbell Square.",
+    "reference": "銀鈴広場に回復薬を2個持ってきてください。",
+    "known_errors": [
+      "銀鈴広場に回復薬を二種類持ってきてください。",
+      "銀鈴広場に回復薬を12個持ってきてください。",
+      "銀鈴広場に回復薬を十二個持ってきてください。",
+      "銀鈴広場に回復薬を二個半持ってきてください。"
+    ],
+    "checks": {
+      "item": "回復薬",
+      "amount": "(?<![\\p{Nd}〇零一二三四五六七八九十百千万億兆京壱弐参肆伍陸漆柒捌玖拾佰仟萬廿卅卌])(?:2|二)\\s*(?:個|本|つ)(?![半目])",
+      "name": "銀鈴広場"
+    }
+  },
+  {
+    "id": "en-wait-for-healer",
+    "lang": "en",
+    "source": "Wait at the north gate until the healer is ready.",
+    "reference": "ヒーラーの準備ができるまで北門で待ってください。",
+    "known_errors": ["準備ができるまで北門で待ってください。"],
+    "checks": {"role": "ヒーラー|治癒役|回復役", "place": "北門", "wait": "待(?:って|つ|機)"}
+  },
+  {
+    "id": "en-invented-names",
+    "lang": "en",
+    "source": "Leave the Moonleaf Core at Windmark Camp.",
+    "reference": "月葉の核を風標の野営地に置いてください。",
+    "known_errors": ["月の核を野営地に置いてください。"],
+    "checks": {"item_name": "月葉の核", "place_name": "風標の野営地"}
+  },
+  {
+    "id": "en-three-potions",
+    "lang": "en",
+    "source": "The healer needs three healing potions.",
+    "reference": "ヒーラーには回復薬が3個必要です。",
+    "known_errors": [
+      "ヒーラーには回復薬が2個必要です。",
+      "ヒーラーにはHealing ポテチが三つ必要です。",
+      "ヒーラーには回復薬が十三個必要です。",
+      "ヒーラーには回復薬の三個目が必要です。"
+    ],
+    "checks": {
+      "role": "ヒーラー|治癒役|回復役",
+      "item": "回復薬",
+      "amount": "(?<![\\p{Nd}〇零一二三四五六七八九十百千万億兆京壱弐参肆伍陸漆柒捌玖拾佰仟萬廿卅卌])(?:3|三)\\s*(?:個|本|つ)(?![半目])"
+    }
+  },
+  {
+    "id": "ko-two-potions",
+    "lang": "ko",
+    "source": "회복약 두 개를 은방울 광장으로 가져와 주세요.",
+    "reference": "銀鈴広場に回復薬を二つ持ってきてください。",
+    "known_errors": ["銀鈴広場に回復薬を二種類持ってきてください。", "銀鈴広場に回復薬を十二個持ってきてください。"],
+    "checks": {
+      "item": "回復薬",
+      "amount": "(?<![\\p{Nd}〇零一二三四五六七八九十百千万億兆京壱弐参肆伍陸漆柒捌玖拾佰仟萬廿卅卌])(?:2|二)\\s*(?:個|本|つ)(?![半目])",
+      "name": "銀鈴広場"
+    }
+  },
+  {
+    "id": "ko-wait-for-healer",
+    "lang": "ko",
+    "source": "치유사가 준비될 때까지 북문에서 기다려 주세요.",
+    "reference": "ヒーラーの準備ができるまで北門で待ってください。",
+    "known_errors": ["治療が準備されるまで北門で待ってください。"],
+    "checks": {"role": "ヒーラー|治癒役|回復役", "place": "北門", "wait": "待(?:って|つ|機)"}
+  },
+  {
+    "id": "ko-invented-names",
+    "lang": "ko",
+    "source": "달잎 핵을 바람표식 야영지에 두세요.",
+    "reference": "月葉の核を風標の野営地に置いてください。",
+    "known_errors": ["月葉の核を村に置いてください。"],
+    "checks": {"item_name": "月葉の核", "place_name": "風標の野営地"}
+  },
+  {
+    "id": "ko-three-potions",
+    "lang": "ko",
+    "source": "치유사는 회복약 세 개가 필요해요.",
+    "reference": "ヒーラーには回復薬が３本必要です。",
+    "known_errors": ["回復薬が三つ必要です。", "ヒーラーには回復薬が13個必要です。", "ヒーラーには回復薬が十三個必要です。"],
+    "checks": {
+      "role": "ヒーラー|治癒役|回復役",
+      "item": "回復薬",
+      "amount": "(?<![\\p{Nd}〇零一二三四五六七八九十百千万億兆京壱弐参肆伍陸漆柒捌玖拾佰仟萬廿卅卌])(?:3|三)\\s*(?:個|本|つ)(?![半目])"
+    }
+  }
+]
