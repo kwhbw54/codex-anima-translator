@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/cact">
+        <file>Overlay.qml</file>
+    </qresource>
+</RCC>
