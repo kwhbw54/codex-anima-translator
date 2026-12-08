@@ -3,14 +3,17 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 #include <QTextStream>
+#include <QTimer>
 
 #include <chrono>
 #include <cstdio>
@@ -22,6 +25,11 @@ using cact::OllamaTranslationBackend;
 using cact::QuantityCheck;
 using cact::TranslationLanguage;
 
+constexpr qint64 MaxFixtureBytes = 256 * 1024;
+constexpr qsizetype MaxCases = 64;
+constexpr qsizetype MaxChecksPerCase = 16;
+constexpr qsizetype MaxPatternUnits = 512;
+
 struct Check {
     QString label;
     QRegularExpression expected;
@@ -32,6 +40,7 @@ struct Case {
     cact::TranslationRequest request;
     QString reference;
     QList<Check> checks;
+    qsizetype hintCount = 0;
 };
 
 QStringList missedChecks(const Case &sample, const QString &text)
@@ -59,19 +68,26 @@ QString quantityLabel(QuantityCheck check)
     return QStringLiteral("unverifiable");
 }
 
-QList<Case> loadCases()
+QList<Case> loadCases(const QString &path)
 {
-    QFile file(QStringLiteral(":/cact/eval/translation_quality.json"));
-    if (!file.open(QIODevice::ReadOnly)) {
+    QFile file(path);
+    if (!QFileInfo(path).isFile() || !file.open(QIODevice::ReadOnly)) {
         return {};
     }
-    const auto document = QJsonDocument::fromJson(file.readAll());
+    const auto bytes = file.read(MaxFixtureBytes + 1);
+    if (file.error() != QFileDevice::NoError || bytes.size() > MaxFixtureBytes) {
+        return {};
+    }
+    const auto document = QJsonDocument::fromJson(bytes);
     if (!document.isArray()) {
         return {};
     }
     QList<Case> cases;
     QSet<QString> ids;
     const auto entries = document.array();
+    if (entries.size() > MaxCases) {
+        return {};
+    }
     for (const auto &entry : entries) {
         const auto data = entry.toObject();
         const auto language = data.value(QStringLiteral("lang")).toString();
@@ -83,9 +99,16 @@ QList<Case> loadCases()
                     {data.value(QStringLiteral("source")).toString(), source, TranslationLanguage::Japanese},
                     data.value(QStringLiteral("reference")).toString(), {}};
         const auto specs = data.value(QStringLiteral("checks")).toObject();
+        if (specs.size() > MaxChecksPerCase) {
+            return {};
+        }
         for (auto it = specs.constBegin(); it != specs.constEnd(); ++it) {
-            const QRegularExpression pattern(it.value().toString());
-            if (!pattern.isValid() || pattern.pattern().isEmpty()) {
+            const auto expected = it.value().toString();
+            if (expected.isEmpty() || expected.size() > MaxPatternUnits) {
+                return {};
+            }
+            const QRegularExpression pattern(expected);
+            if (!pattern.isValid()) {
                 return {};
             }
             sample.checks.append({it.key(), pattern});
@@ -137,6 +160,9 @@ Result translate(OllamaTranslationBackend &backend, const cact::TranslationReque
     if (!finished) {
         QTimer::singleShot(timeout + std::chrono::seconds(1), &loop, &QEventLoop::quit);
         loop.exec();
+        if (!finished) {
+            result.elapsedMs = elapsed.elapsed();
+        }
     }
     return result;
 }
@@ -147,7 +173,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Score the built-in synthetic CACT translation examples."));
+    parser.setApplicationDescription(QStringLiteral("Score synthetic CACT translation examples."));
     parser.addHelpOption();
     const QCommandLineOption model(QStringLiteral("ollama-model"), QStringLiteral("Local model to evaluate."),
                                    QStringLiteral("name"));
@@ -155,10 +181,18 @@ int main(int argc, char **argv)
                                   QStringLiteral("port"), QString::number(OllamaTranslationBackend::DefaultPort));
     const QCommandLineOption dictionary(QStringLiteral("dictionary"), QStringLiteral("CACT SQLite dictionary."),
                                         QStringLiteral("file"));
-    parser.addOptions({model, port, dictionary});
+    const QCommandLineOption fixture(QStringLiteral("cases"),
+                                    QStringLiteral("Read a local synthetic case file. Implies --metrics-only."),
+                                    QStringLiteral("file"));
+    const QCommandLineOption metrics(QStringLiteral("metrics-only"),
+                                     QStringLiteral("Output JSON Lines metrics without text or case IDs."));
+    parser.addOptions({model, port, dictionary, fixture, metrics});
     parser.process(app);
 
-    const auto cases = loadCases();
+    const bool externalFixture = parser.isSet(fixture);
+    const bool metricsOnly = externalFixture || parser.isSet(metrics);
+    const auto fixturePath = externalFixture ? parser.value(fixture) : QStringLiteral(":/cact/eval/translation_quality.json");
+    auto cases = loadCases(fixturePath);
     if (cases.isEmpty()) {
         std::fputs("The synthetic fixture cases or checks are invalid.\n", stderr);
         return 2;
@@ -184,6 +218,12 @@ int main(int argc, char **argv)
         }
         terms = std::move(*loaded);
     }
+    if (metricsOnly) {
+        for (auto &sample : cases) {
+            const auto &request = sample.request;
+            sample.hintCount = terms.hints(request.text, request.source, request.target).size();
+        }
+    }
 
     constexpr auto timeout = OllamaTranslationBackend::DefaultTimeout;
     OllamaTranslationBackend backend(modelName, localPort, timeout, std::move(terms));
@@ -192,6 +232,7 @@ int main(int argc, char **argv)
     for (const auto &sample : cases) {
         const auto result = translate(backend, sample.request, timeout);
         auto missing = missedChecks(sample, result.translated);
+        const bool checksPassed = result.succeeded && missing.isEmpty();
         auto quantity = QStringLiteral("not_checked");
         if (result.succeeded) {
             const auto check = cact::checkTranslationQuantities(sample.request.text, sample.request.source,
@@ -201,17 +242,28 @@ int main(int argc, char **argv)
                 missing.append(QStringLiteral("quantity_guard"));
             }
         }
+        const bool accepted = result.succeeded && missing.isEmpty();
         completed += result.succeeded;
-        passed += result.succeeded && missing.isEmpty();
-        const QJsonObject row{{QStringLiteral("case"), sample.id},
-                              {QStringLiteral("completed"), result.succeeded},
-                              {QStringLiteral("elapsed_ms"), result.elapsedMs},
-                              {QStringLiteral("translation"), result.translated},
-                              {QStringLiteral("quantity_guard"), quantity},
-                              {QStringLiteral("missing"), QJsonArray::fromStringList(missing)}};
+        passed += accepted;
+        QJsonObject row{{QStringLiteral("completed"), result.succeeded},
+                        {QStringLiteral("elapsed_ms"), result.elapsedMs},
+                        {QStringLiteral("quantity_guard"), quantity}};
+        if (metricsOnly) {
+            row.insert(QStringLiteral("lang"),
+                       sample.request.source == TranslationLanguage::English ? QStringLiteral("en") : QStringLiteral("ko"));
+            row.insert(QStringLiteral("checks_passed"), checksPassed);
+            row.insert(QStringLiteral("passed"), accepted);
+            row.insert(QStringLiteral("hints"), sample.hintCount);
+        } else {
+            row.insert(QStringLiteral("case"), sample.id);
+            row.insert(QStringLiteral("translation"), result.translated);
+            row.insert(QStringLiteral("missing"), QJsonArray::fromStringList(missing));
+        }
         out << QJsonDocument(row).toJson(QJsonDocument::Compact) << '\n';
     }
-    out << "Required checks passed in " << passed << '/' << cases.size() << " cases.\n";
+    if (!metricsOnly) {
+        out << "Required checks passed in " << passed << '/' << cases.size() << " cases.\n";
+    }
     if (completed != cases.size()) {
         return 2;
     }
