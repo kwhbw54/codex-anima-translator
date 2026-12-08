@@ -70,6 +70,9 @@ if(BUILD_TESTING)
         target_compile_definitions(cact-dictionary-test PRIVATE
             CACT_TERM_EXPORT_PYTHON="${Python3_EXECUTABLE}"
             CACT_TERM_EXPORT_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/tools/export_dictionary.py")
+        add_test(NAME cact-translation-evaluation COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/translation_evaluation_test.py" $<TARGET_FILE:cact-translation-quality>)
+        set_tests_properties(cact-translation-evaluation PROPERTIES TIMEOUT 25)
     endif()
 
     add_executable(cact-translation-quantity-test tests/translation_quantity_test.cpp)

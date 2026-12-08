@@ -100,3 +100,56 @@ ctest --test-dir build --output-on-failure
 QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software ./build/cact-ollama-test
 QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software ./build/cact-ollama-test
 ~~~
+
+## Batch 007の実用語辞書評価
+
+従来の合成8件に加え、図鑑1.0.62の辞書から選んだ消耗品・地名・スキル名を使って、英語・韓国語各6件の合成文を作った。各言語は持参・不足・置き場所の数量付き3件と、待機・集合・スキル使用の禁止の3件。用語は引用符で示し、参照訳、数量違いなどの既知の誤り、名称や指示を確認する正規表現を設定した。図鑑の名称を含むケースファイルと辞書はローカルに保管した。[図鑑CSVからの書き出し](DICTIONARY.md#図鑑csvからの書き出し)
+
+評価器の `--cases` は[既存の合成ケース](fixtures/translation_quality.json)と同じ形式のローカルJSONを256 KiB・64件まで読み込む。モデルを指定すると各ケースの言語、完了、所要時間、必須条件、数量照合結果、辞書ヒント件数を JSON Lines で出力する。出力にケースID、本文、訳文、チェック名を含めない。内蔵ケースには `--metrics-only` で同じ形式を選べる。
+
+- `checks_passed` は訳文がすべての必須項目に一致したことを示す。`passed` は必須項目と数量照合を両方通った場合に成立する。
+- 作動率は完了件のうち `quantity_guard` が `mismatch` または `unverifiable` になった割合。原文表示に戻る件を数え、推論の失敗は別に集計する。
+- ヒントあり件数は `hints` が1以上の件。応答時間はCACTからローカルOllamaへの逐次リクエストの所要時間。p95は所要時間を昇順に並べ、件数の95%を切り上げた順位の値を使う。
+
+Ollama 0.40.15の一時コンテナをCPUのみ・6 CPU・8 GiB・クラウド無効で実行した。各モデルをロードしてから、辞書なし・ありを各3回ずつ測定した。2巡目は辞書とケースセットの実行順を逆にし、ロード用のリクエストは集計から除いた。
+
+~~~sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+
+cact_cases=/path/to/local/glossary-cases.json
+cact_dictionary=/path/to/local/terms.sqlite
+cact_model=qwen2.5:1.5b
+# ロード後に実行し、同じ4条件を qwen2.5:3b でも測定する
+./build/cact-translation-quality --ollama-model "$cact_model" --metrics-only
+./build/cact-translation-quality --ollama-model "$cact_model" --metrics-only --dictionary "$cact_dictionary"
+./build/cact-translation-quality --ollama-model "$cact_model" --cases "$cact_cases"
+./build/cact-translation-quality --ollama-model "$cact_model" --cases "$cact_cases" --dictionary "$cact_dictionary"
+~~~
+
+### 測定結果
+
+Qt 6.10.2のRelease評価器で全240リクエストが完了した。Ollamaのモデルダイジェストは1.5Bが `65ec06548149`、3Bが `357c53fb659c`。以下の件数は各条件3回の合計で、原文表示は数量保護の不一致と照合不能を合わせた件数。
+
+| 実用語入り12ケース | 辞書 | EN→JA | KO→JA | 必須条件・数量照合を通過 | 応答時間の中央値 / p95 | 原文表示（不一致 / 照合不能） |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `qwen2.5:1.5b` | なし | 0/18 | 0/18 | 0/36 | 990 / 1,695 ms | 12/36（1 / 11） |
+| `qwen2.5:1.5b` | あり | 15/18 | 3/18 | 18/36 | 999.5 / 1,686 ms | 9/36（9 / 0） |
+| `qwen2.5:3b` | なし | 0/18 | 0/18 | 0/36 | 1,643 / 2,516 ms | 6/36（0 / 6） |
+| `qwen2.5:3b` | あり | 15/18 | 12/18 | 27/36 | 1,418.5 / 2,668 ms | 3/36（0 / 3） |
+
+両モデルとも辞書ありの36件全件にヒントが付いた。3Bで増えた合格9件はすべて韓国語。辞書ありで原文表示になった件はいずれも韓国語の数量付きケースで、同ケース9回のうち1.5Bは9回、3Bは3回で作動した。
+
+| 従来の合成8ケース | 実用語辞書 | 必須条件・数量照合を通過 | ヒントあり | 応答時間の中央値 / p95 | 原文表示（不一致 / 照合不能） |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `qwen2.5:1.5b` | なし | 0/24 | 0/24 | 705 / 1,105 ms | 9/24（3 / 6） |
+| `qwen2.5:1.5b` | あり | 0/24 | 6/24 | 788.5 / 1,203 ms | 9/24（3 / 6） |
+| `qwen2.5:3b` | なし | 0/24 | 0/24 | 1,646 / 2,568 ms | 6/24（0 / 6） |
+| `qwen2.5:3b` | あり | 0/24 | 6/24 | 1,799 / 2,832 ms | 5/24（0 / 5） |
+
+従来の合成ケースに含まれる架空の名称は実用語辞書の収録対象外。Batch 005の7/8は、これらの名称を収録した合成辞書を使った結果。
+
+Debug・Release・ASan/UBSanのCTestは各9/9。追加テストはローカルケースのサイズ上限、本文やIDを含まない出力、数量不一致・照合不能・HTTP失敗の区別を合成応答で確認した。元CSV・辞書・ケースファイルのSHA-256をローカルに記録し、同じCSVから別ファイルへ再生成した辞書の一致も確認した。
+
+測定は選定した短い合成文の必須条件に限る。実ゲーム通信、長文、連続受信時の負荷、GPU・NPUの応答時間は未検証。採用モデルは保留する。
