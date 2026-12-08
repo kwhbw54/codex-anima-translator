@@ -64,9 +64,9 @@ private:
     // retains up to WindowBytes delivered bytes for retransmission checks.
     std::array<char, StorageBytes> bytes_{};
     std::bitset<StorageBytes> pending_;
-    std::optional<ConnectionId> connection_;
-    std::optional<TimePoint> gapSince_;
-    TimePoint lastProgress_{};
+    std::optional<ConnectionId> connection_ = std::nullopt;
+    std::optional<TimePoint> gapSince_ = std::nullopt;
+    TimePoint lastProgress_ = {};
     quint32 nextSequence_ = 0;
     qsizetype pendingBytes_ = 0;
     qsizetype recentBytes_ = 0;

@@ -1,72 +1,93 @@
-# 初期PoCのビルドと検証
+# Batch 001 のビルドと検証
 
-CACT-03 と CACT-05 を対象とする。起動時に英語・韓国語・日本語の合成チャット36件を生成し、デコードした名前と原文を固定の訳文サンプルとともに表示する。表示履歴はメモリ上の直近100件に制限する。
+対象は #5、#15、#6、#19、#7、#17。最新の `main` の設計決議を適用し、ローカルPoC `3467c39` のフレーム検証、合成fixture、Qtオーバーレイを引き継いだ。アプリは起動時に英語・韓国語・日本語の合成チャット36件を再生する。各ウィンドウは、その一度の再生で登録した原文と固定訳を同じモデルから表示する。
 
-## Ubuntuでの起動
+## ビルドと起動
 
-C++20、CMake 3.21以上、Qt 6.4以上が必要。Ubuntuでビルド・実行に使うパッケージは次のとおり。
+C++20、CMake 3.21以上、Qt 6.4以上が必要。Ubuntuでの依存パッケージは次のとおり。
 
 ~~~sh
 sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-declarative-dev \
   qt6-declarative-dev-tools qt6-qpa-plugins qt6-wayland fonts-noto-cjk \
   qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
   qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-controls \
-  qml6-module-qtquick-templates
+  qml6-module-qtquick-templates qml6-module-qtquick-layouts
 ~~~
 
 リポジトリのルートで、一般ユーザーとして実行する。
 
 ~~~sh
-cmake -S . -B build -G Ninja
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ./build/cact-overlay
 ~~~
 
-タイトルバーをドラッグして移動し、窓の縁をドラッグしてリサイズする。ホイールまたは右側のスクロールバーで履歴を送る。閉じるボタンで終了する。最前面表示の扱いはウィンドウシステムに依存する。[Qt のウィンドウフラグ](https://doc.qt.io/qt-6/qt.html#WindowType-enum)
+右上の「ウィンドウを追加」で別のオーバーレイを開く。各ウィンドウはタイトルバーで移動し、縁でリサイズできる。ホイールとスクロールバーは操作したウィンドウの履歴をスクロールする。最後のウィンドウを閉じるとアプリが終了する。
 
-## デコーダーの動作
+## 合成入力と上限
 
-- 暫定の6バイトLEヘッダーを使う。検証を通過した `0x0277` 候補の名前と本文だけを共通チャットイベントとして渡す。`0x001F` は他の未知opcodeと同じ扱いで、種別は未確定。
-- ボディ上限は64 KiBで、デコーダーが保持する領域はヘッダー込みで65,542バイト。受け取ったチャンクの大きさにかかわらず、1フレーム分ずつ処理する。
-- 未知opcodeや不正なボディは、候補ヘッダーで示されたフレーム末尾まで消費してから次へ進む。上限超過では境界の推測を避けるため、入力の処理を停止する。
-- 切断時は `finish()` が不足バイトを通知して次のストリームに備える。タイムアウトなどで入力を破棄する呼び出し元は `reset()` を使う。宣言長が合い、有効なUTF-8であれば空フィールドも受理する。
+| 境界 | 動作 |
+| --- | --- |
+| TCP再構築 | 受信方向の合成セグメントに、接続ごとに一意のIDと最初のペイロードのシーケンス番号を与える。32ビットの周回を扱い、順序入れ替わりと再送から連続列を作る。 |
+| TCPの上限と破棄 | 1セグメントと将来方向の再構築窓は各64 KiB。送出済みの直近64 KiBと合わせて128 KiBのバイト領域を使う。同一範囲の競合、範囲超過、進展のない欠落2秒、連続バイトの進展がない15秒で接続を破棄する。切断時に既知の欠落を報告する。 |
+| フレーミング | 6バイトLEヘッダー候補を使う。ボディ64 KiB、フレーム保持65,542 Bが上限。異常な過大長は再同期を推定せず、その接続を停止する。切断で途中のフレームを破棄する。 |
+| Opcode登録 | 登録は最大16件。既定の登録は `0x0277` 候補1件。未知Opcodeは候補ヘッダーの長さだけ消費し、会話にしない。長さとUTF-8が妥当な合成チャットのチャンネルは未確定のまま、再生元は合成として扱う。 |
+| 共有履歴 | 直近100件をメモリに保持し、名前・原文・訳文はそれぞれ最大65,536 UTF-16コード単位。同文が別フレームで届いた場合も別件として表示する。 |
+| 私的通信 | 再構築と表示履歴はメモリ上で処理する。診断は種別を出力し、本文はプレーンテキストで表示する。保存機能と外部転送経路を持たない。 |
 
 ## 検証結果
 
-2026-12-08 JST。Ubuntu 26.04.1 LTS x86_64、Linux 7.0.0-44-generic、Clang 23.1.8、CMake 4.2.3、Qt 6.10.2。デスクトップは GNOME Shell 50.1 と XWayland 24.1.10。実行ユーザーの UID は1000。
+2026-12-08 JST。Ubuntu 26.04.1 LTS x86_64、Linux 7.0.0-44、Clang 23.1.8、CMake 4.2.3、Qt 6.10.2、UID 1000。
 
-| 対象 | コマンドと結果 |
+| 検証 | 結果 |
 | --- | --- |
-| Linuxビルド | Ninja で Debug ビルドに成功。`-Wall -Wextra -Wpedantic` を指定してコンパイルした。 |
-| デコーダー | `ctest --test-dir build -R '^cact-decoder$' --output-on-failure` に合格。固定LEバイト列、多言語UTF-8、1バイトずつの入力、連結フレームの全分割点、未知opcode、不正な長さ・末尾余剰・UTF-8、切断時の不足、上限とリセットを確認。 |
-| オフスクリーン | `ctest --test-dir build --output-on-failure` は2/2合格。Qtテストで合成チャットの読み込み、履歴の上限、ホイールイベントとスクロールバー、窓のサイズ変更と座標変更を確認した。 |
-| Wayland・XWayland上のQt自動テスト | 下記の `wayland` と `xcb` でいずれも合格。表示、Qtへ送ったホイールイベント、スクロールバーのクリック、リサイズを確認した。 |
-| XWayland上の実行ファイル | `QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software ./build/cact-overlay` で起動。`xdotool windowmove` と `xdotool windowsize` で位置の変化と460×440から360×310へのリサイズを確認。`xprop` で `_NET_WM_STATE_ABOVE` を確認し、合成チャットの英語・韓国語・日本語と固定訳の描画をウィンドウ画像で確認した。 |
-| 既定設定での起動とQML検査 | `timeout --kill-after=2s 3s ./build/cact-overlay` は起動エラーの出力なく、確認用の時間制限で終了した。`/usr/lib/qt6/bin/qmllint src/ui/Overlay.qml` は警告なし。 |
+| ビルド | Debugとテスト無効のReleaseでビルド成功。警告オプションは `-Wall -Wextra -Wpedantic`。 |
+| CTest | 4/4合格。フレーミングとOpcode、TCP再構築、共有履歴とオフスクリーンGUI、私的通信の隔離プロファイルを検証。 |
+| AddressSanitizer・UndefinedBehaviorSanitizer | GCC 15.2.0でデコーダーと受信テストの2/2が合格。 |
+| Qt QML | `/usr/lib/qt6/bin/qmllint src/ui/Overlay.qml src/ui/ChatEntry.qml` は警告なし。 |
+| X11のマウス操作 | Xvfb＋Openboxで、追加ボタン、タイトルバーのドラッグ、枠のドラッグ、ホイール、閉じる操作を実行。片方だけを移動し、460×440から522×464へリサイズした。ホイール操作後ももう片方は先頭表示を維持した。両方の最前面フラグと、最後のウィンドウを閉じた後の正常終了を確認。 |
+| GNOMEのWayland・XWayland | 各バックエンドでQtテストが合格。共有モデル、窓の追加・終了、Qtイベントによる独立スクロール、サイズ変更を確認。 |
+| 私的通信 | 合成Whisper・Private・Mailを保持する試験で、隔離した設定・データ・一時領域への書き込みと、診断への本文出力がないことを確認。オフスクリーン実行を `strace` し、インターネットソケットのシステムコールがないことを確認。 |
 
-デスクトップ上でQt自動テストを再実行するコマンド。
+GUIの確認コマンド。X11では `xcb` でアプリを起動し、上の操作を行う。
 
 ~~~sh
-QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software ./build/cact-overlay-test -v1
-QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software ./build/cact-overlay-test -v1
+QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software ./build/cact-overlay
+GSETTINGS_BACKEND=memory QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software \
+  ./build/cact-overlay-test -v1
+GSETTINGS_BACKEND=memory QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+  ./build/cact-overlay-test -v1
 ~~~
 
-GCC 15.2.0 の AddressSanitizer と UndefinedBehaviorSanitizer を使ったデコーダーテストも合格した。制限環境では LeakSanitizer の終了時検査を実行できなかったため、通常の非特権環境で再実行して確認した。
+私的通信の出力とサニタイザーの確認コマンド。
 
 ~~~sh
+ctest --test-dir build -R '^cact-privacy$' --output-on-failure
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+  strace -f -qq -e trace=%network -o /tmp/cact-privacy-network.log \
+  ./build/cact-overlay-test keepsPrivateContentInMemory
+
 cmake -S . -B build-sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DCMAKE_CXX_COMPILER=/usr/bin/g++ \
   -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-omit-frame-pointer'
-cmake --build build-sanitize --target cact-decoder-test --parallel 4
-ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
-  ctest --test-dir build-sanitize -R '^cact-decoder$' --output-on-failure
+cmake --build build-sanitize --target cact-decoder-test cact-receive-test --parallel 4
+ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+  ctest --test-dir build-sanitize -R '^cact-(decoder|receive)$' --output-on-failure
 ~~~
 
-物理マウスを使った手動操作、ネイティブWaylandでのタイトルバーによる移動と最前面表示、Xorg単独環境、ゲームに重ねた表示および実通信の解釈は未検証。XWaylandで `xdotool click 5` によるホイール注入も試したが、チャットの画面変化は確認できなかった。
+テストを含めずにReleaseをビルドする場合のコマンド。
 
-## Workへの引き継ぎ
+~~~sh
+cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TESTING=OFF -DCMAKE_CXX_FLAGS='-Wall -Wextra -Wpedantic'
+cmake --build build-release --parallel 4
+~~~
 
-`git ls-remote --symref origin HEAD refs/heads/poc/initial` は `Repository not found` を返した。ローカルの `poc/initial` は履歴のない状態で、作業ツリーと適用用パッチに差分を残した。
+## 既知の制約と未検証事項
 
-Workでは認証済みのチェックアウトで `poc/initial` の起点を確認し、パッチを `git apply --check` で検査してから適用できる。ビルドとテストを再実行した結果をCACT-03、CACT-05のPRに添える。コミット、push、PR作成、マージの引き継ぎ先はWork。
+- 再構築は接続の開始位置が与えられる合成入力を対象とする。保持範囲より古い再送は再出力しない。送出後に判明した競合は、すでに表示した履歴には遡及しない。
+- `0x0277`、共通ヘッダー、チャンネルの対応は暫定。 `0x001F` と各私的通信の実プロトコルは未確定。翻訳の表示には固定訳を使った。
+- 実ゲームとの重ね合わせ、実通信、ネイティブWaylandでのウィンドウマネージャーのドラッグ・最前面挙動、物理マウス、Qt 6.4実機は未検証。
+- ウィンドウごとの位置、外観、フィルターの復元はロードマップの後続範囲。
