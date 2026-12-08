@@ -55,6 +55,30 @@ QStringList missedChecks(const Case &sample, const QString &text)
     return missing;
 }
 
+bool rejectsKnownError(const Case &sample, const QJsonValue &error)
+{
+    if (error.isString()) {
+        const auto text = error.toString();
+        return !text.isEmpty() && !missedChecks(sample, text).isEmpty();
+    }
+    const auto example = error.toObject();
+    const auto text = example.value(QStringLiteral("text")).toString();
+    const auto label = example.value(QStringLiteral("misses")).toString();
+    return !text.isEmpty() && !label.isEmpty() && missedChecks(sample, text).contains(label);
+}
+
+QJsonObject semanticMetrics(const Case &sample, const QStringList &missing, bool completed)
+{
+    QJsonObject metrics;
+    for (const auto &check : sample.checks) {
+        if (check.label == u"polarity" || check.label == u"action" || check.label == u"target") {
+            metrics.insert(check.label, completed ? QJsonValue(!missing.contains(check.label))
+                                                  : QJsonValue(QJsonValue::Null));
+        }
+    }
+    return metrics;
+}
+
 QString quantityLabel(QuantityCheck check)
 {
     switch (check) {
@@ -123,7 +147,7 @@ QList<Case> loadCases(const QString &path)
             return {};
         }
         for (const auto &error : knownErrors) {
-            if (!error.isString() || error.toString().isEmpty() || missedChecks(sample, error.toString()).isEmpty()) {
+            if (!rejectsKnownError(sample, error)) {
                 return {};
             }
         }
@@ -254,6 +278,10 @@ int main(int argc, char **argv)
             row.insert(QStringLiteral("checks_passed"), checksPassed);
             row.insert(QStringLiteral("passed"), accepted);
             row.insert(QStringLiteral("hints"), sample.hintCount);
+            const auto semantic = semanticMetrics(sample, missing, result.succeeded);
+            if (!semantic.isEmpty()) {
+                row.insert(QStringLiteral("semantic"), semantic);
+            }
         } else {
             row.insert(QStringLiteral("case"), sample.id);
             row.insert(QStringLiteral("translation"), result.translated);

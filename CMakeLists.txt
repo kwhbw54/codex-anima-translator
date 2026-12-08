@@ -53,6 +53,8 @@ if(BUILD_TESTING)
     add_executable(cact-translation-quality tools/translation_quality.cpp fixtures/translation_quality.qrc)
     target_link_libraries(cact-translation-quality PRIVATE cact_translation)
     add_test(NAME cact-translation-fixtures COMMAND cact-translation-quality)
+    add_test(NAME cact-translation-semantics-fixtures COMMAND cact-translation-quality
+        --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_semantics.json")
 
     add_executable(cact-decoder-test tests/decoder_test.cpp)
     target_link_libraries(cact-decoder-test PRIVATE cact_decoder cact_fixtures Qt6::Test)
@@ -72,7 +74,10 @@ if(BUILD_TESTING)
             CACT_TERM_EXPORT_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/tools/export_dictionary.py")
         add_test(NAME cact-translation-evaluation COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/translation_evaluation_test.py" $<TARGET_FILE:cact-translation-quality>)
-        set_tests_properties(cact-translation-evaluation PROPERTIES TIMEOUT 25)
+        add_test(NAME cact-translation-summary COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/translation_summary_test.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/summarize_translation_quality.py")
+        set_tests_properties(cact-translation-evaluation cact-translation-summary PROPERTIES TIMEOUT 25)
     endif()
 
     add_executable(cact-translation-quantity-test tests/translation_quantity_test.cpp)
@@ -88,8 +93,8 @@ if(BUILD_TESTING)
     add_test(NAME cact-privacy COMMAND ${CMAKE_COMMAND}
         "-DOVERLAY_TEST=$<TARGET_FILE:cact-overlay-test>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/privacy.cmake")
-    set_tests_properties(cact-translation-fixtures cact-translation-quantity cact-decoder cact-receive
-        cact-dictionary cact-overlay-offscreen cact-ollama-offscreen cact-privacy
+    set_tests_properties(cact-translation-fixtures cact-translation-semantics-fixtures cact-translation-quantity
+        cact-decoder cact-receive cact-dictionary cact-overlay-offscreen cact-ollama-offscreen cact-privacy
         PROPERTIES TIMEOUT 25)
     set_tests_properties(cact-overlay-offscreen cact-ollama-offscreen cact-privacy PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
