@@ -55,6 +55,8 @@ if(BUILD_TESTING)
     add_test(NAME cact-translation-fixtures COMMAND cact-translation-quality)
     add_test(NAME cact-translation-semantics-fixtures COMMAND cact-translation-quality
         --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_semantics.json")
+    add_test(NAME cact-translation-holdout-fixtures COMMAND cact-translation-quality
+        --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_holdout.json")
 
     add_executable(cact-decoder-test tests/decoder_test.cpp)
     target_link_libraries(cact-decoder-test PRIVATE cact_decoder cact_fixtures Qt6::Test)
@@ -93,7 +95,8 @@ if(BUILD_TESTING)
     add_test(NAME cact-privacy COMMAND ${CMAKE_COMMAND}
         "-DOVERLAY_TEST=$<TARGET_FILE:cact-overlay-test>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/privacy.cmake")
-    set_tests_properties(cact-translation-fixtures cact-translation-semantics-fixtures cact-translation-quantity
+    set_tests_properties(cact-translation-fixtures cact-translation-semantics-fixtures cact-translation-holdout-fixtures
+        cact-translation-quantity
         cact-decoder cact-receive cact-dictionary cact-overlay-offscreen cact-ollama-offscreen cact-privacy
         PROPERTIES TIMEOUT 25)
     set_tests_properties(cact-overlay-offscreen cact-ollama-offscreen cact-privacy PROPERTIES
