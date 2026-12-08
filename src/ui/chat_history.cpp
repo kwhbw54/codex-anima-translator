@@ -16,7 +16,7 @@ QVariant ChatHistory::data(const QModelIndex &index, int role) const
     }
 
     const auto &entry = entries_.at(index.row());
-    switch (role) {
+    switch (static_cast<Role>(role)) {
     case SenderRole:
         return entry.event.sender;
     case MessageRole:
@@ -29,9 +29,8 @@ QVariant ChatHistory::data(const QModelIndex &index, int role) const
         return static_cast<int>(entry.event.kind);
     case OriginRole:
         return static_cast<int>(entry.event.origin);
-    default:
-        return {};
     }
+    return {};
 }
 
 QHash<int, QByteArray> ChatHistory::roleNames() const

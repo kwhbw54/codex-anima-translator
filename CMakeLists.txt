@@ -24,6 +24,7 @@ add_library(cact_overlay_ui OBJECT
     src/ui/chat_history.cpp
     src/ui/chat_history.h
     src/ui/overlay.cpp
+    src/ui/overlay.h
     src/ui/overlay.qrc
     src/ui/synthetic_replay.cpp
 )

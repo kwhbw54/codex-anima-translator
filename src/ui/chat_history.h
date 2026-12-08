@@ -14,7 +14,7 @@ public:
     static constexpr int MaxEntries = 100;
     static constexpr qsizetype MaxFieldUnits = 64 * 1024;
 
-    enum Role {
+    enum Role : int {
         SenderRole = Qt::UserRole + 1,
         MessageRole,
         TranslationRole,

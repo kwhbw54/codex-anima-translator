@@ -3,7 +3,7 @@
 #include "synthetic_replay.h"
 
 #include <QGuiApplication>
-#include <QQmlApplicationEngine>
+#include <QQmlEngine>
 
 #include <cstdio>
 #include <unistd.h>
@@ -20,8 +20,9 @@ int main(int argc, char *argv[])
     if (!cact::replaySyntheticChat(history)) {
         return 1;
     }
-    QQmlApplicationEngine engine;
-    if (!cact::loadOverlay(engine, history)) {
+    QQmlEngine engine;
+    cact::OverlayManager windows(engine, history);
+    if (!windows.openWindow()) {
         return 1;
     }
     return app.exec();

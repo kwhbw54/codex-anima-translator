@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/cact">
+        <file>ChatEntry.qml</file>
         <file>Overlay.qml</file>
     </qresource>
 </RCC>

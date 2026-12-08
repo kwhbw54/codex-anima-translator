@@ -3,7 +3,8 @@
 #include "synthetic_replay.h"
 
 #include <QAbstractItemModelTester>
-#include <QQmlApplicationEngine>
+#include <QPointer>
+#include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -14,12 +15,22 @@
 
 namespace {
 
+void scrollDown(QQuickWindow &window, QQuickItem &view)
+{
+    const auto point = view.mapToScene(QPointF(36, 40));
+    QWheelEvent wheel(point, window.mapToGlobal(point.toPoint()), {}, {0, -120},
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    wheel.setTimestamp(1000);
+    QCoreApplication::sendEvent(&window, &wheel);
+}
+
 class OverlayTest final : public QObject {
     Q_OBJECT
 
 private slots:
     void retainsNewestHistory();
     void showsAndScrollsSyntheticChat();
+    void sharesHistoryWithIndependentWindows();
     void keepsPrivateContentInMemory();
 };
 
@@ -48,15 +59,13 @@ void OverlayTest::showsAndScrollsSyntheticChat()
 {
     cact::ChatHistory history;
     QList<QQmlError> warnings;
-    QQmlApplicationEngine engine;
-    connect(&engine, &QQmlApplicationEngine::warnings, this,
+    QQmlEngine engine;
+    connect(&engine, &QQmlEngine::warnings, this,
             [&warnings](const QList<QQmlError> &errors) { warnings.append(errors); });
 
     QVERIFY(cact::replaySyntheticChat(history));
-    QVERIFY(cact::loadOverlay(engine, history));
-    QCOMPARE(engine.rootObjects().size(), 1);
-
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    cact::OverlayManager manager(engine, history);
+    auto *window = manager.openWindow();
     QVERIFY(window);
     QTRY_VERIFY(window->isExposed());
     QVERIFY(window->flags().testFlag(Qt::WindowStaysOnTopHint));
@@ -76,11 +85,7 @@ void OverlayTest::showsAndScrollsSyntheticChat()
 
     QTRY_VERIFY(view->property("contentHeight").toReal() > view->height());
     QVERIFY(view->property("atYBeginning").toBool());
-    const auto wheelPoint = view->mapToScene(QPointF(36, 40));
-    QWheelEvent wheel(wheelPoint, window->mapToGlobal(wheelPoint.toPoint()), {}, {0, -120},
-                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-    wheel.setTimestamp(1000);
-    QCoreApplication::sendEvent(window, &wheel);
+    scrollDown(*window, *view);
     QTRY_VERIFY_WITH_TIMEOUT(!view->property("atYBeginning").toBool(), 2000);
 
     QVERIFY(QMetaObject::invokeMethod(view, "positionViewAtBeginning"));
@@ -104,6 +109,68 @@ void OverlayTest::showsAndScrollsSyntheticChat()
     QVERIFY2(warnings.isEmpty(), qPrintable(warnings.isEmpty() ? QString() : warnings.first().toString()));
 }
 
+void OverlayTest::sharesHistoryWithIndependentWindows()
+{
+    cact::ChatHistory history;
+    QVERIFY(cact::replaySyntheticChat(history));
+    const int initialCount = history.rowCount();
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history);
+    auto *first = manager.openWindow();
+    QVERIFY(first);
+    QTRY_VERIFY(first->isExposed());
+    auto *button = first->findChild<QQuickItem *>(QStringLiteral("openOverlayWindow"));
+    QVERIFY(button);
+    const auto buttonCenter = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+    QTest::mouseClick(first, Qt::LeftButton, Qt::NoModifier, buttonCenter.toPoint());
+
+    const auto windows = manager.findChildren<QQuickWindow *>(QString(), Qt::FindDirectChildrenOnly);
+    QCOMPARE(windows.size(), 2);
+    auto *second = windows.first() == first ? windows.last() : windows.first();
+    QTRY_VERIFY(second->isExposed());
+
+    const auto viewName = QStringLiteral("chatHistoryView");
+    auto *firstView = first->findChild<QQuickItem *>(viewName);
+    auto *secondView = second->findChild<QQuickItem *>(viewName);
+    QVERIFY(firstView);
+    QVERIFY(secondView);
+    QCOMPARE(firstView->property("model").value<QObject *>(), &history);
+    QCOMPARE(secondView->property("model").value<QObject *>(), &history);
+    QCOMPARE(history.rowCount(), initialCount);
+
+    const QString repeated = QStringLiteral("Synthetic identical content");
+    QVERIFY(history.append({QStringLiteral("Synthetic sender"), repeated}, {}));
+    QVERIFY(history.append({QStringLiteral("Synthetic sender"), repeated}, {}));
+    QTRY_COMPARE(firstView->property("count").toInt(), initialCount + 2);
+    QTRY_COMPARE(secondView->property("count").toInt(), initialCount + 2);
+
+    QTRY_VERIFY(firstView->property("atYBeginning").toBool());
+    QTRY_VERIFY(secondView->property("atYBeginning").toBool());
+    scrollDown(*first, *firstView);
+    QTRY_VERIFY(!firstView->property("atYBeginning").toBool());
+    QVERIFY(secondView->property("atYBeginning").toBool());
+
+    const auto secondSize = second->size();
+    first->resize(355, 300);
+    QTRY_COMPARE(first->size(), QSize(355, 300));
+    QCOMPARE(second->size(), secondSize);
+
+    const QPointer<QQuickWindow> closed(first);
+    QVERIFY(first->close());
+    QTRY_VERIFY(closed.isNull());
+    QVERIFY(second->isVisible());
+    QCOMPARE(secondView->property("count").toInt(), initialCount + 2);
+
+    auto *third = manager.openWindow();
+    QVERIFY(third);
+    QTRY_VERIFY(third->isExposed());
+    const auto *thirdView = third->findChild<QQuickItem *>(viewName);
+    QVERIFY(thirdView);
+    QTRY_COMPARE(thirdView->property("count").toInt(), initialCount + 2);
+    QVERIFY(thirdView->property("atYBeginning").toBool());
+    QCOMPARE(history.rowCount(), initialCount + 2);
+}
+
 void OverlayTest::keepsPrivateContentInMemory()
 {
     using cact::ChatChannel;
@@ -123,9 +190,9 @@ void OverlayTest::keepsPrivateContentInMemory()
         QVERIFY(history.data(index, cact::ChatHistory::TranslationRole).toString() == marker);
     }
 
-    QQmlApplicationEngine engine;
-    QVERIFY(cact::loadOverlay(engine, history));
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history);
+    auto *window = manager.openWindow();
     QVERIFY(window);
     QTRY_VERIFY(window->isExposed());
     auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
