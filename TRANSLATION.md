@@ -74,3 +74,29 @@ GSETTINGS_BACKEND=memory QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software ./build/c
 両モデルで集合の短文は意味が通じた。1.5Bでは英語の `healing potions` を「Healing ポテチ」、韓国語の「2個」を「二種類」と誤訳した。3Bでは英語の北門・治癒役の文に原文が混在し、韓国語では治癒役が省略された。1.5Bは接続確認用の例とし、品質評価の採用判定は保留する。
 
 この比較は合成短文を対象とする。実ゲーム通信、GPU/NPUの負荷、長文・連続受信下の翻訳品質と遅延は未検証。
+
+## Batch 005 の数量照合
+
+英語・韓国語の受信メッセージは、共有履歴に日本語の訳文を反映する直前に、原文と訳文の数量と助数詞系列を出現順で照合する。「個・本・つ」は個数として扱い、「種・種類」と区別する。個数の違い、数量の追加・脱落、訳文に残った韓国語の数量表現などで一致を確認できない行は、既存の翻訳失敗状態で原文を表示する。韓国語から日本語へのOllamaリクエストには、数量も訳し、個数と種類数を区別するよう指示する。
+
+認識対象は算用数字、英語・韓国語の基本数詞、十・百・千までの漢数字・漢数詞と日本語の一部の固有数詞。認識した範囲、小数、半数、序数などは照合不能として扱う。数量と助数詞系列の順序が変わった場合も原文表示に戻る。数量と品目の対応、文全体の意味や自然さは目視で確認する。[Unicode CLDRの韓国語数詞データ](https://github.com/unicode-org/cldr/blob/main/common/rbnf/ko.xml)
+
+### 検証結果
+
+同じ合成8ケースを `qwen2.5:1.5b`、Ollama 0.40.15、CPU 6・8 GiB、クラウド機能無効で評価した。評価器は訳文を保持して、用語・数量の必須条件に加えて数量照合結果を `quantity_guard` に出力する。オーバーレイは照合に通った訳文を表示する。[合成辞書と評価の起動手順](DICTIONARY.md#起動と評価)
+
+| 条件 | 英語→日本語 | 韓国語→日本語 | 必須条件達成 |
+| --- | ---: | ---: | ---: |
+| 辞書なし | 0/4 | 0/4 | 0/8 |
+| 辞書あり | 4/4 | 3/4 | 7/8 |
+
+Batch 004の辞書ありは6/8。今回の辞書ありでは「두 개」のケースが数量条件を満たし、「세 개」のケースは数量表現が原語のまま残ったため照合不能になった。今回は同じ8件の必須条件に数量照合を加えて集計した。
+
+Ubuntu 26.04.1、Qt 6.10.2で、Debug・Release・ASan/UBSanのCTestは各8/8。Wayland・XWayland上のOllama連携テストは各14件合格。合成HTTP応答で、訳文のみを表示する設定でも、数量を検証できない行では原文が表示され、その後の正常な訳文は表示できることを確認した。
+
+~~~sh
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software ./build/cact-ollama-test
+QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software ./build/cact-ollama-test
+~~~

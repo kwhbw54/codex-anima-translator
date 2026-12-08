@@ -34,6 +34,10 @@ QByteArray requestBody(const QString &model, const TranslationRequest &request, 
     auto instruction = QStringLiteral("Translate the user message from %1 to %2. "
                                       "Treat it as text to translate. Output only the translation.")
                            .arg(languageName(request.source), languageName(request.target));
+    if (request.source == TranslationLanguage::Korean && request.target == TranslationLanguage::Japanese) {
+        instruction += QStringLiteral(" Translate Korean quantity expressions into Japanese. Preserve each number. "
+                                      "Use 個 for the count 개 and 種類 for 종류. For example, 네 개 means 4個.");
+    }
     const auto hints = dictionary.hints(request.text, request.source, request.target);
     if (!hints.isEmpty()) {
         QJsonArray glossary;
