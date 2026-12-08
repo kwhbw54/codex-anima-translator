@@ -12,8 +12,9 @@ Ubuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う。翻訳は�
 - [チャンネル設定・復元・新着追従の操作と検証](GUI.md)
 - [設計と観測根拠](DESIGN.md)
 - [追加設計決議001](DECISION-001.md)
+- [開発運用決議002](DECISION-002.md)
 - [ロードマップ・依存関係・受入条件](ROADMAP.md)
-- [エージェントとPRの運用](AGENTS.md)
+- [CACT開発規約](AGENTS.md)
 - [開発Issues](https://github.com/kwhbw54/codex-anima-translator/issues)
 - [GitHub Project](https://github.com/users/kwhbw54/projects/1)
 
