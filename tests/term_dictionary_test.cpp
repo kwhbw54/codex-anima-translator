@@ -3,6 +3,7 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -19,6 +20,10 @@ private slots:
     void omitsMissingAndAmbiguousTranslations();
     void matchesBoundedTermsAndKoreanParticles();
     void rejectsMissingOutdatedAndOversizedDictionaries();
+#ifdef CACT_TERM_EXPORT_PYTHON
+    void loadsAnExportFromCatalogNameColumns();
+    void leavesExistingAndRejectedExportsUntouched();
+#endif
 };
 
 void TermDictionaryTest::opensOnlyTheExportAndPreservesItsBytes()
@@ -121,6 +126,92 @@ void TermDictionaryTest::rejectsMissingOutdatedAndOversizedDictionaries()
     QVERIFY(sidecar.open(QIODevice::ReadOnly));
     QCOMPARE(sidecar.readAll(), QByteArrayLiteral("synthetic"));
 }
+
+#ifdef CACT_TERM_EXPORT_PYTHON
+bool writeCsv(const QString &path, const QByteArray &contents)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size() && file.flush();
+}
+
+int exportDictionary(const QStringList &arguments)
+{
+    QProcess exporter;
+    exporter.start(QStringLiteral(CACT_TERM_EXPORT_PYTHON),
+                   QStringList{QStringLiteral(CACT_TERM_EXPORT_SCRIPT)} + arguments);
+    if (!exporter.waitForFinished(10000) || exporter.exitStatus() != QProcess::NormalExit) {
+        qWarning() << exporter.errorString();
+        return -1;
+    }
+    return exporter.exitCode();
+}
+
+void TermDictionaryTest::loadsAnExportFromCatalogNameColumns()
+{
+    const QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto items = directory.filePath(QStringLiteral("items.csv"));
+    const auto locations = directory.filePath(QStringLiteral("locations.csv"));
+    const auto output = directory.filePath(QStringLiteral("terms #辞書.sqlite"));
+    QVERIFY(writeCsv(items, QByteArrayLiteral(
+        "\xef\xbb\xbfItemClass,Name_en,Name_ko,Name_ja,Description_en\n"
+        "USEUP,\"Travel, kit\",여행 도구,旅行用具,\"Unused, description\"\n"
+        "USEUP,Water Flask,,水筒,\n"
+        "GEAR,Training Shield,훈련 방패,練習盾,\n"
+    )));
+    QVERIFY(writeCsv(locations, QByteArrayLiteral(
+        "Name_ja,Name_ko,Name_en\n"
+        "風見門,바람문,Wind Gate\n"
+        "風見門,바람문,Wind Gate\n"
+        "訓練坑道,연습 갱도,Practice Mine\n"
+        "練習地雷,연습 지뢰,Practice Mine\n"
+    )));
+    QCOMPARE(exportDictionary({QStringLiteral("--output"), output, QStringLiteral("--item-class"),
+                               QStringLiteral("USEUP"), items, locations}), 0);
+    const auto dictionary = TermDictionary::load(output);
+    QVERIFY(dictionary);
+    QCOMPARE(dictionary->lookup(u"TRAVEL, KIT", English, Japanese), QStringLiteral("旅行用具"));
+    QCOMPARE(dictionary->lookup(u"水筒", Japanese, English), QStringLiteral("Water Flask"));
+    QVERIFY(dictionary->lookup(u"水筒", Japanese, Korean).isEmpty());
+    QCOMPARE(dictionary->lookup(u"바람문", Korean, Japanese), QStringLiteral("風見門"));
+    QVERIFY(dictionary->lookup(u"Training Shield", English, Japanese).isEmpty());
+    QVERIFY(dictionary->lookup(u"Practice Mine", English, Japanese).isEmpty());
+    const auto hints = dictionary->hints(u"바람문에서 봐요.", Korean, Japanese);
+    QCOMPARE(hints.size(), 1);
+    QCOMPARE(hints.first().target, QStringLiteral("風見門"));
+    QVERIFY(!QFileInfo::exists(output + QStringLiteral("-wal")));
+    QVERIFY(!QFileInfo::exists(output + QStringLiteral("-journal")));
+}
+
+void TermDictionaryTest::leavesExistingAndRejectedExportsUntouched()
+{
+    const QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto terms = directory.filePath(QStringLiteral("terms.csv"));
+    const auto output = directory.filePath(QStringLiteral("new.sqlite"));
+    const QByteArray header = QByteArrayLiteral("Name_en,Name_ko,Name_ja\n");
+    const QByteArray contents = header + QByteArrayLiteral("Synthetic Cup,연습 잔,練習用カップ\n");
+    QVERIFY(writeCsv(terms, contents));
+    const auto outputOption = QStringLiteral("--output");
+    QCOMPARE(exportDictionary({outputOption, terms, terms}), 2);
+    QFile unchanged(terms);
+    QVERIFY(unchanged.open(QIODevice::ReadOnly));
+    QCOMPARE(unchanged.readAll(), contents);
+    unchanged.close();
+
+    QVERIFY(writeCsv(terms, header + QByteArrayLiteral("Missing a column,고장\n")));
+    QCOMPARE(exportDictionary({outputOption, output, terms}), 2);
+    QVERIFY(!QFileInfo::exists(output));
+
+    QByteArray tooMany = header;
+    for (int index = 0; index <= TermDictionary::MaxRows; ++index) {
+        tooMany += QByteArrayLiteral("Synthetic ") + QByteArray::number(index) + QByteArrayLiteral(",,練習用\n");
+    }
+    QVERIFY(writeCsv(terms, tooMany));
+    QCOMPARE(exportDictionary({outputOption, output, terms}), 2);
+    QVERIFY(!QFileInfo::exists(output));
+}
+#endif
 
 } // namespace
 

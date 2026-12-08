@@ -11,6 +11,32 @@ Batch 004では、日英韓のSQLite辞書を一度読み込み、ローカルOl
 - `TermDictionary::lookup` は完全一致の名称検索。メール添付で使う際は、空の結果を元の名称に戻し、数量と金額はそのまま利用できる。メール画面と受信処理の統合は後続工程。[#24 メール翻訳ビューアー](https://github.com/kwhbw54/codex-anima-translator/issues/24)
 - 合成チャットでは英文の単語境界と、韓国語の代表的な後置助詞を扱う。重なる候補は長い語を優先し、1メッセージの補助情報は重複を除いて8件まで。原文を保持し、一致した用語だけを同じ翻訳リクエストに加える。辞書の指定がない場合や読み込めない場合も翻訳を続ける。
 
+## 図鑑CSVからの書き出し
+
+`tools/export_dictionary.py` はローカル図鑑の書き出し済みCSVを読み、CACT用SQLiteを別ファイルに作成する。Python 3.8以上と標準ライブラリの `sqlite3` を使う。入力はUTF-8（BOM可）の `Name_en`、`Name_ko`、`Name_ja` 列。2言語以上に有効な名称がある行を取り込み、同じ名称の組はまとめる。訳語が競合する行は残し、方向ごとの判定はCACTが行う。
+
+図鑑1.0.62の `items.csv` は単体で辞書の行数上限を超える。以下の例では `ItemClass` 列があるCSVから `USEUP`（消耗品）と `MISC`（雑貨）を選び、スキルと地図の名称を加える。出力先にはCACTのチェックアウト外に作ったディレクトリを指定する。
+
+~~~sh
+cact_definitions=/path/to/game-definitions
+cact_maps=/path/to/world-minimap-images
+cact_dictionary=/path/to/local-dictionaries/terms-v1.sqlite
+
+python3 tools/export_dictionary.py --output "$cact_dictionary" \
+  --item-class USEUP --item-class MISC \
+  "$cact_definitions/items.csv" "$cact_definitions/skills.csv" "$cact_maps/mapping.csv"
+
+./build/cact-overlay --ollama-model qwen2.5:1.5b --dictionary "$cact_dictionary"
+~~~
+
+入力CSVは合計64 MiBまで。型や件数は既存のファイル契約に従う。既存の出力先や上限超過はエラーになる。書き出しを完了したSQLiteだけを読み取り専用の新規ファイルとして配置するので、更新時は新しいファイル名を指定する。図鑑CSVと生成した実用語辞書はローカルに置く。
+
+### Batch 006の確認
+
+図鑑1.0.62の上記の選択で日英韓6,395行を出力した。元CSV3件のSHA-256は前後で一致し、SQLiteの `quick_check` は成功した。非特権のCACTで実際の辞書を `--dictionary` から読み込み、ループバックの合成応答で2件の翻訳要求を処理した。辞書の内容は終了後も一致した。
+
+自動テストは合成CSVで、列順とBOM、欠損と競合、選んだアイテム分類、既存ファイルと元CSVの保護、行数上限、CACTからの読み込みを確認する。Pythonが利用可能な場合は `cact-dictionary` に含まれる。Debug・Release・ASan/UBSanのCTestは各8/8合格。実用語辞書を使った実モデルの翻訳品質と、装備・クエストまで範囲を広げた場合の評価は今後の検証対象。
+
 ## 起動と評価
 
 UbuntuのSQLiteドライバーは `libqt6sql6-sqlite`。Ollamaはローカル専用モードで起動する。[Ollamaの準備とビルド手順](TRANSLATION.md#起動)
@@ -50,4 +76,4 @@ Ubuntu 26.04.1、Qt 6.10.2でDebug・Release・ASan/UBSanのCTestが各7/7合格
 | 辞書なし | 0/4 | 0/4 | 0/8 |
 | 辞書あり | 4/4 | 2/4 | 6/8 |
 
-辞書ありでは回復薬、ヒーラー、合成固有名詞が改善した。韓国語の残り2件では、個数の韓国語表記が残る場合と、3個を3種に置き換える誤訳があった。実ゲーム通信、図鑑からの実データ書き出し、長文、多数モデルの品質は未検証。正式採用モデルは保留。
+辞書ありでは回復薬、ヒーラー、合成固有名詞が改善した。韓国語の残り2件では、個数の韓国語表記が残る場合と、3個を3種に置き換える誤訳があった。Batch 004では実ゲーム通信、図鑑からの実データ書き出し、長文、多数モデルの品質は未検証だった。正式採用モデルは保留。
