@@ -13,6 +13,9 @@ add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
 target_include_directories(cact_decoder PUBLIC src)
 target_link_libraries(cact_decoder PUBLIC Qt6::Core)
 
+add_library(cact_receive STATIC src/chat_stream.cpp src/tcp_reassembler.cpp)
+target_link_libraries(cact_receive PUBLIC cact_decoder)
+
 add_library(cact_fixtures STATIC fixtures/synthetic_chat.cpp)
 target_include_directories(cact_fixtures PUBLIC fixtures)
 target_link_libraries(cact_fixtures PUBLIC Qt6::Core)
@@ -37,10 +40,14 @@ if(BUILD_TESTING)
     target_link_libraries(cact-decoder-test PRIVATE cact_decoder cact_fixtures Qt6::Test)
     add_test(NAME cact-decoder COMMAND cact-decoder-test)
 
+    add_executable(cact-receive-test tests/receive_test.cpp)
+    target_link_libraries(cact-receive-test PRIVATE cact_receive cact_fixtures Qt6::Test)
+    add_test(NAME cact-receive COMMAND cact-receive-test)
+
     add_executable(cact-overlay-test tests/overlay_test.cpp)
     target_link_libraries(cact-overlay-test PRIVATE cact_overlay_ui Qt6::Test)
     add_test(NAME cact-overlay-offscreen COMMAND cact-overlay-test)
-    set_tests_properties(cact-decoder cact-overlay-offscreen PROPERTIES TIMEOUT 25)
+    set_tests_properties(cact-decoder cact-receive cact-overlay-offscreen PROPERTIES TIMEOUT 25)
     set_tests_properties(cact-overlay-offscreen PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     )
