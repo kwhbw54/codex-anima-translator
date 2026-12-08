@@ -153,3 +153,49 @@ Qt 6.10.2のRelease評価器で全240リクエストが完了した。Ollamaの�
 Debug・Release・ASan/UBSanのCTestは各9/9。追加テストはローカルケースのサイズ上限、本文やIDを含まない出力、数量不一致・照合不能・HTTP失敗の区別を合成応答で確認した。元CSV・辞書・ケースファイルのSHA-256をローカルに記録し、同じCSVから別ファイルへ再生成した辞書の一致も確認した。
 
 測定は選定した短い合成文の必須条件に限る。実ゲーム通信、長文、連続受信時の負荷、GPU・NPUの応答時間は未検証。採用モデルは保留する。
+
+## Batch 008の意味保持評価
+
+`tools/summarize_translation_quality.py` は、評価器のJSON Linesを全体と言語別に集計する。所要時間の中央値とnearest-rank p95は完了した応答から求める。数量保護作動率は `(mismatch + unverifiable) / completed`。未完了は別に数え、完了件が0なら所要時間と作動率は `null` とする。入力は1行128 KiB、合計64 MiB・10万件まで。
+
+`--grouped-runs` は、1回分の評価結果を `model`、`suite`、`dictionary`、`repeat`、`metrics`（評価器の各行の配列）で包んだJSON Linesを読む。同じモデル・ケースセット・辞書条件の反復を束ねて、全応答から中央値とp95を求める。Batch 007のローカル記録をこの形式で再集計し、240件・8条件で合格件数、数量保護の件数、中央値、p95が前回の値と一致した。
+
+[意味保持の合成ケース](fixtures/translation_semantics.json)は、門を開ける・旗を動かす・ランタンを使う、という3つの指示を肯定形と禁止形で対にした英語6件・韓国語6件。 `polarity` は要求と禁止、`action` は求められた動作、`target` は対象名を確認する。両方の指示が混在した訳や誤った対象を併記した訳も既知の誤訳として検証する。`known_errors` の `{"text": ..., "misses": ...}` は、指定のチェックがその訳文を実際に拒否することまで確認する。
+
+メトリクスの `semantic` にはこの3種類の判定だけを出力する。応答が未完了のときは `null` として採点済み件数から除く。パターンは合成ケースの語彙と短い指示に合わせており、用例ごとに指定した同義表現を受け付ける。オーバーレイの原文表示は既存の数量保護と翻訳要求の結果に従う。
+
+~~~sh
+cact_batch007_metrics=/path/to/local/batch-007/metrics.jsonl
+python3 tools/summarize_translation_quality.py --grouped-runs "$cact_batch007_metrics"
+
+cact_semantic_dir=$(mktemp -d)
+cact_cases=fixtures/translation_semantics.json
+cact_eval=./build/cact-translation-quality
+cact_summary=tools/summarize_translation_quality.py
+cact_model=qwen2.5:1.5b
+
+python3 tools/export_dictionary.py --output "$cact_semantic_dir/terms.sqlite" fixtures/translation_semantics_terms.csv
+"$cact_eval" --cases "$cact_cases"
+"$cact_eval" --ollama-model "$cact_model" --cases "$cact_cases" > "$cact_semantic_dir/without.jsonl"
+"$cact_eval" --ollama-model "$cact_model" --cases "$cact_cases" \
+  --dictionary "$cact_semantic_dir/terms.sqlite" > "$cact_semantic_dir/with.jsonl"
+python3 "$cact_summary" "$cact_semantic_dir/without.jsonl"
+python3 "$cact_summary" "$cact_semantic_dir/with.jsonl"
+~~~
+
+測定はロード済みの `qwen2.5:1.5b` と `qwen2.5:3b` を順次使い、各辞書条件を3回実行した。Ollama 0.40.15をCPUのみ・6 CPU・8 GiB・クラウド無効で動かし、2巡目は辞書条件の実行順を逆にした。初回の合成訳を点検して「開け。」や「旗を運んでください」など条件を満たす表現を参照訳に加え、確定したケースで全条件を再測定した。
+
+### 測定結果
+
+再測定の144件はすべて完了した。表は各条件36件の集計で、総合は否定・行動・対象と数量照合をすべて通過した件数。作動は数量保護による原文表示への切り替え判定。
+
+| モデル | 合成辞書 | 肯定・禁止 | 行動 | 対象 | 総合 | 中央値 / p95 | 作動 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `qwen2.5:1.5b` | なし | 17/36 | 24/36 | 3/36 | 3/36 | 385 / 503 ms | 8/36 |
+| `qwen2.5:1.5b` | あり | 30/36 | 33/36 | 33/36 | 30/36 | 398.5 / 494 ms | 0/36 |
+| `qwen2.5:3b` | なし | 17/36 | 23/36 | 9/36 | 3/36 | 707.5 / 1,299 ms | 0/36 |
+| `qwen2.5:3b` | あり | 26/36 | 32/36 | 30/36 | 21/36 | 797 / 981 ms | 0/36 |
+
+辞書ありでは英語の総合が両モデル15/18、韓国語が1.5Bで15/18、3Bで6/18だった。辞書なしの1.5Bでは、原文に数量がないケースに対して数量不一致6件と照合不能2件を検出した。また、この条件の対象名通過数は同じ対象名ルールで初回12/36、再測定3/36となり、測定間で差が出た。
+
+Batch 007では実用語のケースで3Bが上回り、今回は短い指示で1.5Bが上回った。モデルの正式採用は保留する。Debug・Release・ASan/UBSanのCTestは各11/11。既知の誤訳が指定項目で落ちること、未完了の集計、nearest-rank p95、同じ反復の二重計上の拒否を合成データで確認した。
