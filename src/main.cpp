@@ -4,6 +4,7 @@
 
 #include <QGuiApplication>
 #include <QQmlEngine>
+#include <QStandardPaths>
 
 #include <cstdio>
 #include <unistd.h>
@@ -16,13 +17,22 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("CACT"));
     cact::ChatHistory history;
     if (!cact::replaySyntheticChat(history)) {
         return 1;
     }
     QQmlEngine engine;
-    cact::OverlayManager windows(engine, history);
-    if (!windows.openWindow()) {
+    const auto settingsDirectory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    const auto path = settingsDirectory.isEmpty() ? QString{} : settingsDirectory + QStringLiteral("/overlays.json");
+    cact::OverlayManager windows(engine, history, path);
+    unsigned int nextSample = 0;
+    QObject::connect(&windows, &cact::OverlayManager::sampleRequested, &app, [&history, &nextSample] {
+        if (cact::appendSyntheticSample(history, nextSample)) {
+            ++nextSample;
+        }
+    });
+    if (!windows.restoreWindows()) {
         return 1;
     }
     return app.exec();

@@ -6,9 +6,12 @@ Rectangle {
     required property string sender
     required property string message
     required property string translation
+    required property int channel
+    required property var preferences
+    readonly property var channelStyle: preferences.channels[channel]
 
     height: lines.implicitHeight + 20
-    color: "#223140"
+    color: Qt.rgba(34 / 255, 49 / 255, 64 / 255, preferences.backgroundOpacity)
     radius: 7
 
     Column {
@@ -22,32 +25,40 @@ Rectangle {
             margins: 10
         }
         Text {
+            objectName: "channelAndSender"
             width: lines.width
-            text: root.sender
+            text: qsTr("%1 · %2").arg(root.channelStyle.label).arg(root.sender)
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: "#a4bcd0"
-            font.pixelSize: 13
-            font.bold: true
+            color: root.channelStyle.color
+            font {
+                family: root.preferences.effectiveFontFamily
+                pixelSize: Math.max(10, root.preferences.fontSize - 3)
+                bold: true
+            }
         }
 
         Text {
             objectName: "originalChatText"
             width: lines.width
             text: root.message
+            visible: root.preferences.showOriginal
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: "#f4f7fa"
-            font.pixelSize: 16
+            font.family: root.preferences.effectiveFontFamily
+            font.pixelSize: root.preferences.fontSize
         }
 
         Text {
             width: lines.width
             text: root.translation
+            visible: root.translation.length > 0
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: "#aee4d1"
-            font.pixelSize: 15
+            font.family: root.preferences.effectiveFontFamily
+            font.pixelSize: root.preferences.fontSize
         }
     }
 }

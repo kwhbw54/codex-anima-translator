@@ -1,5 +1,7 @@
 #pragma once
 
+#include "chat_event.h"
+
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QString>
@@ -13,6 +15,8 @@ QByteArray chatFrame(QByteArrayView sender, QByteArrayView message);
 struct DemoFrame {
     QByteArray bytes;
     QString translation;
+    ChatChannel channel;
+    MessageKind kind;
 };
 
 inline constexpr int DemoEntryCount = 36;
