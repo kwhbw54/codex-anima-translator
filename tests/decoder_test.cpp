@@ -14,6 +14,11 @@ using cact::StreamDecoder;
 namespace fixture = cact::fixture;
 
 struct RecordedStream {
+    explicit RecordedStream(cact::OpcodeRegistry registry = cact::candidateOpcodes())
+        : decoder(std::move(registry))
+    {
+    }
+
     void feed(QByteArrayView bytes)
     {
         decoder.feed(bytes, [this](ChatEvent event) { events.append(std::move(event)); },
@@ -33,6 +38,8 @@ private slots:
     void decodesMultilingualTextByteByByte();
     void acceptsEverySplitOfCombinedFrames();
     void skipsUnknownOpcodes();
+    void routesRegisteredOpcodes();
+    void rejectsDuplicateOrExcessRegistrations();
     void rejectsMalformedBodies_data();
     void rejectsMalformedBodies();
     void reportsIncompleteFramesAtEndOfStream();
@@ -53,6 +60,9 @@ void DecoderTest::decodesLiteralLittleEndianFixture()
     QCOMPARE(stream.events.size(), 1);
     QCOMPARE(stream.events.first().sender, QStringLiteral("F01"));
     QCOMPARE(stream.events.first().message, QStringLiteral("Hi 日"));
+    QCOMPARE(stream.events.first().channel, cact::ChatChannel::Unknown);
+    QCOMPARE(stream.events.first().kind, cact::MessageKind::Chat);
+    QCOMPARE(stream.events.first().origin, cact::MessageOrigin::Unverified);
     QVERIFY(stream.issues.isEmpty());
     QVERIFY(!stream.decoder.finish().has_value());
 }
@@ -116,6 +126,50 @@ void DecoderTest::skipsUnknownOpcodes()
     QCOMPARE(stream.events.size(), 1);
     QCOMPARE(stream.events.first().message, QStringLiteral("keep this"));
     QVERIFY(!stream.decoder.needsReset());
+}
+
+void DecoderTest::routesRegisteredOpcodes()
+{
+    constexpr quint16 fixtureOpcode = 0xf001;
+    auto registry = cact::candidateOpcodes();
+    QVERIFY(registry.registerDecoder(fixtureOpcode,
+        [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
+            return ChatEvent{QStringLiteral("Synthetic alternate"), QString::fromUtf8(body)};
+        }));
+    RecordedStream stream(registry);
+    const auto alternateFrame = fixture::frame(fixtureOpcode, "alternate body");
+    stream.feed(alternateFrame.first(5));
+    QVERIFY(stream.events.isEmpty());
+    stream.feed(alternateFrame.sliced(5) + fixture::chatFrame("Synthetic A", "candidate body"));
+    QCOMPARE(stream.events.size(), 2);
+    QCOMPARE(stream.events.at(0).message, QStringLiteral("alternate body"));
+    QCOMPARE(stream.events.at(1).message, QStringLiteral("candidate body"));
+    QVERIFY(stream.issues.isEmpty());
+
+    RecordedStream defaults;
+    defaults.feed(alternateFrame);
+    QVERIFY(defaults.events.isEmpty());
+    QCOMPARE(defaults.issues, QList<DecodeIssue>{DecodeIssue::UnknownOpcode});
+}
+
+void DecoderTest::rejectsDuplicateOrExcessRegistrations()
+{
+    cact::OpcodeRegistry registry;
+    const auto decode = [](QByteArrayView) -> cact::OpcodeRegistry::Result {
+        return DecodeIssue::InvalidNameLength;
+    };
+    QVERIFY(!registry.registerDecoder(0, nullptr));
+    QVERIFY(registry.registerDecoder(0, decode));
+    QVERIFY(!registry.registerDecoder(0, [](QByteArrayView) -> cact::OpcodeRegistry::Result {
+        return DecodeIssue::InvalidUtf8;
+    }));
+    QCOMPARE(std::get<DecodeIssue>(registry.decode(0, {})), DecodeIssue::InvalidNameLength);
+
+    for (std::size_t opcode = 1; opcode < cact::OpcodeRegistry::MaxDecoders; ++opcode) {
+        QVERIFY(registry.registerDecoder(static_cast<quint16>(opcode), decode));
+    }
+    QVERIFY(!registry.registerDecoder(0xf001, decode));
+    QCOMPARE(std::get<DecodeIssue>(registry.decode(0xf001, {})), DecodeIssue::UnknownOpcode);
 }
 
 void DecoderTest::rejectsMalformedBodies_data()

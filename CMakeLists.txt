@@ -9,7 +9,7 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Quick)
 
-add_library(cact_decoder STATIC src/decoder.cpp)
+add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
 target_include_directories(cact_decoder PUBLIC src)
 target_link_libraries(cact_decoder PUBLIC Qt6::Core)
 

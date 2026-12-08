@@ -3,52 +3,14 @@
 #include <QtEndian>
 
 #include <algorithm>
+#include <utility>
 
 namespace cact {
-namespace {
 
-constexpr quint16 ChatOpcode = 0x0277;
-constexpr qsizetype FieldLengthBytes = sizeof(quint16);
-
-void decodeChat(QByteArrayView body, const StreamDecoder::EventSink &onEvent,
-                const StreamDecoder::IssueSink &onIssue)
+StreamDecoder::StreamDecoder(OpcodeRegistry registry)
+    : registry_(std::move(registry))
 {
-    if (body.size() < FieldLengthBytes) {
-        onIssue(DecodeIssue::InvalidNameLength);
-        return;
-    }
-    const qsizetype nameBytes = qFromLittleEndian<quint16>(body.data());
-    body = body.sliced(FieldLengthBytes);
-    if (nameBytes > body.size()) {
-        onIssue(DecodeIssue::InvalidNameLength);
-        return;
-    }
-
-    const auto name = body.first(nameBytes);
-    body = body.sliced(nameBytes);
-    if (body.size() < FieldLengthBytes) {
-        onIssue(DecodeIssue::InvalidMessageLength);
-        return;
-    }
-    const qsizetype messageBytes = qFromLittleEndian<quint16>(body.data());
-    const auto message = body.sliced(FieldLengthBytes);
-    if (messageBytes > message.size()) {
-        onIssue(DecodeIssue::InvalidMessageLength);
-        return;
-    }
-    if (messageBytes < message.size()) {
-        onIssue(DecodeIssue::TrailingBytes);
-        return;
-    }
-    if (!name.isValidUtf8() || !message.isValidUtf8()) {
-        onIssue(DecodeIssue::InvalidUtf8);
-        return;
-    }
-
-    onEvent({QString::fromUtf8(name), QString::fromUtf8(message)});
 }
-
-} // namespace
 
 void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue)
 {
@@ -85,10 +47,11 @@ void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const I
         buffered_ = 0;
         frameBytes_ = HeaderBytes;
 
-        if (opcode == ChatOpcode) {
-            decodeChat(body, onEvent, onIssue);
+        auto decoded = registry_.decode(opcode, body);
+        if (auto *event = std::get_if<ChatEvent>(&decoded)) {
+            onEvent(std::move(*event));
         } else {
-            onIssue(DecodeIssue::UnknownOpcode);
+            onIssue(std::get<DecodeIssue>(decoded));
         }
     }
 }

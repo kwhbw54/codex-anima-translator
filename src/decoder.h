@@ -1,24 +1,12 @@
 #pragma once
 
-#include "chat_event.h"
-
-#include <QByteArrayView>
+#include "opcode_registry.h"
 
 #include <array>
 #include <functional>
 #include <optional>
 
 namespace cact {
-
-enum class DecodeIssue {
-    UnknownOpcode,
-    BodyTooLarge,
-    InvalidNameLength,
-    InvalidMessageLength,
-    TrailingBytes,
-    InvalidUtf8,
-    TruncatedFrame,
-};
 
 class StreamDecoder {
 public:
@@ -28,6 +16,8 @@ public:
 
     using EventSink = std::function<void(ChatEvent)>;
     using IssueSink = std::function<void(DecodeIssue)>;
+
+    explicit StreamDecoder(OpcodeRegistry registry = candidateOpcodes());
 
     // Sinks run synchronously in stream order and must not re-enter this decoder.
     void feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue);
@@ -40,6 +30,7 @@ public:
     [[nodiscard]] bool needsReset() const { return blocked_; }
 
 private:
+    OpcodeRegistry registry_;
     std::array<char, MaxBufferedBytes> buffer_{};
     qsizetype buffered_ = 0;
     qsizetype frameBytes_ = HeaderBytes;
