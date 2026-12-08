@@ -1,13 +1,17 @@
 #include "chat_history.h"
 #include "chat_translation.h"
+#include "ollama_translation.h"
 #include "overlay.h"
 #include "synthetic_replay.h"
 
+#include <QCommandLineParser>
 #include <QGuiApplication>
 #include <QQmlEngine>
 #include <QStandardPaths>
 
+#include <chrono>
 #include <cstdio>
+#include <memory>
 #include <unistd.h>
 
 int main(int argc, char *argv[])
@@ -19,17 +23,55 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("CACT"));
+
+    using Ollama = cact::OllamaTranslationBackend;
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("CACT overlay for synthetic chat"));
+    parser.addHelpOption();
+    const QCommandLineOption modelOption(QStringLiteral("ollama-model"),
+                                         QStringLiteral("Translate through this local Ollama model."),
+                                         QStringLiteral("name"));
+    const QCommandLineOption portOption(QStringLiteral("ollama-port"),
+                                        QStringLiteral("Ollama port on 127.0.0.1."), QStringLiteral("port"),
+                                        QString::number(Ollama::DefaultPort));
+    const QCommandLineOption timeoutOption(QStringLiteral("ollama-timeout-ms"),
+                                           QStringLiteral("Total timeout for a translation, including queue time."),
+                                           QStringLiteral("ms"), QString::number(Ollama::DefaultTimeout.count()));
+    parser.addOptions({modelOption, portOption, timeoutOption});
+    parser.process(app);
+
+    const bool useOllama = parser.isSet(modelOption);
+    std::unique_ptr<cact::TranslationBackend> backend;
+    if (useOllama) {
+        const auto model = parser.value(modelOption);
+        const auto port = parser.value(portOption).toUShort();
+        const auto timeout = std::chrono::milliseconds(parser.value(timeoutOption).toInt());
+        if (!Ollama::isLocalModelName(model) || port == 0 || timeout.count() <= 0 || timeout > Ollama::MaxTimeout) {
+            std::fputs("Specify a local Ollama model, a port from 1 to 65535 and a timeout from 1 to 60000 ms.\n",
+                       stderr);
+            return 1;
+        }
+        backend = std::make_unique<Ollama>(model, port, timeout);
+    } else {
+        backend = std::make_unique<cact::SyntheticTranslationBackend>();
+    }
+
     cact::ChatHistory history;
-    cact::SyntheticTranslationBackend backend;
-    cact::ChatTranslation translation(history, backend);
-    if (!cact::replaySyntheticChat(translation)) {
+    cact::ChatTranslation translation(history, *backend);
+    unsigned int nextSample = 0;
+    if (useOllama) {
+        // Start with one English and one Korean sample to avoid a burst of requests on startup.
+        if (!cact::appendSyntheticSample(translation, nextSample++) ||
+            !cact::appendSyntheticSample(translation, nextSample++)) {
+            return 1;
+        }
+    } else if (!cact::replaySyntheticChat(translation)) {
         return 1;
     }
     QQmlEngine engine;
     const auto settingsDirectory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     const auto path = settingsDirectory.isEmpty() ? QString{} : settingsDirectory + QStringLiteral("/overlays.json");
     cact::OverlayManager windows(engine, history, path);
-    unsigned int nextSample = 0;
     QObject::connect(&windows, &cact::OverlayManager::sampleRequested, &app, [&translation, &nextSample] {
         if (cact::appendSyntheticSample(translation, nextSample)) {
             ++nextSample;

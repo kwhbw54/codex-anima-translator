@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network Quick)
 
 add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
 target_include_directories(cact_decoder PUBLIC src)
@@ -25,6 +25,7 @@ add_library(cact_overlay_ui OBJECT
     src/ui/chat_history.cpp
     src/ui/chat_history.h
     src/ui/chat_translation.cpp
+    src/ui/ollama_translation.cpp
     src/ui/overlay.cpp
     src/ui/overlay.h
     src/ui/overlay.qrc
@@ -33,7 +34,7 @@ add_library(cact_overlay_ui OBJECT
     src/ui/synthetic_replay.cpp
 )
 target_include_directories(cact_overlay_ui PUBLIC src/ui)
-target_link_libraries(cact_overlay_ui PUBLIC cact_receive Qt6::Quick PRIVATE cact_fixtures)
+target_link_libraries(cact_overlay_ui PUBLIC cact_receive Qt6::Network Qt6::Quick PRIVATE cact_fixtures)
 
 add_executable(cact-overlay src/main.cpp)
 target_link_libraries(cact-overlay PRIVATE cact_overlay_ui)
@@ -53,12 +54,15 @@ if(BUILD_TESTING)
     add_executable(cact-overlay-test tests/overlay_test.cpp)
     target_link_libraries(cact-overlay-test PRIVATE cact_overlay_ui Qt6::Test)
     add_test(NAME cact-overlay-offscreen COMMAND cact-overlay-test)
+    add_executable(cact-ollama-test tests/ollama_test.cpp)
+    target_link_libraries(cact-ollama-test PRIVATE cact_overlay_ui Qt6::Test)
+    add_test(NAME cact-ollama-offscreen COMMAND cact-ollama-test)
     add_test(NAME cact-privacy COMMAND ${CMAKE_COMMAND}
         "-DOVERLAY_TEST=$<TARGET_FILE:cact-overlay-test>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/privacy.cmake")
-    set_tests_properties(cact-decoder cact-receive cact-overlay-offscreen cact-privacy
+    set_tests_properties(cact-decoder cact-receive cact-overlay-offscreen cact-ollama-offscreen cact-privacy
         PROPERTIES TIMEOUT 25)
-    set_tests_properties(cact-overlay-offscreen cact-privacy PROPERTIES
+    set_tests_properties(cact-overlay-offscreen cact-ollama-offscreen cact-privacy PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     )
 endif()

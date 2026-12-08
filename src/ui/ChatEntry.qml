@@ -44,7 +44,7 @@ Rectangle {
             objectName: "originalChatText"
             width: lines.width
             text: root.message
-            visible: root.preferences.showOriginal
+            visible: root.preferences.showOriginal || root.translationFailed
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: "#f4f7fa"
