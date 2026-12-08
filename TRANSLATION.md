@@ -199,3 +199,41 @@ python3 "$cact_summary" "$cact_semantic_dir/with.jsonl"
 辞書ありでは英語の総合が両モデル15/18、韓国語が1.5Bで15/18、3Bで6/18だった。辞書なしの1.5Bでは、原文に数量がないケースに対して数量不一致6件と照合不能2件を検出した。また、この条件の対象名通過数は同じ対象名ルールで初回12/36、再測定3/36となり、測定間で差が出た。
 
 Batch 007では実用語のケースで3Bが上回り、今回は短い指示で1.5Bが上回った。モデルの正式採用は保留する。Debug・Release・ASan/UBSanのCTestは各11/11。既知の誤訳が指定項目で落ちること、未完了の集計、nearest-rank p95、同じ反復の二重計上の拒否を合成データで確認した。
+
+## Batch 009の未使用ケース評価
+
+[未使用の合成16ケース](fixtures/translation_holdout.json)は英語・韓国語各8件。ベルが鳴るまでの禁止と合図後の指示、複文中の動作と対象の対応、別の持ち物への置き換え、数量と置き場所を扱う。既存の肯定・禁止、行動、対象名の判定に加え、必要なケースで条件・場所・対象との対応・数量を確認する。参照訳と、指定項目で落ちる既知の誤訳はモデルを使わずに検証する。
+
+ケース・採点規則・[合成辞書の入力](fixtures/translation_holdout_terms.csv)を最初のモデル要求の前にコミットする。1.5Bと3Bの辞書なし・ありを、各4反復、各反復16件で比較する。ケースの順序は固定し、反復ごとにモデルと辞書条件の実行順を逆にする。各モデルの測定前にロード用リクエストを1件送り、集計から除外する。比較値は確定した16ケースに対する必須条件の達成を表す。
+
+集計器の `--grouped-runs` は従来の全体・言語別集計に加え、反復番号順の `repetitions` と、反復ごとの合格件数の範囲 `passed_min`・`passed_max` を出す。各反復には総数・完了・合格・中央値・p95を記録する。Batch 007の240件とBatch 008の144件で、追加前の全体・言語別集計を再現した。
+
+~~~sh
+cact_holdout_dir=$(mktemp -d)
+cact_model=qwen2.5:1.5b
+python3 tools/export_dictionary.py --output "$cact_holdout_dir/terms.sqlite" fixtures/translation_holdout_terms.csv
+./build/cact-translation-quality --cases fixtures/translation_holdout.json
+./build/cact-translation-quality --ollama-model "$cact_model" --cases fixtures/translation_holdout.json \
+  --dictionary "$cact_holdout_dir/terms.sqlite" > "$cact_holdout_dir/metrics.jsonl"
+python3 tools/summarize_translation_quality.py "$cact_holdout_dir/metrics.jsonl"
+# 反復をモデル・ケースセット・辞書条件別に包んだローカル記録を再集計する
+cact_grouped_metrics=/path/to/local/batch-009/metrics.jsonl
+python3 tools/summarize_translation_quality.py --grouped-runs "$cact_grouped_metrics"
+~~~
+
+### 固定ケースの測定結果
+
+ケースと採点規則の固定コミットは `baf47480c298df710607ec4d1e60ad424e9b1b29`。測定前後でケース・合成辞書・評価器のSHA-256が一致した。Ollama 0.40.15をローカルのCPUのみ・6 CPU・8 GiB・クラウド無効で動かし、256件がすべて完了した。表の原文表示は数量照合の不一致と照合不能を合わせた件数。
+
+| モデル | 合成辞書 | EN→JA | KO→JA | 総合 | 反復順の合格数（最小〜最大） | 中央値 / p95 | 原文表示 |
+| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| `qwen2.5:1.5b` | なし | 0/32 | 0/32 | 0/64 | 0, 0, 0, 0（0〜0） | 698 / 987 ms | 8/64 |
+| `qwen2.5:1.5b` | あり | 6/32 | 0/32 | 6/64 | 2, 1, 2, 1（1〜2） | 807.5 / 1,075 ms | 2/64 |
+| `qwen2.5:3b` | なし | 0/32 | 0/32 | 0/64 | 0, 0, 0, 0（0〜0） | 1,479 / 1,898 ms | 10/64 |
+| `qwen2.5:3b` | あり | 0/32 | 4/32 | 4/64 | 1, 1, 1, 1（1〜1） | 1,578 / 2,492 ms | 4/64 |
+
+辞書ありの両条件で64件すべてに用語ヒントが付いた。対象名は1.5Bで58/64、3Bで52/64が通過し、肯定・禁止はそれぞれ19/64と20/64だった。1.5Bの辞書ありでは、同じ16ケースのうち1ケースの総合合否が反復間で変わった。
+
+測定後に公開の合成5ケースを各モデルで追試した。禁止の逆転や動作の取り違えを確認したほか、「テーブルに置き、……戻ってください」のような表現も、場所の明示と動詞形の条件により未達になることを確認した。集計は固定したルールへの合格件数を示す。採用モデルは保留する。
+
+Debug・Release・ASan/UBSanのCTestは各12/12。[合成の再接続テスト](POC.md#batch-009の受信統合準備)で、欠落や再送を翻訳要求から分離する受信側の契約も確認した。

@@ -48,8 +48,7 @@ def validate_row(row):
 
 
 def read_groups(stream, grouped_runs):
-    groups = defaultdict(list)
-    repeats = set()
+    groups = defaultdict(dict)
     rows_read = 0
     bytes_read = 0
     for line_number, line in enumerate(iter(lambda: stream.readline(MAX_LINE_BYTES + 1), b""), 1):
@@ -65,7 +64,7 @@ def read_groups(stream, grouped_runs):
                 record = json.loads(line)
             except (ValueError, RecursionError):
                 raise ValueError("invalid JSON") from None
-            group, rows = None, [record]
+            group, repeat, rows = None, 0, [record]
             if grouped_runs:
                 if not isinstance(record, dict) or record.keys() != RUN_FIELDS:
                     raise ValueError("expected a grouped run without text")
@@ -78,16 +77,14 @@ def read_groups(stream, grouped_runs):
                 if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS_PER_RUN:
                     raise ValueError("invalid run size")
                 group = (model, suite, enabled)
-                run_id = (*group, repeat)
-                if run_id in repeats:
+                if repeat in groups[group]:
                     raise ValueError("duplicate model, suite, dictionary flag and repetition")
-                repeats.add(run_id)
             rows_read += len(rows)
             if rows_read > MAX_ROWS:
                 raise ValueError("metrics input exceeds the row limit")
             for row in rows:
                 validate_row(row)
-            groups[group].extend(rows)
+            groups[group].setdefault(repeat, []).extend(rows)
         except ValueError as error:
             raise ValueError(f"line {line_number}: {error}") from None
     if not groups:
@@ -132,6 +129,24 @@ def summarize_languages(rows):
     }
 
 
+def summarize_repetitions(repetitions):
+    pooled = []
+    per_repeat = []
+    for number, rows in sorted(repetitions.items()):
+        pooled.extend(rows)
+        summary = summarize(rows)
+        per_repeat.append({"repeat": number, **{
+            key: summary[key] for key in ("total", "completed", "passed", "median_ms", "p95_ms")
+        }})
+    pass_counts = [entry["passed"] for entry in per_repeat]
+    return {
+        **summarize_languages(pooled),
+        "repetitions": per_repeat,
+        "passed_min": min(pass_counts),
+        "passed_max": max(pass_counts),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--grouped-runs", action="store_true", help="group run envelopes by model, suite and dictionary flag")
@@ -146,11 +161,11 @@ def main():
         parser.error(str(error))
     if args.grouped_runs:
         summary = {"runs": [
-            {"model": model, "suite": suite, "dictionary": dictionary, **summarize_languages(rows)}
-            for (model, suite, dictionary), rows in sorted(groups.items())
+            {"model": model, "suite": suite, "dictionary": dictionary, **summarize_repetitions(repetitions)}
+            for (model, suite, dictionary), repetitions in sorted(groups.items())
         ]}
     else:
-        summary = summarize_languages(groups[None])
+        summary = summarize_languages(groups[None][0])
     json.dump(summary, sys.stdout, indent=2, sort_keys=True)
     print()
 
