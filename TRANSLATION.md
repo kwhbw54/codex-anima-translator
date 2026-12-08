@@ -4,28 +4,28 @@ Batch 003は合成チャットの英語・韓国語から日本語への翻訳�
 
 ## 起動
 
-Ollamaをローカル専用モードで起動し、モデルを用意する。ここでは接続確認に使った `qwen2.5:1.5b` を指定する。[Ollamaのローカル専用モード](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+Ollamaをローカル専用モードで起動し、暫定モデル `qwen2.5:3b` を用意する。[Ollamaのローカル専用モード](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
 
 ~~~sh
 # 端末1
 OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 ollama serve
 
 # 端末2
-OLLAMA_HOST=127.0.0.1:11434 ollama pull qwen2.5:1.5b
+OLLAMA_HOST=127.0.0.1:11434 ollama pull qwen2.5:3b
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
-QT_LOGGING_RULES='cact.translation.info=true' \
-  ./build/cact-overlay --ollama-model qwen2.5:1.5b --ollama-port 11434 --ollama-timeout-ms 8000
+cact_dictionary=/path/to/local-dictionaries/terms-v1.sqlite
+./build/cact-overlay --ollama --dictionary "$cact_dictionary"
 ~~~
 
-Ollamaを選んだ場合、英語と韓国語の合成メッセージ各1件が表示される。「合成メッセージを追加」で受信履歴を増やせる。原文が日本語の場合は推論を省く。モデルを指定しない通常起動では試験用の固定訳を使う。
+Ollamaを選んだ場合、英語と韓国語の合成メッセージ各1件が表示される。オーバーレイの初期設定では原文と訳文を併記する。「合成メッセージを追加」で履歴を増やせる。原文が日本語の場合は推論を省く。別モデルは `--ollama-model 名前` で指定する。翻訳オプションなしの通常起動では試験用の固定訳を使う。辞書の準備は[SQLite用語辞書の手順](DICTIONARY.md)を参照する。
 
 翻訳を依頼するのは共有受信処理だけで、新しいウィンドウを開いても履歴の翻訳は再実行しない。Ollamaへ渡す受信データは本文に限る。翻訳先はアプリから `127.0.0.1` に固定し、プロキシやHTTPリダイレクトを使わない。Ollamaプロセス側のクラウド機能は上記のとおり無効化する。[Ollama Chat API](https://docs.ollama.com/api/chat)
 
 推論は同時に1件。実行中と待機中を合わせて8件まで受け付け、入力本文はUTF-8で2 KiB、応答は16 KiB、生成は512トークンまでとする。既定の期限は待ち時間を含めて8秒。上限超過、応答異常、タイムアウト、サービス停止時は、その行に原文と失敗状態を表示する。訳文のみを表示する窓でも、失敗した行では原文を表示する。サービスが復旧した後の新着は通常どおり翻訳できる。
 
-上のログ設定を指定すると、受付から完了までのミリ秒と結果が出力される。ログとウィンドウ設定に本文や訳文は書き込まない。
+`QT_LOGGING_RULES='cact.translation.info=true'` を指定すると、受付から完了までのミリ秒と結果が出力される。ログとウィンドウ設定に本文や訳文は書き込まない。
 
 ## 検証
 

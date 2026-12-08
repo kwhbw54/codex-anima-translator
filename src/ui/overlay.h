@@ -16,7 +16,8 @@ class OverlayManager final : public QObject {
     Q_OBJECT
 
 public:
-    OverlayManager(QQmlEngine &engine, ChatHistory &history, QString settingsPath = {});
+    OverlayManager(QQmlEngine &engine, ChatHistory &history, QString settingsPath = {},
+                   bool syntheticInput = true);
 
     [[nodiscard]] bool restoreWindows();
     void saveSettings();
@@ -45,6 +46,7 @@ private:
     QQmlComponent settingsComponent_;
     ChatHistory &history_;
     QString settingsPath_;
+    const bool syntheticInput_;
     QList<WindowEntry> windows_;
     QTimer saveTimer_;
     int nextWindowNumber_ = 1;

@@ -11,7 +11,7 @@ execute_process(
         "XDG_STATE_HOME=${profile}/state"
         "TMPDIR=${profile}/tmp"
         "CACT_TEST_CONFIG_HOME=${profile}/config"
-        "${OVERLAY_TEST}" keepsPrivateContentInMemory
+        "${OVERLAY_TEST}" keepsPrivateContentInMemory displaysPipeChatInSharedHistory
     RESULT_VARIABLE result
     OUTPUT_VARIABLE output
     ERROR_VARIABLE diagnostics

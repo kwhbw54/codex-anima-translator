@@ -2,6 +2,8 @@
 #include "chat_stream.h"
 #include "chat_translation.h"
 #include "overlay.h"
+#include "receive_pipe.h"
+#include "receive_records.h"
 #include "synthetic_chat.h"
 #include "synthetic_replay.h"
 
@@ -12,11 +14,14 @@
 #include <QQmlError>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QWheelEvent>
 #include <QtTest>
 
 #include <array>
+#include <fcntl.h>
+#include <unistd.h>
 #include <utility>
 
 namespace {
@@ -78,6 +83,7 @@ private slots:
     void followsNewMessagesUnlessBrowsingHistory();
     void sharesTranslationAcrossWindows();
     void queuesOnlyCompleteSyntheticMessagesAcrossReconnect();
+    void displaysPipeChatInSharedHistory();
     void boundsPendingTranslationsAndDropsEvictedResults();
     void restoresWindowPreferences();
     void keepsPrivateContentInMemory();
@@ -440,6 +446,82 @@ void OverlayTest::queuesOnlyCompleteSyntheticMessagesAcrossReconnect()
     const QList<cact::ReceiveIssue> expectedIssues{
         cact::TcpIssue::MissingBytes, cact::DecodeIssue::TruncatedFrame, cact::TcpIssue::WrongConnection};
     QCOMPARE(issues, expectedIssues);
+}
+
+void OverlayTest::displaysPipeChatInSharedHistory()
+{
+    cact::ChatHistory history;
+    const QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto configHome = qEnvironmentVariable("CACT_TEST_CONFIG_HOME", directory.path());
+    const auto path = configHome + QStringLiteral("/CACT/overlays.json");
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history, path, false);
+    const auto windows = {manager.openWindow(), manager.openWindow()};
+    for (auto *window : windows) {
+        QVERIFY(window);
+        QTRY_VERIFY(window->isExposed());
+        auto *preferences = window->findChild<cact::OverlayPreferences *>();
+        QVERIFY(preferences);
+        preferences->setShowOriginal(false);
+        auto *sample = window->findChild<QQuickItem *>(QStringLiteral("appendSyntheticSample"));
+        QVERIFY(sample);
+        QVERIFY(!sample->isVisible());
+    }
+    QSignalSpy requested(&manager, &cact::OverlayManager::sampleRequested);
+    manager.addSample();
+    QCOMPARE(requested.size(), 0);
+
+    int descriptors[2];
+    QCOMPARE(::pipe(descriptors), 0);
+    const auto closeDescriptors = qScopeGuard([&descriptors] {
+        for (const int fd : descriptors) {
+            if (fd >= 0) {
+                ::close(fd);
+            }
+        }
+    });
+    cact::ReceivePipe input([&history](cact::ChatEvent event) {
+        QVERIFY(history.appendOriginal(std::move(event)));
+    });
+    QVERIFY(!input.start(descriptors[1]));
+    QVERIFY(input.start(descriptors[0]));
+    const int reader = std::exchange(descriptors[0], -1);
+    QVERIFY(::fcntl(reader, F_GETFL) & O_NONBLOCK);
+    QVERIFY(::fcntl(reader, F_GETFD) & FD_CLOEXEC);
+
+    const QByteArray message("<b>CACT_SYNTHETIC_PRIVATE_PIPE</b>");
+    const auto frame = cact::fixture::chatFrame("Synthetic pipe sender", message);
+    const auto data = receiveRecord(ReceiveRecord::Segment, 1, 420, frame);
+    const auto records = receiveRecord(ReceiveRecord::Start, 1, 420) + data + data +
+        receiveRecord(ReceiveRecord::End, 1);
+    QCOMPARE(::write(descriptors[1], records.constData(), static_cast<std::size_t>(records.size())), records.size());
+    QCOMPARE(::close(std::exchange(descriptors[1], -1)), 0);
+    QTRY_COMPARE(::fcntl(reader, F_GETFD), -1);
+
+    QCOMPARE(history.rowCount(), 1);
+    const auto entry = history.index(0, 0);
+    QCOMPARE(entry.data(cact::ChatHistory::OriginRole).toInt(), static_cast<int>(cact::MessageOrigin::Unverified));
+    QVERIFY(entry.data(cact::ChatHistory::OriginalOnlyRole).toBool());
+    QVERIFY(!entry.data(cact::ChatHistory::TranslationPendingRole).toBool());
+    QVERIFY(!entry.data(cact::ChatHistory::TranslationFailedRole).toBool());
+    QVERIFY(entry.data(cact::ChatHistory::TranslationRole).toString().isEmpty());
+    for (auto *window : windows) {
+        auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+        QVERIFY(view);
+        QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
+        auto *item = view->property("currentItem").value<QQuickItem *>();
+        auto *original = item->findChild<QQuickItem *>(QStringLiteral("originalChatText"));
+        QVERIFY(original);
+        QVERIFY(original->isVisible());
+        QCOMPARE(original->property("textFormat").toInt(), static_cast<int>(Qt::PlainText));
+        QVERIFY(original->property("text").toString() == QString::fromUtf8(message));
+    }
+
+    manager.saveSettings();
+    QFile settings(path);
+    QVERIFY(settings.open(QIODevice::ReadOnly));
+    QVERIFY(!settings.readAll().contains("CACT_SYNTHETIC_PRIVATE_"));
 }
 
 void OverlayTest::boundsPendingTranslationsAndDropsEvictedResults()

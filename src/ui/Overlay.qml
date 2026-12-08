@@ -8,8 +8,10 @@ Window {
     required property var preferences
     required property var windowManager
     required property int windowNumber
+    required property bool syntheticInput
 
-    title: qsTr("CACT · 合成チャット %1").arg(windowNumber)
+    title: syntheticInput ? qsTr("CACT · 合成チャット %1").arg(windowNumber)
+                          : qsTr("CACT · 受信チャット %1").arg(windowNumber)
     width: 460
     height: 440
     minimumWidth: 320
@@ -33,7 +35,7 @@ Window {
             margins: 12
         }
         Text {
-            text: qsTr("合成データ · 固定訳")
+            text: root.syntheticInput ? qsTr("合成データ") : qsTr("パイプ受信 · 原文")
             elide: Text.ElideRight
             color: "#c4d5e4"
             font.pixelSize: 14
@@ -86,6 +88,7 @@ Window {
         Button {
             objectName: "appendSyntheticSample"
             text: qsTr("合成メッセージを追加")
+            visible: root.syntheticInput
             palette.button: "#2f4a61"
             palette.buttonText: "#f4f7fa"
             onClicked: root.windowManager.addSample()

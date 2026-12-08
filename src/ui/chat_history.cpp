@@ -33,6 +33,8 @@ QVariant ChatHistory::data(const QModelIndex &index, int role) const
         return entry.translationState == TranslationState::Pending;
     case TranslationFailedRole:
         return entry.translationState == TranslationState::Failed;
+    case OriginalOnlyRole:
+        return entry.translationState == TranslationState::OriginalOnly;
     }
     return {};
 }
@@ -41,12 +43,18 @@ QHash<int, QByteArray> ChatHistory::roleNames() const
 {
     return {{SenderRole, "sender"}, {MessageRole, "message"}, {TranslationRole, "translation"},
             {ChannelRole, "channel"}, {KindRole, "messageKind"}, {OriginRole, "messageOrigin"},
-            {TranslationPendingRole, "translationPending"}, {TranslationFailedRole, "translationFailed"}};
+            {TranslationPendingRole, "translationPending"}, {TranslationFailedRole, "translationFailed"},
+            {OriginalOnlyRole, "originalOnly"}};
 }
 
 bool ChatHistory::append(ChatEvent event, QString translation)
 {
     return appendEntry({std::move(event), std::move(translation), TranslationState::Complete}).isValid();
+}
+
+bool ChatHistory::appendOriginal(ChatEvent event)
+{
+    return appendEntry({std::move(event), {}, TranslationState::OriginalOnly}).isValid();
 }
 
 QPersistentModelIndex ChatHistory::appendPending(ChatEvent event)

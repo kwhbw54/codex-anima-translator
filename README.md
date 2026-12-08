@@ -14,6 +14,7 @@ Ubuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う。翻訳は�
 - [チャンネル設定・復元・新着追従の操作と検証](GUI.md)
 - [ローカルOllamaの起動手順とBatch 003の検証記録](TRANSLATION.md)
 - [SQLite用語辞書の契約・導入と翻訳品質の評価](DICTIONARY.md)
+- [受信アダプター、合成検証、実ゲーム接続の確認状況](RECEIVE.md)
 - [設計と観測根拠](DESIGN.md)
 - [追加設計決議001](DECISION-001.md)
 - [開発運用決議002](DECISION-002.md)
