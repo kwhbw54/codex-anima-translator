@@ -1,4 +1,5 @@
 #include "ollama_translation.h"
+#include "translation_quantity.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -18,6 +19,7 @@
 namespace {
 
 using cact::OllamaTranslationBackend;
+using cact::QuantityCheck;
 using cact::TranslationLanguage;
 
 struct Check {
@@ -42,6 +44,19 @@ QStringList missedChecks(const Case &sample, const QString &text)
         }
     }
     return missing;
+}
+
+QString quantityLabel(QuantityCheck check)
+{
+    switch (check) {
+    case QuantityCheck::Preserved:
+        return QStringLiteral("preserved");
+    case QuantityCheck::Mismatch:
+        return QStringLiteral("mismatch");
+    case QuantityCheck::Unverifiable:
+        return QStringLiteral("unverifiable");
+    }
+    return QStringLiteral("unverifiable");
 }
 
 QList<Case> loadCases()
@@ -79,7 +94,9 @@ QList<Case> loadCases()
         if (sample.id.isEmpty() || ids.contains(sample.id) || sample.request.text.isEmpty() ||
             sample.request.text.toUtf8().size() > OllamaTranslationBackend::MaxRequestBytes ||
             sample.reference.isEmpty() || sample.checks.isEmpty() || knownErrors.isEmpty() ||
-            !missedChecks(sample, sample.reference).isEmpty()) {
+            !missedChecks(sample, sample.reference).isEmpty() ||
+            cact::checkTranslationQuantities(sample.request.text, sample.request.source, sample.reference) !=
+                QuantityCheck::Preserved) {
             return {};
         }
         for (const auto &error : knownErrors) {
@@ -174,13 +191,23 @@ int main(int argc, char **argv)
     int passed = 0;
     for (const auto &sample : cases) {
         const auto result = translate(backend, sample.request, timeout);
-        const auto missing = missedChecks(sample, result.translated);
+        auto missing = missedChecks(sample, result.translated);
+        auto quantity = QStringLiteral("not_checked");
+        if (result.succeeded) {
+            const auto check = cact::checkTranslationQuantities(sample.request.text, sample.request.source,
+                                                               result.translated);
+            quantity = quantityLabel(check);
+            if (check != QuantityCheck::Preserved) {
+                missing.append(QStringLiteral("quantity_guard"));
+            }
+        }
         completed += result.succeeded;
         passed += result.succeeded && missing.isEmpty();
         const QJsonObject row{{QStringLiteral("case"), sample.id},
                               {QStringLiteral("completed"), result.succeeded},
                               {QStringLiteral("elapsed_ms"), result.elapsedMs},
                               {QStringLiteral("translation"), result.translated},
+                              {QStringLiteral("quantity_guard"), quantity},
                               {QStringLiteral("missing"), QJsonArray::fromStringList(missing)}};
         out << QJsonDocument(row).toJson(QJsonDocument::Compact) << '\n';
     }

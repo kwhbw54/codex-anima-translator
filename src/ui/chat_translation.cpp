@@ -1,6 +1,7 @@
 #include "chat_translation.h"
 
 #include "chat_history.h"
+#include "translation_quantity.h"
 
 #include <utility>
 
@@ -13,8 +14,14 @@ ChatTranslation::ChatTranslation(ChatHistory &history, TranslationBackend &backe
     connect(&backend_, &TranslationBackend::finished, this,
             [this](quint64 requestId, const QString &text, bool succeeded) {
                 // The persistent index follows its row and becomes invalid on eviction.
-                const auto index = pending_.take(requestId);
-                history_.finishTranslation(index, text, succeeded);
+                const auto pending = pending_.take(requestId);
+                if (!pending.index.isValid()) {
+                    return;
+                }
+                const auto original = pending.index.data(ChatHistory::MessageRole).toString();
+                const bool verified = succeeded &&
+                    checkTranslationQuantities(original, pending.source, text) == QuantityCheck::Preserved;
+                history_.finishTranslation(pending.index, verified ? text : QString{}, verified);
             });
 }
 
@@ -31,7 +38,7 @@ bool ChatTranslation::append(ChatEvent event, TranslationLanguage source)
     }
 
     const auto requestId = backend_.reserveRequestId();
-    pending_.insert(requestId, index);
+    pending_.insert(requestId, {index, source});
     backend_.submit(requestId, {std::move(text), source, TranslationLanguage::Japanese});
     return true;
 }

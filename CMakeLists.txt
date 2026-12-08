@@ -22,6 +22,7 @@ target_link_libraries(cact_fixtures PUBLIC Qt6::Core)
 
 add_library(cact_translation STATIC
     src/translation_backend.h
+    src/translation_quantity.cpp
     src/term_dictionary.cpp
     src/ui/ollama_translation.cpp
 )
@@ -65,6 +66,10 @@ if(BUILD_TESTING)
     target_link_libraries(cact-dictionary-test PRIVATE cact_translation Qt6::Sql Qt6::Test)
     add_test(NAME cact-dictionary COMMAND cact-dictionary-test)
 
+    add_executable(cact-translation-quantity-test tests/translation_quantity_test.cpp)
+    target_link_libraries(cact-translation-quantity-test PRIVATE cact_translation Qt6::Test)
+    add_test(NAME cact-translation-quantity COMMAND cact-translation-quantity-test)
+
     add_executable(cact-overlay-test tests/overlay_test.cpp)
     target_link_libraries(cact-overlay-test PRIVATE cact_overlay_ui Qt6::Test)
     add_test(NAME cact-overlay-offscreen COMMAND cact-overlay-test)
@@ -74,8 +79,8 @@ if(BUILD_TESTING)
     add_test(NAME cact-privacy COMMAND ${CMAKE_COMMAND}
         "-DOVERLAY_TEST=$<TARGET_FILE:cact-overlay-test>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/privacy.cmake")
-    set_tests_properties(cact-translation-fixtures cact-decoder cact-receive cact-dictionary cact-overlay-offscreen
-        cact-ollama-offscreen cact-privacy
+    set_tests_properties(cact-translation-fixtures cact-translation-quantity cact-decoder cact-receive
+        cact-dictionary cact-overlay-offscreen cact-ollama-offscreen cact-privacy
         PROPERTIES TIMEOUT 25)
     set_tests_properties(cact-overlay-offscreen cact-ollama-offscreen cact-privacy PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"

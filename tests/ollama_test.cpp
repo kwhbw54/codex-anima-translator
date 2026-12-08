@@ -85,6 +85,7 @@ class OllamaTest final : public QObject {
 private slots:
     void sharesOneRequestPerEvent();
     void sendsOnlyMatchingGlossaryHints();
+    void keepsOriginalVisibleWhenQuantityIsUnverified();
     void keepsOriginalVisibleWhenOllamaStops();
     void timesOutWithAnActiveResponseAndBoundsTheQueue();
     void rejectsInvalidResponses_data();
@@ -174,6 +175,48 @@ void OllamaTest::sendsOnlyMatchingGlossaryHints()
     ollama.respond(0, success);
     QTRY_COMPARE(finished.size(), 1);
     QVERIFY(finished.first().at(2).toBool());
+}
+
+void OllamaTest::keepsOriginalVisibleWhenQuantityIsUnverified()
+{
+    LocalOllama ollama;
+    QVERIFY(ollama.server.listen(QHostAddress::LocalHost));
+    OllamaTranslationBackend backend(QStringLiteral("synthetic-test"), ollama.server.serverPort(), 5s);
+    ChatHistory history;
+    cact::ChatTranslation translation(history, backend);
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history);
+
+    const cact::ChatEvent event{QStringLiteral("Synthetic sender"), QStringLiteral("회복약 두 개를 주세요.")};
+    QVERIFY(translation.append(event, TranslationLanguage::Korean));
+    auto *window = manager.openWindow();
+    QVERIFY(window);
+    auto *preferences = window->findChild<cact::OverlayPreferences *>();
+    QVERIFY(preferences);
+    preferences->setShowOriginal(false);
+    auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    QVERIFY(view);
+    QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
+    auto *delegate = view->property("currentItem").value<QQuickItem *>();
+    auto *original = delegate->findChild<QQuickItem *>(QStringLiteral("originalChatText"));
+    QVERIFY(original);
+    QVERIFY(!original->isVisible());
+
+    QTRY_COMPARE(ollama.requests.size(), 1);
+    ollama.respond(0, QByteArrayLiteral(
+        R"({"done":true,"message":{"role":"assistant","content":"回復薬 두 개をください。"}})"));
+    const auto first = history.index(0, 0);
+    QTRY_VERIFY(first.data(ChatHistory::TranslationFailedRole).toBool());
+    QVERIFY(first.data(ChatHistory::TranslationRole).toString().isEmpty());
+    QTRY_VERIFY(original->isVisible());
+    QCOMPARE(original->property("text").toString(), event.message);
+
+    QVERIFY(translation.append(event, TranslationLanguage::Korean));
+    QTRY_COMPARE(ollama.requests.size(), 2);
+    ollama.respond(1, QByteArrayLiteral(
+        R"({"done":true,"message":{"role":"assistant","content":"回復薬を2個ください。"}})"));
+    QTRY_COMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("回復薬を2個ください。"));
+    QVERIFY(first.data(ChatHistory::TranslationFailedRole).toBool());
 }
 
 void OllamaTest::keepsOriginalVisibleWhenOllamaStops()

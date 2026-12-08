@@ -17,9 +17,14 @@ public:
     [[nodiscard]] bool append(ChatEvent event, TranslationLanguage source);
 
 private:
+    struct Pending {
+        QPersistentModelIndex index;
+        TranslationLanguage source = TranslationLanguage::Japanese;
+    };
+
     ChatHistory &history_;
     TranslationBackend &backend_;
-    QHash<quint64, QPersistentModelIndex> pending_;
+    QHash<quint64, Pending> pending_;
 };
 
 } // namespace cact
