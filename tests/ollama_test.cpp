@@ -2,6 +2,7 @@
 #include "chat_translation.h"
 #include "ollama_translation.h"
 #include "overlay.h"
+#include "term_dictionary_fixture.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,6 +13,7 @@
 #include <QQuickWindow>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include <chrono>
@@ -82,6 +84,7 @@ class OllamaTest final : public QObject {
 
 private slots:
     void sharesOneRequestPerEvent();
+    void sendsOnlyMatchingGlossaryHints();
     void keepsOriginalVisibleWhenOllamaStops();
     void timesOutWithAnActiveResponseAndBoundsTheQueue();
     void rejectsInvalidResponses_data();
@@ -141,6 +144,36 @@ void OllamaTest::sharesOneRequestPerEvent()
     QTRY_VERIFY(third->isExposed());
     QCOMPARE(ollama.requests.size(), 2);
     QCOMPARE(history.rowCount(), 2);
+}
+
+void OllamaTest::sendsOnlyMatchingGlossaryHints()
+{
+    const QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("terms.sqlite"));
+    QVERIFY(cact::test::writeTermDictionary(path, {
+        {QStringLiteral("healing potions"), QStringLiteral("회복약"), QStringLiteral("回復薬")},
+        {QStringLiteral("hidden term"), QStringLiteral("숨김"), QStringLiteral("別の用語")},
+    }));
+    auto dictionary = cact::TermDictionary::load(path);
+    QVERIFY(dictionary);
+    LocalOllama ollama;
+    QVERIFY(ollama.server.listen(QHostAddress::LocalHost));
+    OllamaTranslationBackend backend(QStringLiteral("synthetic-test"), ollama.server.serverPort(), 5s,
+                                     std::move(*dictionary));
+    QSignalSpy finished(&backend, &cact::TranslationBackend::finished);
+    const auto text = QStringLiteral("Please bring two HEALING POTIONS.");
+    backend.submit(backend.reserveRequestId(), {text, TranslationLanguage::English, TranslationLanguage::Japanese});
+    QTRY_COMPARE(ollama.requests.size(), 1);
+    const auto messages = ollama.requests.first().body.value("messages").toArray();
+    const auto system = messages.at(0).toObject().value("content").toString();
+    QVERIFY(system.contains(QStringLiteral("healing potions")));
+    QVERIFY(system.contains(QStringLiteral("回復薬")));
+    QVERIFY(!system.contains(QStringLiteral("hidden term")));
+    QCOMPARE(messages.at(1).toObject().value("content").toString(), text);
+    ollama.respond(0, success);
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(finished.first().at(2).toBool());
 }
 
 void OllamaTest::keepsOriginalVisibleWhenOllamaStops()

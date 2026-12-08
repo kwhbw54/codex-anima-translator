@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <utility>
 #include <unistd.h>
 
 int main(int argc, char *argv[])
@@ -37,7 +38,10 @@ int main(int argc, char *argv[])
     const QCommandLineOption timeoutOption(QStringLiteral("ollama-timeout-ms"),
                                            QStringLiteral("Total timeout for a translation, including queue time."),
                                            QStringLiteral("ms"), QString::number(Ollama::DefaultTimeout.count()));
-    parser.addOptions({modelOption, portOption, timeoutOption});
+    const QCommandLineOption dictionaryOption(QStringLiteral("dictionary"),
+                                              QStringLiteral("Read terminology hints from this CACT SQLite dictionary."),
+                                              QStringLiteral("file"));
+    parser.addOptions({modelOption, portOption, timeoutOption, dictionaryOption});
     parser.process(app);
 
     const bool useOllama = parser.isSet(modelOption);
@@ -51,7 +55,15 @@ int main(int argc, char *argv[])
                        stderr);
             return 1;
         }
-        backend = std::make_unique<Ollama>(model, port, timeout);
+        cact::TermDictionary dictionary;
+        if (parser.isSet(dictionaryOption)) {
+            if (auto loaded = cact::TermDictionary::load(parser.value(dictionaryOption))) {
+                dictionary = std::move(*loaded);
+            } else {
+                std::fputs("CACT dictionary unavailable. Translating without terminology hints.\n", stderr);
+            }
+        }
+        backend = std::make_unique<Ollama>(model, port, timeout, std::move(dictionary));
     } else {
         backend = std::make_unique<cact::SyntheticTranslationBackend>();
     }

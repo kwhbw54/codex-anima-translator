@@ -1,6 +1,6 @@
 #pragma once
 
-#include "translation_backend.h"
+#include "term_dictionary.h"
 
 #include <QByteArray>
 #include <QElapsedTimer>
@@ -22,7 +22,8 @@ public:
     static constexpr qsizetype MaxRequestBytes = 2 * 1024;
     static constexpr qsizetype MaxResponseBytes = 16 * 1024;
 
-    OllamaTranslationBackend(QString model, quint16 port, std::chrono::milliseconds timeout);
+    OllamaTranslationBackend(QString model, quint16 port, std::chrono::milliseconds timeout,
+                             TermDictionary dictionary = {});
     ~OllamaTranslationBackend() override;
 
     [[nodiscard]] static bool isLocalModelName(const QString &model);
@@ -44,6 +45,7 @@ private:
     const QUrl url_;
     const std::chrono::milliseconds requestTimeout_;
     const bool configured_;
+    const TermDictionary dictionary_;
     QQueue<Job> queue_;
     QByteArray response_;
     QTimer deadlineTimer_;

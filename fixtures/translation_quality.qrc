@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/cact/eval">
+        <file>translation_quality.json</file>
+    </qresource>
+</RCC>
