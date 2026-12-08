@@ -65,6 +65,12 @@ if(BUILD_TESTING)
     add_executable(cact-dictionary-test tests/term_dictionary_test.cpp)
     target_link_libraries(cact-dictionary-test PRIVATE cact_translation Qt6::Sql Qt6::Test)
     add_test(NAME cact-dictionary COMMAND cact-dictionary-test)
+    find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        target_compile_definitions(cact-dictionary-test PRIVATE
+            CACT_TERM_EXPORT_PYTHON="${Python3_EXECUTABLE}"
+            CACT_TERM_EXPORT_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/tools/export_dictionary.py")
+    endif()
 
     add_executable(cact-translation-quantity-test tests/translation_quantity_test.cpp)
     target_link_libraries(cact-translation-quantity-test PRIVATE cact_translation Qt6::Test)
