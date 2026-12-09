@@ -50,12 +50,15 @@ int main(int argc, char *argv[])
     const QCommandLineOption publicChatOption({QStringLiteral("receive-public-chat-stdin"),
                                                QStringLiteral("receive-ocr-stdin")},
                                               QStringLiteral("Translate verified public chat from a local text pipe."));
+    const QCommandLineOption moveOption(QStringLiteral("move-overlay"),
+                                       QStringLiteral("Start with the first overlay ready to drag."));
     parser.addOptions({ollamaOption, modelOption, portOption, timeoutOption, dictionaryOption, receiveOption,
-                       publicChatOption});
+                       publicChatOption, moveOption});
     parser.process(app);
 
     const bool pipeInput = parser.isSet(receiveOption);
     const bool publicChatInput = parser.isSet(publicChatOption);
+    const bool moveFirst = parser.isSet(moveOption);
     const bool useOllama = publicChatInput || parser.isSet(ollamaOption) || parser.isSet(modelOption);
     if (pipeInput && (useOllama || parser.isSet(portOption) || parser.isSet(timeoutOption) ||
                       parser.isSet(dictionaryOption))) {
@@ -82,7 +85,7 @@ int main(int argc, char *argv[])
             std::fputs("CACT receive input requires a read-only pipe on standard input.\n", stderr);
             return 1;
         }
-        return windows.restoreWindows() ? app.exec() : 1;
+        return windows.restoreWindows(moveFirst) ? app.exec() : 1;
     }
 
     std::unique_ptr<cact::TranslationBackend> backend;
@@ -117,7 +120,7 @@ int main(int argc, char *argv[])
             std::fputs("CACT public chat requires a read-only pipe on standard input.\n", stderr);
             return 1;
         }
-        return windows.restoreWindows() ? app.exec() : 1;
+        return windows.restoreWindows(moveFirst) ? app.exec() : 1;
     }
 
     unsigned int nextSample = 0;
@@ -135,7 +138,7 @@ int main(int argc, char *argv[])
             ++nextSample;
         }
     });
-    if (!windows.restoreWindows()) {
+    if (!windows.restoreWindows(moveFirst)) {
         return 1;
     }
     return app.exec();

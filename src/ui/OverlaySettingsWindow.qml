@@ -58,6 +58,12 @@ ApplicationWindow {
             spacing: 12
             width: scroll.availableWidth
 
+            Button {
+                objectName: "moveOverlay"
+                text: qsTr("ドラッグで移動")
+                onClicked: root.windowManager.beginMove(root.windowNumber)
+            }
+
             CheckBox {
                 objectName: "editOverlay"
                 text: qsTr("オーバーレイの位置・サイズを編集")

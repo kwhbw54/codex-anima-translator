@@ -20,14 +20,15 @@ public:
     OverlayManager(QQmlEngine &engine, ChatHistory &history, QString settingsPath = {},
                    bool syntheticInput = true);
 
-    [[nodiscard]] bool restoreWindows();
+    [[nodiscard]] bool restoreWindows(bool moveFirst = false);
     [[nodiscard]] bool x11() const;
     void saveSettings();
     Q_INVOKABLE QQuickWindow *openWindow();
     Q_INVOKABLE void showSettings(QQuickWindow *window);
     Q_INVOKABLE void addOverlay();
     Q_INVOKABLE void closeWindow(int number);
-    Q_INVOKABLE void moveWindow(QQuickWindow *window);
+    Q_INVOKABLE void beginMove(int number);
+    Q_INVOKABLE bool moveWindow(QQuickWindow *window);
     Q_INVOKABLE void resizeWindow(QQuickWindow *window);
     Q_INVOKABLE void setWindowSize(QQuickWindow *window, int width, int height);
     Q_INVOKABLE void addSample();

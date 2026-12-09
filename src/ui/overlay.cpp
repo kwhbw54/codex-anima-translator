@@ -77,13 +77,19 @@ OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString
     connect(qApp, &QCoreApplication::aboutToQuit, this, &OverlayManager::saveSettings);
 }
 
-bool OverlayManager::restoreWindows()
+bool OverlayManager::restoreWindows(bool moveFirst)
 {
     const auto settings = readOverlaySettings(settingsPath_);
     for (const auto &window : settings) {
         static_cast<void>(createOverlay(window));
     }
-    return !windows_.isEmpty() || openWindow();
+    if (windows_.isEmpty() && !openWindow()) {
+        return false;
+    }
+    if (moveFirst) {
+        beginMove(windows_.first().number);
+    }
+    return true;
 }
 
 bool OverlayManager::x11() const
@@ -135,7 +141,7 @@ QQuickWindow *OverlayManager::createOverlay(const OverlaySettings &settings)
     window->show();
     if (x11()) {
         const auto restack = [window, view] {
-            if (view->alwaysOnTop() || view->editing()) {
+            if (view->alwaysOnTop() || view->editing() || view->moving()) {
                 window->raise();
             } else {
                 window->lower();
@@ -143,6 +149,7 @@ QQuickWindow *OverlayManager::createOverlay(const OverlaySettings &settings)
         };
         connect(view, &OverlayPreferences::flagsChanged, window, restack);
         connect(view, &OverlayPreferences::editingChanged, window, restack);
+        connect(view, &OverlayPreferences::movingChanged, window, restack);
         restack();
     }
     settingsWindow->showMinimized();
@@ -198,11 +205,20 @@ void OverlayManager::closeWindow(int number)
     }
 }
 
-void OverlayManager::moveWindow(QQuickWindow *window)
+void OverlayManager::beginMove(int number)
 {
-    if (const auto *entry = findWindow(window); entry && entry->preferences->editing()) {
-        window->startSystemMove();
+    const auto entry = std::find_if(windows_.cbegin(), windows_.cend(),
+                                    [number](const WindowEntry &item) { return item.number == number; });
+    if (entry != windows_.cend()) {
+        entry->preferences->setMoving(true);
+        entry->settingsWindow->showMinimized();
     }
+}
+
+bool OverlayManager::moveWindow(QQuickWindow *window)
+{
+    const auto *entry = findWindow(window);
+    return entry && (entry->preferences->editing() || entry->preferences->moving()) && window->startSystemMove();
 }
 
 void OverlayManager::resizeWindow(QQuickWindow *window)
