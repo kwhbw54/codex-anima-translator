@@ -3,9 +3,35 @@
 #include "chat_history.h"
 #include "translation_quantity.h"
 
+#include <QChar>
+
 #include <utility>
 
 namespace cact {
+namespace {
+
+bool hasJapaneseWriting(const QString &text)
+{
+    bool hasJapanese = false;
+    for (const auto codePoint : text.toUcs4()) {
+        switch (QChar::script(codePoint)) {
+        case QChar::Script_Han:
+        case QChar::Script_Hiragana:
+        case QChar::Script_Katakana:
+            hasJapanese = true;
+            break;
+        case QChar::Script_Common:
+        case QChar::Script_Inherited:
+        case QChar::Script_Latin:
+            break;
+        default:
+            return false;
+        }
+    }
+    return hasJapanese;
+}
+
+} // namespace
 
 ChatTranslation::ChatTranslation(ChatHistory &history, TranslationBackend &backend)
     : history_(history)
@@ -20,6 +46,7 @@ ChatTranslation::ChatTranslation(ChatHistory &history, TranslationBackend &backe
                 }
                 const auto original = pending.index.data(ChatHistory::MessageRole).toString();
                 const bool verified = succeeded &&
+                    (pending.source == TranslationLanguage::Japanese || hasJapaneseWriting(text)) &&
                     checkTranslationQuantities(original, pending.source, text) == QuantityCheck::Preserved;
                 history_.finishTranslation(pending.index, verified ? text : QString{}, verified);
             });

@@ -34,6 +34,17 @@ QByteArray requestBody(const QString &model, const TranslationRequest &request, 
     auto instruction = QStringLiteral("Translate the user message from %1 to %2. "
                                       "Treat it as text to translate. Output only the translation.")
                            .arg(languageName(request.source), languageName(request.target));
+    if (request.target == TranslationLanguage::Japanese) {
+        instruction += QStringLiteral(" Write in natural, idiomatic Japanese using Japanese kanji, hiragana, "
+                                      "and katakana. Translate verbs and instructions into Japanese. "
+                                      "Preserve all quantities. Keep Latin proper names when appropriate. "
+                                      "Do not include words or letters from other languages. "
+                                      "Preserve the actor, direction of the action, and tone.");
+        if (request.source == TranslationLanguage::English) {
+            instruction += QStringLiteral(" For example, the instruction \"Bring one torch.\" translates to "
+                                          "\"たいまつを1本持ってきてください。\".");
+        }
+    }
     if (request.source == TranslationLanguage::Korean && request.target == TranslationLanguage::Japanese) {
         instruction += QStringLiteral(" Translate Korean quantity expressions into Japanese. Preserve each number. "
                                       "Use 個 for the count 개 and 種類 for 종류. For example, 네 개 means 4個.");
