@@ -47,6 +47,22 @@ target_link_libraries(cact_overlay_ui PUBLIC cact_receive cact_translation Qt6::
 add_executable(cact-overlay src/main.cpp)
 target_link_libraries(cact-overlay PRIVATE cact_overlay_ui)
 
+option(CACT_BUILD_SCREEN_OCR "Build the X11/XWayland window reader for local screen OCR" OFF)
+if(CACT_BUILD_SCREEN_OCR)
+    find_package(X11 REQUIRED COMPONENTS Xcomposite)
+    add_executable(cact-window-region tools/window_region.cpp)
+    target_link_libraries(cact-window-region PRIVATE X11::X11 X11::Xcomposite)
+endif()
+
+option(CACT_BUILD_PACKET_PROBE "Build the bounded, read-only game packet probe" OFF)
+if(CACT_BUILD_PACKET_PROBE)
+    find_path(PCAP_INCLUDE_DIR NAMES pcap/pcap.h REQUIRED)
+    find_library(PCAP_LIBRARY NAMES pcap REQUIRED)
+    add_executable(cact-packet-probe tools/packet_probe.cpp)
+    target_include_directories(cact-packet-probe PRIVATE "${PCAP_INCLUDE_DIR}")
+    target_link_libraries(cact-packet-probe PRIVATE cact_receive Qt6::Network "${PCAP_LIBRARY}")
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
@@ -81,6 +97,11 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/translation_summary_test.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/summarize_translation_quality.py")
         set_tests_properties(cact-translation-evaluation cact-translation-summary PROPERTIES TIMEOUT 25)
+        if(CACT_BUILD_PACKET_PROBE)
+            add_test(NAME cact-packet-probe COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/packet_probe_test.py" $<TARGET_FILE:cact-packet-probe>)
+            set_tests_properties(cact-packet-probe PROPERTIES TIMEOUT 20)
+        endif()
     endif()
 
     add_executable(cact-translation-quantity-test tests/translation_quantity_test.cpp)

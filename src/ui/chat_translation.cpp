@@ -5,6 +5,7 @@
 
 #include <QChar>
 
+#include <optional>
 #include <utility>
 
 namespace cact {
@@ -29,6 +30,31 @@ bool hasJapaneseWriting(const QString &text)
         }
     }
     return hasJapanese;
+}
+
+std::optional<TranslationLanguage> screenLanguage(const QString &text)
+{
+    bool hasHangul = false;
+    bool hasLatin = false;
+    for (const auto codePoint : text.toUcs4()) {
+        switch (QChar::script(codePoint)) {
+        case QChar::Script_Hangul:
+            hasHangul = true;
+            break;
+        case QChar::Script_Latin:
+            hasLatin = true;
+            break;
+        case QChar::Script_Common:
+        case QChar::Script_Inherited:
+            break;
+        default:
+            return std::nullopt;
+        }
+    }
+    if (hasHangul) {
+        return TranslationLanguage::Korean;
+    }
+    return hasLatin ? std::optional{TranslationLanguage::English} : std::nullopt;
 }
 
 } // namespace
@@ -68,6 +94,17 @@ bool ChatTranslation::append(ChatEvent event, TranslationLanguage source)
     pending_.insert(requestId, {index, source});
     backend_.submit(requestId, {std::move(text), source, TranslationLanguage::Japanese});
     return true;
+}
+
+bool ChatTranslation::appendPublicScreenChat(ChatEvent event)
+{
+    if (event.channel != ChatChannel::Normal || event.kind != MessageKind::Chat) {
+        return false;
+    }
+    if (const auto source = screenLanguage(event.message)) {
+        return append(std::move(event), *source);
+    }
+    return history_.appendOriginal(std::move(event));
 }
 
 } // namespace cact

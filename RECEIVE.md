@@ -36,6 +36,34 @@ GUIは1回の読み取りを16 KiBに制限し、組み立て中のレコード�
 
 ゲーム内クライアントの1.0.66には、設定言語と異なるチャット行の末尾にあるマークを押して1行ずつ翻訳する機能がある。[公式パッチノート 1.0.66](https://codexreborn.com/anima/patch-notes/1.0.66/?ui=en)
 
+### Batch 012のパケット受信可否
+
+最終の入力方式はパケット受信を優先する。Workからはゲーム窓のPIDを参照できず、`AF_PACKET` の初期化は `EPERM` になった。ゲームホスト側では、ゲームのPIDが所有する確立済みIPv4 TCP接続を1件照合した。sudoで起動した専用の `tcpdump` から受信側の1フローをパイプに渡した試験では、一般チャットに送った合成テスト文を受信データから1件確認した。[Linuxのpacket(7)](https://man7.org/linux/man-pages/man7/packet.7.html)
+
+既存の `0x0277` デコーダーでは最初のテスト文をチャットフレームとして認識できなかった。検査ツールは送信した合成テスト文を含む場合だけ、候補Opcode、フレーム長と本文の位置を報告する。チャンネルの識別を確認するまでは、パケット由来のデータを翻訳へ渡さない。現行の `--receive-stdin` は未確認チャットの原文表示用。既存の `ReceiveAdapter`、`ChatStream`、TCP再構築の合成試験を維持する。
+
+### ゲームホストでの受信プローブ
+
+Ubuntuではビルドに `libpcap-dev` を使う。実行には `iproute2`、`xdotool` と、ゲームホスト上で受信権限を持つWiresharkの `dumpcap` または `tcpdump` を使う。[dumpcapの引数](https://www.wireshark.org/docs/man-pages/dumpcap.html) · [tcpdumpの引数](https://man7.org/linux/man-pages/man8/tcpdump.8.html)
+
+~~~bash
+cmake -S . -B build-packet -G Ninja -DCACT_BUILD_PACKET_PROBE=ON
+cmake --build build-packet --target cact-packet-probe --parallel 4
+xdotool search --onlyvisible --name '^Codex Anima$' getwindowgeometry %@
+python3 -B tools/probe_game_packets.py --window "$game_window_id"
+~~~
+
+`--marker` なしではPID、ソケット、経路だけを照合する。接続を確認できたら、公開チャットに送る合成テスト文を指定する。`Watching` 表示後、20秒以内に同じ文を1回送る。既存権限のある `dumpcap` を使う場合は下記の `sudo -v` と `--sudo-tcpdump` を省く。`--sudo-tcpdump` 使用時もプローブとGUIは通常ユーザーで動作し、`tcpdump` は受信インターフェースを開いた後にゲームユーザーへ権限を落とす。
+
+~~~bash
+sudo -v && python3 -B tools/probe_game_packets.py --window "$game_window_id" \
+  --checker ./build-packet/cact-packet-probe --marker 'CACT synthetic lantern check' --sudo-tcpdump
+~~~
+
+捕捉フィルターは確定した1フローの送受信IP・送受信TCPポートで受信方向を指定する。検査側でも同じ組と方向を照合する。最大2,048パケット・20秒のパイプ入力を受け付け、再構築後の試験データの保持は256 KiBまで。本文や発言者名をログに出さない。候補Opcodeは合成テスト文の前後のバイト数と整合する仮説を示す。
+
+[暫定OCRの再起動手順](GUI.md#暫定ocrの再起動)では、画面上で一般と識別できたチャットを既存の共有履歴とローカル翻訳へ渡す。
+
 ## ビルドと合成検証
 
 Qt 6のビルド前提は[PoCの起動手順](POC.md)を参照する。

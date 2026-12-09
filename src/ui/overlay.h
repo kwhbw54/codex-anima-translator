@@ -14,15 +14,22 @@ class ChatHistory;
 
 class OverlayManager final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool x11 READ x11 CONSTANT)
 
 public:
     OverlayManager(QQmlEngine &engine, ChatHistory &history, QString settingsPath = {},
                    bool syntheticInput = true);
 
     [[nodiscard]] bool restoreWindows();
+    [[nodiscard]] bool x11() const;
     void saveSettings();
     Q_INVOKABLE QQuickWindow *openWindow();
     Q_INVOKABLE void showSettings(QQuickWindow *window);
+    Q_INVOKABLE void addOverlay();
+    Q_INVOKABLE void closeWindow(int number);
+    Q_INVOKABLE void moveWindow(QQuickWindow *window);
+    Q_INVOKABLE void resizeWindow(QQuickWindow *window);
+    Q_INVOKABLE void setWindowSize(QQuickWindow *window, int width, int height);
     Q_INVOKABLE void addSample();
     Q_INVOKABLE void quit();
 
@@ -38,6 +45,7 @@ private:
     };
 
     [[nodiscard]] QQuickWindow *createOverlay(const OverlaySettings &settings);
+    [[nodiscard]] QQuickWindow *createSettingsWindow(QQuickWindow *window);
     [[nodiscard]] WindowEntry *findWindow(QQuickWindow *window);
     void closeOverlay(QQuickWindow *window);
     void scheduleSave();

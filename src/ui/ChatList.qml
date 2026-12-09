@@ -8,10 +8,11 @@ ListView {
     property bool browsingHistory: false
 
     clip: true
-    spacing: 8
+    spacing: 2
     boundsBehavior: Flickable.StopAtBounds
     model: preferences
-    activeFocusOnTab: true
+    interactive: preferences.editing
+    activeFocusOnTab: preferences.editing
 
     function jumpToLatest() {
         browsingHistory = false
@@ -38,14 +39,14 @@ ListView {
 
     delegate: ChatEntry {
         id: entry
-        width: entry.ListView.view.width - 14
+        width: entry.ListView.view.width - (preferences.editing ? 14 : 0)
         preferences: entry.ListView.view.model
     }
 
     ScrollBar.vertical: ScrollBar {
         id: scrollBar
         objectName: "chatHistoryScrollBar"
-        policy: ScrollBar.AlwaysOn
+        policy: root.preferences.editing ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
         onPressedChanged: root.browsingHistory = pressed || !root.atYEnd
     }
 
@@ -89,6 +90,7 @@ ListView {
 
     WheelHandler {
         target: null
+        enabled: root.preferences.editing
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: function(event) {
             const steps = event.angleDelta.y / 120

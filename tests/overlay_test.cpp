@@ -67,6 +67,15 @@ void click(QQuickWindow &window, QQuickItem &item)
     QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, point.toPoint());
 }
 
+void showSettings(cact::OverlayManager &manager, QQuickWindow *overlay, QQuickWindow *settings)
+{
+    manager.showSettings(overlay);
+    // A minimized offscreen surface can be exposed at 1x1 until resized.
+    settings->resize(520, 670);
+    QTRY_COMPARE(settings->size(), QSize(520, 670));
+    QTRY_VERIFY(settings->isExposed());
+}
+
 QList<QQuickWindow *> directWindows(const QObject &parent)
 {
     return parent.findChildren<QQuickWindow *>(QString(), Qt::FindDirectChildrenOnly);
@@ -84,8 +93,10 @@ private slots:
     void sharesTranslationAcrossWindows();
     void queuesOnlyCompleteSyntheticMessagesAcrossReconnect();
     void displaysPipeChatInSharedHistory();
+    void translatesOnlyPublicScreenChat();
     void boundsPendingTranslationsAndDropsEvictedResults();
     void restoresWindowPreferences();
+    void migratesLegacyWindowPreferences();
     void keepsPrivateContentInMemory();
     void savesAllOpenWindowsWhenQuitting();
 };
@@ -126,7 +137,10 @@ void OverlayTest::showsAndScrollsSyntheticChat()
     QVERIFY(window);
     QTRY_VERIFY(window->isExposed());
     QVERIFY(window->flags().testFlag(Qt::WindowStaysOnTopHint));
-    QVERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
+    QVERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
+    QVERIFY(window->flags().testFlag(Qt::WindowTransparentForInput));
+    QVERIFY(window->flags().testFlag(Qt::WindowDoesNotAcceptFocus));
+    QCOMPARE(window->color().alpha(), 0);
 
     auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
     QVERIFY(view);
@@ -144,6 +158,15 @@ void OverlayTest::showsAndScrollsSyntheticChat()
 
     QTRY_VERIFY(view->property("contentHeight").toReal() > view->height());
     QTRY_VERIFY(view->property("atYEnd").toBool());
+    auto *settings = directWindows(*window).first();
+    QCOMPARE(settings->visibility(), QWindow::Minimized);
+    QVERIFY(!settings->transientParent());
+    showSettings(manager, window, settings);
+    auto *edit = settings->findChild<QQuickItem *>(QStringLiteral("editOverlay"));
+    QVERIFY(edit);
+    click(*settings, *edit);
+    QTRY_VERIFY(!window->flags().testFlag(Qt::WindowTransparentForInput));
+    QVERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
     wheel(*window, *view, 120);
     QTRY_VERIFY_WITH_TIMEOUT(!view->property("atYEnd").toBool(), 2000);
 
@@ -179,9 +202,11 @@ void OverlayTest::sharesHistoryWithIndependentWindows()
     auto *first = manager.openWindow();
     QVERIFY(first);
     QTRY_VERIFY(first->isExposed());
-    auto *button = first->findChild<QQuickItem *>(QStringLiteral("openOverlayWindow"));
+    auto *settings = directWindows(*first).first();
+    showSettings(manager, first, settings);
+    auto *button = settings->findChild<QQuickItem *>(QStringLiteral("openOverlayWindow"));
     QVERIFY(button);
-    click(*first, *button);
+    click(*settings, *button);
 
     const auto windows = directWindows(manager);
     QCOMPARE(windows.size(), 2);
@@ -193,7 +218,7 @@ void OverlayTest::sharesHistoryWithIndependentWindows()
     auto *secondView = second->findChild<QQuickItem *>(viewName);
     QVERIFY(firstView);
     QVERIFY(secondView);
-    const auto *firstModel = first->findChild<cact::OverlayPreferences *>();
+    auto *firstModel = first->findChild<cact::OverlayPreferences *>();
     const auto *secondModel = second->findChild<cact::OverlayPreferences *>();
     QVERIFY(firstModel);
     QVERIFY(secondModel);
@@ -212,6 +237,7 @@ void OverlayTest::sharesHistoryWithIndependentWindows()
 
     QTRY_VERIFY(firstView->property("atYEnd").toBool());
     QTRY_VERIFY(secondView->property("atYEnd").toBool());
+    firstModel->setEditing(true);
     wheel(*first, *firstView, 120);
     QTRY_VERIFY(!firstView->property("atYEnd").toBool());
     QVERIFY(secondView->property("atYEnd").toBool());
@@ -306,14 +332,19 @@ void OverlayTest::followsNewMessagesUnlessBrowsingHistory()
     QTRY_VERIFY(!history.index(before - 1, 0).data(cact::ChatHistory::TranslationPendingRole).toBool());
     QTRY_VERIFY(left->property("atYEnd").toBool());
     QTRY_VERIFY(right->property("atYEnd").toBool());
+    auto *preferences = first->findChild<cact::OverlayPreferences *>();
+    QVERIFY(preferences);
+    auto *settings = directWindows(*first).first();
+    showSettings(manager, first, settings);
+    preferences->setEditing(true);
     const auto tailPosition = right->property("contentY").toReal();
     wheel(*first, *left, 120);
     QTRY_VERIFY(left->property("browsingHistory").toBool());
     const auto readingPosition = left->property("contentY").toReal();
 
-    auto *sample = first->findChild<QQuickItem *>(QStringLiteral("appendSyntheticSample"));
+    auto *sample = settings->findChild<QQuickItem *>(QStringLiteral("appendSyntheticSample"));
     QVERIFY(sample);
-    click(*first, *sample);
+    click(*settings, *sample);
     QVERIFY(appended);
     QCOMPARE(history.rowCount(), before + 1);
     QTRY_COMPARE(left->property("count").toInt(), before + 1);
@@ -328,8 +359,6 @@ void OverlayTest::followsNewMessagesUnlessBrowsingHistory()
     click(*first, *latest);
     QTRY_VERIFY(left->property("atYEnd").toBool());
     QVERIFY(!left->property("browsingHistory").toBool());
-    auto *preferences = first->findChild<cact::OverlayPreferences *>();
-    QVERIFY(preferences);
     preferences->setAutoFollow(false);
     QVERIFY(cact::appendSyntheticSample(demo.translation, 1));
     QTRY_VERIFY(!left->property("atYEnd").toBool());
@@ -464,7 +493,7 @@ void OverlayTest::displaysPipeChatInSharedHistory()
         auto *preferences = window->findChild<cact::OverlayPreferences *>();
         QVERIFY(preferences);
         preferences->setShowOriginal(false);
-        auto *sample = window->findChild<QQuickItem *>(QStringLiteral("appendSyntheticSample"));
+        auto *sample = directWindows(*window).first()->findChild<QQuickItem *>(QStringLiteral("appendSyntheticSample"));
         QVERIFY(sample);
         QVERIFY(!sample->isVisible());
     }
@@ -522,6 +551,93 @@ void OverlayTest::displaysPipeChatInSharedHistory()
     QFile settings(path);
     QVERIFY(settings.open(QIODevice::ReadOnly));
     QVERIFY(!settings.readAll().contains("CACT_SYNTHETIC_PRIVATE_"));
+}
+
+void OverlayTest::translatesOnlyPublicScreenChat()
+{
+    const QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto configHome = qEnvironmentVariable("CACT_TEST_CONFIG_HOME", directory.path());
+    const auto path = configHome + QStringLiteral("/CACT/overlays.json");
+    cact::ChatHistory history;
+    ControlledTranslationBackend backend;
+    cact::ChatTranslation translation(history, backend);
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history, path, false);
+    auto *first = manager.openWindow();
+    auto *second = manager.openWindow();
+    QVERIFY(first);
+    QVERIFY(second);
+
+    int descriptors[2];
+    QCOMPARE(::pipe(descriptors), 0);
+    const auto closeDescriptors = qScopeGuard([&descriptors] {
+        for (const int fd : descriptors) {
+            if (fd >= 0) {
+                ::close(fd);
+            }
+        }
+    });
+    cact::ReceivePipe input([&translation](cact::ChatEvent event) {
+        QVERIFY(translation.appendPublicScreenChat(std::move(event)));
+    }, cact::ReceivePipe::Mode::PublicScreenChat);
+    QVERIFY(input.start(descriptors[0]));
+    const int reader = std::exchange(descriptors[0], -1);
+    const QByteArray prefix = R"({"channel":"normal","sender":"","message":"Bring)";
+    QCOMPARE(::write(descriptors[1], prefix.constData(), prefix.size()), prefix.size());
+    QCoreApplication::processEvents();
+    QCOMPARE(history.rowCount(), 0);
+    const QByteArray rows = " two flags.\"}\n"
+        "{\"channel\":\"whisper\",\"sender\":\"\",\"message\":\"CACT_SYNTHETIC_PRIVATE_SCREEN\"}\n"
+        "{\"channel\":\"unknown\",\"sender\":\"\",\"message\":\"Unknown\"}\n"
+        "{\"channel\":\"normal\",\"sender\":\"\",\"message\":\"bad UTF-8 \xff\"}\n"
+        "{\"channel\":\"normal\",\"sender\":\"\",\"message\":\"Bad \\u0001 body\"}\n"
+        "{\"channel\":\"normal\",\"sender\":\"合成例\",\"message\":\"広場へ\"}\n"
+        "{\"channel\":\"normal\",\"sender\":\"Synthetic\",\"message\":\"깃발 두 개를 가져오세요.\"}\n";
+    QCOMPARE(::write(descriptors[1], rows.constData(), rows.size()), rows.size());
+    QTRY_COMPARE(history.rowCount(), 3);
+    QCOMPARE(backend.jobs.size(), 2);
+    QCOMPARE(backend.jobs.first().request.text, QStringLiteral("Bring two flags."));
+    QCOMPARE(backend.jobs.first().request.source, cact::TranslationLanguage::English);
+    QCOMPARE(backend.jobs.last().request.source, cact::TranslationLanguage::Korean);
+    const auto firstRow = history.index(0, 0);
+    QVERIFY(firstRow.data(cact::ChatHistory::SenderRole).toString().isEmpty());
+    QCOMPARE(firstRow.data(cact::ChatHistory::ChannelRole).toInt(), static_cast<int>(cact::ChatChannel::Normal));
+    QVERIFY(history.index(1, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
+    backend.complete(0, QStringLiteral("旗を2つ持ってきてください。"), true);
+    backend.complete(1, QStringLiteral("旗を3つ持ってきてください。"), true);
+    QCOMPARE(firstRow.data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("旗を2つ持ってきてください。"));
+    QVERIFY(history.index(2, 0).data(cact::ChatHistory::TranslationFailedRole).toBool());
+
+    for (auto *window : {first, second}) {
+        auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+        QVERIFY(view);
+        QTRY_COMPARE(view->property("count").toInt(), 3);
+        QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
+        auto *item = view->property("currentItem").value<QQuickItem *>();
+        auto *original = item->findChild<QQuickItem *>(QStringLiteral("originalChatText"));
+        auto *translated = item->findChild<QQuickItem *>(QStringLiteral("translatedChatText"));
+        QVERIFY(original);
+        QVERIFY(translated);
+        QCOMPARE(original->property("font").value<QFont>().pixelSize(), 12);
+        QCOMPARE(translated->property("font").value<QFont>().pixelSize(), 12);
+        auto *background = item->findChild<QQuickItem *>(QStringLiteral("chatRowBackground"));
+        QVERIFY(background);
+        QVERIFY(!background->isVisible());
+        QCOMPARE(translated->property("text").toString(), QStringLiteral("訳 · 旗を2つ持ってきてください。"));
+    }
+
+    const QByteArray oversized(4097, ' ');
+    QCOMPARE(::write(descriptors[1], oversized.constData(), oversized.size()), oversized.size());
+    QTRY_COMPARE(::fcntl(reader, F_GETFD), -1);
+    QCOMPARE(history.rowCount(), 3);
+    manager.saveSettings();
+    QFile settings(path);
+    QVERIFY(settings.open(QIODevice::ReadOnly));
+    const auto stored = settings.readAll();
+    QVERIFY(!stored.contains("Bring two flags."));
+    QVERIFY(!stored.contains("CACT_SYNTHETIC_PRIVATE_"));
+    QVERIFY(!stored.contains(QStringLiteral("旗を2つ持ってきてください。").toUtf8()));
 }
 
 void OverlayTest::boundsPendingTranslationsAndDropsEvictedResults()
@@ -582,13 +698,16 @@ void OverlayTest::restoresWindowPreferences()
         left->setShowOriginal(false);
         left->setAutoFollow(false);
         left->setBackgroundOpacity(0.55);
+        left->setMessageBackground(true);
         left->setFontFamily(QStringLiteral("DejaVu Sans"));
-        left->setFontSize(21);
+        left->setOriginalFontSize(21);
+        left->setTranslationFontSize(99);
+        left->setOriginalColor(QColor("#eae3cd"));
+        left->setTranslationColor(QColor("#a3e9e4"));
         left->setAlwaysOnTop(false);
-        left->setPositionLocked(true);
-        left->setClickThrough(true);
+        left->setEditing(true);
         right->setChannelVisible(guild, false);
-        right->setFontSize(15);
+        right->setOriginalFontSize(0);
         first->setGeometry(27, 35, 392, 346);
         second->setGeometry(100, 82, 500, 450);
         QTRY_COMPARE(first->size(), QSize(392, 346));
@@ -616,9 +735,16 @@ void OverlayTest::restoresWindowPreferences()
     QVERIFY(!left->autoFollow());
     QVERIFY(right->autoFollow());
     QCOMPARE(left->backgroundOpacity(), 0.55);
+    QVERIFY(left->messageBackground());
+    QVERIFY(!right->messageBackground());
     QCOMPARE(left->fontFamily(), QStringLiteral("DejaVu Sans"));
-    QCOMPARE(left->fontSize(), 21);
-    QCOMPARE(right->fontSize(), 15);
+    QCOMPARE(left->originalFontSize(), 21);
+    QCOMPARE(left->translationFontSize(), 32);
+    QCOMPARE(right->originalFontSize(), 8);
+    QCOMPARE(right->translationFontSize(), 12);
+    QCOMPARE(left->originalColor(), QColor("#eae3cd"));
+    QCOMPARE(left->translationColor(), QColor("#a3e9e4"));
+    QVERIFY(!left->editing());
     QVERIFY(!first->flags().testFlag(Qt::WindowStaysOnTopHint));
     QVERIFY(first->flags().testFlag(Qt::FramelessWindowHint));
     QVERIFY(first->flags().testFlag(Qt::WindowTransparentForInput));
@@ -631,10 +757,39 @@ void OverlayTest::restoresWindowPreferences()
     }
     const auto settingsWindows = directWindows(*first);
     QCOMPARE(settingsWindows.size(), 1);
-    QVERIFY(settingsWindows.first()->isVisible());
-    QVERIFY(settingsWindows.first()->close());
+    auto *settings = settingsWindows.first();
+    QCOMPARE(settings->visibility(), QWindow::Minimized);
+    showSettings(manager, first, settings);
+    QTRY_COMPARE(settings->visibility(), QWindow::Windowed);
+    auto *edit = settings->findChild<QQuickItem *>(QStringLiteral("editOverlay"));
+    QVERIFY(edit);
+    click(*settings, *edit);
     QTRY_VERIFY(!first->flags().testFlag(Qt::WindowTransparentForInput));
-    QVERIFY(directWindows(*second).isEmpty());
+    QVERIFY(second->flags().testFlag(Qt::WindowTransparentForInput));
+    QVERIFY(!settings->close());
+    QTRY_COMPARE(settings->visibility(), QWindow::Minimized);
+    QTRY_VERIFY(first->flags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(directWindows(*second).size(), 1);
+}
+
+void OverlayTest::migratesLegacyWindowPreferences()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("overlays.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray oldSettings = R"({"version":1,"windows":[{"fontSize":28,"backgroundOpacity":0.4,
+        "clickThrough":true,"positionLocked":true}]})";
+    QCOMPARE(file.write(oldSettings), oldSettings.size());
+    file.close();
+    const auto settings = cact::readOverlaySettings(path);
+    QCOMPARE(settings.size(), 1);
+    QCOMPARE(settings.first().originalFontSize, 28);
+    QCOMPARE(settings.first().translationFontSize, 28);
+    QCOMPARE(settings.first().backgroundOpacity, 0.4);
+    QVERIFY(!settings.first().messageBackground);
+    QVERIFY(!cact::OverlayPreferences(settings.first()).editing());
 }
 
 void OverlayTest::keepsPrivateContentInMemory()
