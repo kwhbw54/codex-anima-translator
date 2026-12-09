@@ -23,6 +23,7 @@ public:
         OriginRole,
         TranslationPendingRole,
         TranslationFailedRole,
+        OriginalOnlyRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -32,11 +33,12 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     [[nodiscard]] bool append(ChatEvent event, QString translation);
+    [[nodiscard]] bool appendOriginal(ChatEvent event);
     [[nodiscard]] QPersistentModelIndex appendPending(ChatEvent event);
     void finishTranslation(const QPersistentModelIndex &index, QString text, bool succeeded);
 
 private:
-    enum class TranslationState { Complete, Pending, Failed };
+    enum class TranslationState { Complete, Pending, Failed, OriginalOnly };
 
     struct Entry {
         ChatEvent event;

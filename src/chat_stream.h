@@ -19,6 +19,7 @@ public:
               const StreamDecoder::EventSink &onEvent, const IssueSink &onIssue);
     void expire(TcpReassembler::TimePoint now, const IssueSink &onIssue);
     void finish(ConnectionId connection, const IssueSink &onIssue);
+    [[nodiscard]] bool isActive() const { return tcp_.isActive(); }
 
 private:
     TcpReassembler tcp_;

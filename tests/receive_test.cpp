@@ -1,4 +1,6 @@
 #include "chat_stream.h"
+#include "receive_adapter.h"
+#include "receive_records.h"
 #include "synthetic_chat.h"
 
 #include <QtTest/QTest>
@@ -49,6 +51,14 @@ struct RecordedChat {
     QList<cact::ReceiveIssue> issues;
 };
 
+struct RecordedAdapter {
+    QStringList messages;
+    QList<cact::ReceiveDiagnostic> issues;
+    cact::ReceiveAdapter adapter = {
+        [this](cact::ChatEvent event) { messages.append(std::move(event.message)); },
+        [this](cact::ReceiveDiagnostic issue) { issues.append(issue); }};
+};
+
 class ReceiveTest final : public QObject {
     Q_OBJECT
 
@@ -62,6 +72,12 @@ private slots:
     void decodesFragmentedAndCombinedFrames();
     void dropsPartialFrameOnEndAndTimeout();
     void requiresNewConnectionAfterOversizedFrame();
+    void readsSplitRecordsAndDeduplicatesSegments();
+    void expiresGapsAndRejectsOldConnectionRecords();
+    void acceptsMaximumSegment();
+    void rejectsInvalidHeaders_data();
+    void rejectsInvalidHeaders();
+    void discardsPartialRecordAndFrameOnClose();
 };
 
 void ReceiveTest::reordersAndDeduplicatesSegments()
@@ -255,6 +271,125 @@ void ReceiveTest::requiresNewConnectionAfterOversizedFrame()
     input.finish(2);
     QCOMPARE(input.messages, QStringList{QStringLiteral("sample")});
     QCOMPARE(input.issues, blocked);
+}
+
+void ReceiveTest::readsSplitRecordsAndDeduplicatesSegments()
+{
+    const auto frame = cact::fixture::chatFrame("Synthetic", "sample");
+    constexpr quint64 connection = 0x0102030405060708;
+    constexpr quint32 first = (std::numeric_limits<quint32>::max)() - 2;
+    const QByteArrayView bytes(frame);
+    const auto tail = receiveRecord(ReceiveRecord::Segment, connection, 0, bytes.sliced(3));
+    const auto records = receiveRecord(ReceiveRecord::Start, connection, first) + tail + tail +
+        receiveRecord(ReceiveRecord::Segment, connection, first, bytes.first(3)) +
+        receiveRecord(ReceiveRecord::Segment, connection, first, bytes) +
+        receiveRecord(ReceiveRecord::Segment, connection, first + static_cast<quint32>(bytes.size()), bytes) +
+        receiveRecord(ReceiveRecord::End, connection);
+
+    for (qsizetype split = 0; split < records.size(); ++split) {
+        RecordedAdapter input;
+        const QByteArrayView chunks(records);
+        QVERIFY(input.adapter.feed(chunks.first(split), Start));
+        QVERIFY(input.adapter.feed(chunks.sliced(split), Start));
+        input.adapter.close();
+        QCOMPARE(input.messages, QStringList(2, QStringLiteral("sample")));
+        QVERIFY(input.issues.isEmpty());
+    }
+}
+
+void ReceiveTest::expiresGapsAndRejectsOldConnectionRecords()
+{
+    const auto frame = cact::fixture::chatFrame("Synthetic", "fresh");
+    RecordedAdapter input;
+    QVERIFY(input.adapter.feed(receiveRecord(ReceiveRecord::Start, 1, 100) +
+        receiveRecord(ReceiveRecord::Segment, 1, 104, QByteArrayView(frame).sliced(4)), Start));
+    input.adapter.expire(Start + TcpReassembler::GapTimeout);
+    QVERIFY(input.messages.isEmpty());
+
+    const auto next = Start + 3s;
+    QVERIFY(input.adapter.feed(receiveRecord(ReceiveRecord::Start, 1, 100) +
+        receiveRecord(ReceiveRecord::Start, 2, 100) + receiveRecord(ReceiveRecord::End, 1) +
+        receiveRecord(ReceiveRecord::Segment, 1, 100, frame) +
+        receiveRecord(ReceiveRecord::Segment, 2, 100, frame) +
+        receiveRecord(ReceiveRecord::End, 2), next));
+    QCOMPARE(input.messages, QStringList{QStringLiteral("fresh")});
+    using cact::ReceiveAdapterIssue;
+    const QList<cact::ReceiveDiagnostic> issues{
+        TcpIssue::GapTimeout, ReceiveAdapterIssue::StaleConnection, ReceiveAdapterIssue::StaleConnection,
+        ReceiveAdapterIssue::StaleConnection};
+    QCOMPARE(input.issues, issues);
+}
+
+void ReceiveTest::acceptsMaximumSegment()
+{
+    const auto frame = cact::fixture::frame(
+        0x001f, QByteArray(TcpReassembler::MaxSegmentBytes - cact::StreamDecoder::HeaderBytes, 'x'));
+    const auto segment = receiveRecord(ReceiveRecord::Segment, 1, 100, frame);
+    const QByteArrayView bytes(segment);
+    RecordedAdapter input;
+    QVERIFY(input.adapter.feed(receiveRecord(ReceiveRecord::Start, 1, 100), Start));
+    QVERIFY(input.adapter.feed(bytes.chopped(1), Start));
+    QVERIFY(input.issues.isEmpty());
+    QVERIFY(input.adapter.feed(bytes.last(1), Start));
+    QVERIFY(input.adapter.feed(receiveRecord(ReceiveRecord::End, 1), Start));
+    QCOMPARE(input.issues, QList<cact::ReceiveDiagnostic>{DecodeIssue::UnknownOpcode});
+}
+
+void ReceiveTest::rejectsInvalidHeaders_data()
+{
+    QTest::addColumn<QByteArray>("invalid");
+    const QByteArray start = receiveRecord(ReceiveRecord::Start, 1);
+    auto magic = start;
+    magic[0] = 'X';
+    auto version = start;
+    version[4] = 2;
+    auto kind = start;
+    kind[5] = 4;
+    auto reserved = start;
+    reserved[6] = 1;
+    QTest::newRow("magic") << magic;
+    QTest::newRow("version") << version;
+    QTest::newRow("kind") << kind;
+    QTest::newRow("reserved") << reserved;
+    QTest::newRow("zero-id") << receiveRecord(ReceiveRecord::Start, 0);
+    QTest::newRow("start-with-body") << receiveRecord(ReceiveRecord::Start, 1, 0, "x");
+    QTest::newRow("end-with-sequence") << receiveRecord(ReceiveRecord::End, 1, 10);
+    QTest::newRow("end-with-body") << receiveRecord(ReceiveRecord::End, 1, 0, "x");
+    QTest::newRow("empty-segment") << receiveRecord(ReceiveRecord::Segment, 1);
+    auto oversized = receiveRecord(ReceiveRecord::Segment, 1);
+    qToLittleEndian(quint32{65'537}, oversized.data() + 20);
+    QTest::newRow("oversized-segment") << oversized;
+}
+
+void ReceiveTest::rejectsInvalidHeaders()
+{
+    QFETCH(QByteArray, invalid);
+    const auto valid = receiveRecord(ReceiveRecord::Start, 2, 100) +
+        receiveRecord(ReceiveRecord::Segment, 2, 100, cact::fixture::chatFrame("Synthetic", "sample"));
+    RecordedAdapter input;
+    QVERIFY(!input.adapter.feed(invalid + valid, Start));
+    QVERIFY(!input.adapter.isOpen());
+    QVERIFY(!input.adapter.feed(valid, Start));
+    input.adapter.close();
+    QVERIFY(input.messages.isEmpty());
+    QCOMPARE(input.issues, QList<cact::ReceiveDiagnostic>{cact::ReceiveAdapterIssue::InvalidRecord});
+}
+
+void ReceiveTest::discardsPartialRecordAndFrameOnClose()
+{
+    const auto frame = cact::fixture::chatFrame("Synthetic", "sample");
+    const QByteArrayView bytes(frame);
+    const auto records = receiveRecord(ReceiveRecord::Start, 1, 100) +
+        receiveRecord(ReceiveRecord::Segment, 1, 100, bytes.first(3)) +
+        receiveRecord(ReceiveRecord::Segment, 1, 103, bytes.sliced(3)).chopped(1);
+    RecordedAdapter input;
+    QVERIFY(input.adapter.feed(records, Start));
+    input.adapter.close();
+    input.adapter.close();
+    QVERIFY(input.messages.isEmpty());
+    const QList<cact::ReceiveDiagnostic> issues{
+        cact::ReceiveAdapterIssue::TruncatedRecord, DecodeIssue::TruncatedFrame};
+    QCOMPARE(input.issues, issues);
 }
 
 } // namespace

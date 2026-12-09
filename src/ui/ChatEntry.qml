@@ -8,6 +8,7 @@ Rectangle {
     required property string translation
     required property bool translationPending
     required property bool translationFailed
+    required property bool originalOnly
     required property int channel
     required property var preferences
     readonly property var channelStyle: preferences.channels[channel]
@@ -44,7 +45,7 @@ Rectangle {
             objectName: "originalChatText"
             width: lines.width
             text: root.message
-            visible: root.preferences.showOriginal || root.translationFailed
+            visible: root.preferences.showOriginal || root.translationFailed || root.originalOnly
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: "#f4f7fa"

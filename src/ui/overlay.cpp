@@ -59,11 +59,13 @@ QQuickWindow *createWindow(QQmlComponent &component, const QVariantMap &properti
 
 } // namespace
 
-OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString settingsPath)
+OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString settingsPath,
+                               bool syntheticInput)
     : windowComponent_(&engine, QUrl(QStringLiteral("qrc:/cact/Overlay.qml")))
     , settingsComponent_(&engine, QUrl(QStringLiteral("qrc:/cact/OverlaySettingsWindow.qml")))
     , history_(history)
     , settingsPath_(std::move(settingsPath))
+    , syntheticInput_(syntheticInput)
 {
     saveTimer_.setSingleShot(true);
     saveTimer_.setInterval(250);
@@ -93,6 +95,7 @@ QQuickWindow *OverlayManager::createOverlay(const OverlaySettings &settings)
         {QStringLiteral("preferences"), QVariant::fromValue(preferences.get())},
         {QStringLiteral("windowManager"), QVariant::fromValue(this)},
         {QStringLiteral("windowNumber"), nextWindowNumber_},
+        {QStringLiteral("syntheticInput"), syntheticInput_},
     };
     auto *window = createWindow(windowComponent_, properties, this);
     if (!window) {
@@ -162,7 +165,9 @@ void OverlayManager::showSettings(QQuickWindow *window)
 
 void OverlayManager::addSample()
 {
-    emit sampleRequested();
+    if (syntheticInput_) {
+        emit sampleRequested();
+    }
 }
 
 void OverlayManager::quit()

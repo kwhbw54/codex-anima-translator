@@ -2,6 +2,7 @@
 #include "chat_translation.h"
 #include "ollama_translation.h"
 #include "overlay.h"
+#include "receive_pipe.h"
 #include "synthetic_replay.h"
 
 #include <QCommandLineParser>
@@ -27,11 +28,13 @@ int main(int argc, char *argv[])
 
     using Ollama = cact::OllamaTranslationBackend;
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("CACT overlay for synthetic chat"));
+    parser.setApplicationDescription(QStringLiteral("CACT chat overlay"));
     parser.addHelpOption();
-    const QCommandLineOption modelOption(QStringLiteral("ollama-model"),
-                                         QStringLiteral("Translate through this local Ollama model."),
-                                         QStringLiteral("name"));
+    const QCommandLineOption ollamaOption(QStringLiteral("ollama"),
+                                          QStringLiteral("Translate synthetic samples through local Ollama."));
+    const QCommandLineOption modelOption(
+        QStringLiteral("ollama-model"), QStringLiteral("Use this local Ollama model for synthetic samples."),
+        QStringLiteral("name"), QStringLiteral("qwen2.5:3b"));
     const QCommandLineOption portOption(QStringLiteral("ollama-port"),
                                         QStringLiteral("Ollama port on 127.0.0.1."), QStringLiteral("port"),
                                         QString::number(Ollama::DefaultPort));
@@ -41,10 +44,34 @@ int main(int argc, char *argv[])
     const QCommandLineOption dictionaryOption(QStringLiteral("dictionary"),
                                               QStringLiteral("Read terminology hints from this CACT SQLite dictionary."),
                                               QStringLiteral("file"));
-    parser.addOptions({modelOption, portOption, timeoutOption, dictionaryOption});
+    const QCommandLineOption receiveOption(QStringLiteral("receive-stdin"),
+                                           QStringLiteral("Read CACT receive records from a pipe and display originals."));
+    parser.addOptions({ollamaOption, modelOption, portOption, timeoutOption, dictionaryOption, receiveOption});
     parser.process(app);
 
-    const bool useOllama = parser.isSet(modelOption);
+    const bool pipeInput = parser.isSet(receiveOption);
+    const bool useOllama = parser.isSet(ollamaOption) || parser.isSet(modelOption);
+    if (pipeInput && (useOllama || parser.isSet(portOption) || parser.isSet(timeoutOption) ||
+                      parser.isSet(dictionaryOption))) {
+        std::fputs("Use --receive-stdin for original-only pipe input, without synthetic translation options.\n", stderr);
+        return 1;
+    }
+    cact::ChatHistory history;
+    QQmlEngine engine;
+    const auto settingsDirectory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    const auto path = settingsDirectory.isEmpty() ? QString{} : settingsDirectory + QStringLiteral("/overlays.json");
+    cact::OverlayManager windows(engine, history, path, !pipeInput);
+    if (pipeInput) {
+        cact::ReceivePipe input([&history](cact::ChatEvent event) {
+            static_cast<void>(history.appendOriginal(std::move(event)));
+        });
+        if (!input.start(STDIN_FILENO)) {
+            std::fputs("CACT receive input requires a read-only pipe on standard input.\n", stderr);
+            return 1;
+        }
+        return windows.restoreWindows() ? app.exec() : 1;
+    }
+
     std::unique_ptr<cact::TranslationBackend> backend;
     if (useOllama) {
         const auto model = parser.value(modelOption);
@@ -68,7 +95,6 @@ int main(int argc, char *argv[])
         backend = std::make_unique<cact::SyntheticTranslationBackend>();
     }
 
-    cact::ChatHistory history;
     cact::ChatTranslation translation(history, *backend);
     unsigned int nextSample = 0;
     if (useOllama) {
@@ -80,11 +106,7 @@ int main(int argc, char *argv[])
     } else if (!cact::replaySyntheticChat(translation)) {
         return 1;
     }
-    QQmlEngine engine;
-    const auto settingsDirectory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-    const auto path = settingsDirectory.isEmpty() ? QString{} : settingsDirectory + QStringLiteral("/overlays.json");
-    cact::OverlayManager windows(engine, history, path);
-    QObject::connect(&windows, &cact::OverlayManager::sampleRequested, &app, [&translation, &nextSample] {
+    QObject::connect(&windows, &cact::OverlayManager::sampleRequested, &translation, [&translation, &nextSample] {
         if (cact::appendSyntheticSample(translation, nextSample)) {
             ++nextSample;
         }

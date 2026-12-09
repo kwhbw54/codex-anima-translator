@@ -13,7 +13,7 @@ add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
 target_include_directories(cact_decoder PUBLIC src)
 target_link_libraries(cact_decoder PUBLIC Qt6::Core)
 
-add_library(cact_receive STATIC src/chat_stream.cpp src/tcp_reassembler.cpp)
+add_library(cact_receive STATIC src/chat_stream.cpp src/receive_adapter.cpp src/tcp_reassembler.cpp)
 target_link_libraries(cact_receive PUBLIC cact_decoder)
 
 add_library(cact_fixtures STATIC fixtures/synthetic_chat.cpp)
@@ -38,6 +38,7 @@ add_library(cact_overlay_ui OBJECT
     src/ui/overlay.qrc
     src/ui/overlay_preferences.cpp
     src/ui/overlay_preferences.h
+    src/ui/receive_pipe.cpp
     src/ui/synthetic_replay.cpp
 )
 target_include_directories(cact_overlay_ui PUBLIC src/ui)
@@ -90,7 +91,7 @@ if(BUILD_TESTING)
     target_link_libraries(cact-overlay-test PRIVATE cact_overlay_ui cact_fixtures Qt6::Test)
     add_test(NAME cact-overlay-offscreen COMMAND cact-overlay-test)
     add_executable(cact-ollama-test tests/ollama_test.cpp)
-    target_link_libraries(cact-ollama-test PRIVATE cact_overlay_ui Qt6::Sql Qt6::Test)
+    target_link_libraries(cact-ollama-test PRIVATE cact_overlay_ui cact_fixtures Qt6::Sql Qt6::Test)
     add_test(NAME cact-ollama-offscreen COMMAND cact-ollama-test)
     add_test(NAME cact-privacy COMMAND ${CMAKE_COMMAND}
         "-DOVERLAY_TEST=$<TARGET_FILE:cact-overlay-test>"

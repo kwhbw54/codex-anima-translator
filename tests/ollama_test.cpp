@@ -2,6 +2,9 @@
 #include "chat_translation.h"
 #include "ollama_translation.h"
 #include "overlay.h"
+#include "receive_adapter.h"
+#include "receive_records.h"
+#include "synthetic_chat.h"
 #include "term_dictionary_fixture.h"
 
 #include <QJsonArray>
@@ -187,8 +190,16 @@ void OllamaTest::keepsOriginalVisibleWhenQuantityIsUnverified()
     QQmlEngine engine;
     cact::OverlayManager manager(engine, history);
 
-    const cact::ChatEvent event{QStringLiteral("Synthetic sender"), QStringLiteral("회복약 두 개를 주세요.")};
-    QVERIFY(translation.append(event, TranslationLanguage::Korean));
+    const auto originalText = QStringLiteral("회복약 두 개를 주세요.");
+    const auto frame = cact::fixture::chatFrame("Synthetic sender", originalText.toUtf8());
+    cact::ReceiveAdapter input([&translation](cact::ChatEvent event) {
+        event.origin = cact::MessageOrigin::Synthetic;
+        QVERIFY(translation.append(std::move(event), TranslationLanguage::Korean));
+    }, [](cact::ReceiveDiagnostic) { QFAIL("Unexpected synthetic receive diagnostic"); });
+    const auto now = cact::TcpReassembler::Clock::now();
+    const auto firstSegment = receiveRecord(ReceiveRecord::Segment, 1, 0, frame);
+    QVERIFY(input.feed(receiveRecord(ReceiveRecord::Start, 1, 0) + firstSegment + firstSegment, now));
+    QCOMPARE(history.rowCount(), 1);
     auto *window = manager.openWindow();
     QVERIFY(window);
     auto *preferences = window->findChild<cact::OverlayPreferences *>();
@@ -209,9 +220,10 @@ void OllamaTest::keepsOriginalVisibleWhenQuantityIsUnverified()
     QTRY_VERIFY(first.data(ChatHistory::TranslationFailedRole).toBool());
     QVERIFY(first.data(ChatHistory::TranslationRole).toString().isEmpty());
     QTRY_VERIFY(original->isVisible());
-    QCOMPARE(original->property("text").toString(), event.message);
+    QCOMPARE(original->property("text").toString(), originalText);
 
-    QVERIFY(translation.append(event, TranslationLanguage::Korean));
+    QVERIFY(input.feed(receiveRecord(ReceiveRecord::Segment, 1, static_cast<quint32>(frame.size()), frame) +
+                       receiveRecord(ReceiveRecord::End, 1), now));
     QTRY_COMPARE(ollama.requests.size(), 2);
     ollama.respond(1, QByteArrayLiteral(
         R"({"done":true,"message":{"role":"assistant","content":"回復薬を2個ください。"}})"));
