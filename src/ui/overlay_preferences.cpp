@@ -50,6 +50,17 @@ bool isOverlayChannel(int channel)
     return channel >= 0 && channel < OverlayChannelCount;
 }
 
+int boundedFontSize(int value)
+{
+    return std::clamp(value, OverlaySettings::MinimumFontSize, OverlaySettings::MaximumFontSize);
+}
+
+QColor readColor(const QJsonValue &value, const QColor &fallback)
+{
+    const QColor color(value.toString());
+    return color.isValid() ? QColor::fromRgb(color.rgb()) : fallback;
+}
+
 OverlaySettings parseWindow(const QJsonObject &value)
 {
     OverlaySettings settings;
@@ -59,18 +70,21 @@ OverlaySettings parseWindow(const QJsonObject &value)
         if (!channel[QStringLiteral("visible")].toBool(true)) {
             settings.visibleChannels &= ~(quint32{1} << i);
         }
-        const QColor color(channel[QStringLiteral("color")].toString());
-        if (color.isValid()) {
-            settings.colors[i] = QColor::fromRgb(color.rgb());
-        }
+        settings.colors[i] = readColor(channel[QStringLiteral("color")], settings.colors[i]);
     }
     settings.showOriginal = value[QStringLiteral("showOriginal")].toBool(settings.showOriginal);
     settings.autoFollow = value[QStringLiteral("autoFollow")].toBool(settings.autoFollow);
-    settings.backgroundOpacity = std::clamp(value[QStringLiteral("backgroundOpacity")].toDouble(1.0),
-                                             OverlaySettings::MinimumOpacity, 1.0);
+    settings.backgroundOpacity = std::clamp(
+        value[QStringLiteral("backgroundOpacity")].toDouble(settings.backgroundOpacity), 0.0, 1.0);
+    settings.messageBackground = value[QStringLiteral("messageBackground")].toBool(settings.messageBackground);
     settings.fontFamily = value[QStringLiteral("fontFamily")].toString().left(MaxFontFamilyUnits);
-    settings.fontSize = std::clamp(value[QStringLiteral("fontSize")].toInt(settings.fontSize),
-                                   OverlaySettings::MinimumFontSize, OverlaySettings::MaximumFontSize);
+    const auto legacySize = value[QStringLiteral("fontSize")];
+    settings.originalFontSize = boundedFontSize(value[QStringLiteral("originalFontSize")].toInt(
+        legacySize.toInt(settings.originalFontSize)));
+    settings.translationFontSize = boundedFontSize(value[QStringLiteral("translationFontSize")].toInt(
+        legacySize.toInt(settings.translationFontSize)));
+    settings.originalColor = readColor(value[QStringLiteral("originalColor")], settings.originalColor);
+    settings.translationColor = readColor(value[QStringLiteral("translationColor")], settings.translationColor);
     const auto geometry = value[QStringLiteral("geometry")].toObject();
     const int x = std::clamp(geometry[QStringLiteral("x")].toInt(0), -MaxPosition, MaxPosition);
     const int y = std::clamp(geometry[QStringLiteral("y")].toInt(0), -MaxPosition, MaxPosition);
@@ -81,8 +95,6 @@ OverlaySettings parseWindow(const QJsonObject &value)
     settings.geometry = QRect(x, y, width, height);
     settings.hasPosition = geometry[QStringLiteral("hasPosition")].toBool(false);
     settings.alwaysOnTop = value[QStringLiteral("alwaysOnTop")].toBool(settings.alwaysOnTop);
-    settings.positionLocked = value[QStringLiteral("positionLocked")].toBool(false);
-    settings.clickThrough = value[QStringLiteral("clickThrough")].toBool(false);
     return settings;
 }
 
@@ -107,12 +119,14 @@ QJsonObject serializeWindow(const OverlaySettings &settings)
         {QStringLiteral("showOriginal"), settings.showOriginal},
         {QStringLiteral("autoFollow"), settings.autoFollow},
         {QStringLiteral("backgroundOpacity"), settings.backgroundOpacity},
+        {QStringLiteral("messageBackground"), settings.messageBackground},
         {QStringLiteral("fontFamily"), settings.fontFamily},
-        {QStringLiteral("fontSize"), settings.fontSize},
+        {QStringLiteral("originalFontSize"), settings.originalFontSize},
+        {QStringLiteral("translationFontSize"), settings.translationFontSize},
+        {QStringLiteral("originalColor"), settings.originalColor.name()},
+        {QStringLiteral("translationColor"), settings.translationColor.name()},
         {QStringLiteral("geometry"), geometry},
         {QStringLiteral("alwaysOnTop"), settings.alwaysOnTop},
-        {QStringLiteral("positionLocked"), settings.positionLocked},
-        {QStringLiteral("clickThrough"), settings.clickThrough},
     };
 }
 
@@ -208,9 +222,14 @@ void OverlayPreferences::setAutoFollow(bool value)
 void OverlayPreferences::setBackgroundOpacity(double value)
 {
     if (std::isfinite(value)) {
-        const auto normalized = std::clamp(value, OverlaySettings::MinimumOpacity, 1.0);
+        const auto normalized = std::clamp(value, 0.0, 1.0);
         change(settings_.backgroundOpacity, normalized, &OverlayPreferences::displayChanged);
     }
+}
+
+void OverlayPreferences::setMessageBackground(bool value)
+{
+    change(settings_.messageBackground, value, &OverlayPreferences::displayChanged);
 }
 
 void OverlayPreferences::setFontFamily(const QString &value)
@@ -218,10 +237,28 @@ void OverlayPreferences::setFontFamily(const QString &value)
     change(settings_.fontFamily, value.left(MaxFontFamilyUnits), &OverlayPreferences::displayChanged);
 }
 
-void OverlayPreferences::setFontSize(int value)
+void OverlayPreferences::setOriginalFontSize(int value)
 {
-    const int normalized = std::clamp(value, OverlaySettings::MinimumFontSize, OverlaySettings::MaximumFontSize);
-    change(settings_.fontSize, normalized, &OverlayPreferences::displayChanged);
+    change(settings_.originalFontSize, boundedFontSize(value), &OverlayPreferences::displayChanged);
+}
+
+void OverlayPreferences::setTranslationFontSize(int value)
+{
+    change(settings_.translationFontSize, boundedFontSize(value), &OverlayPreferences::displayChanged);
+}
+
+void OverlayPreferences::setOriginalColor(const QColor &value)
+{
+    if (value.isValid()) {
+        change(settings_.originalColor, QColor::fromRgb(value.rgb()), &OverlayPreferences::displayChanged);
+    }
+}
+
+void OverlayPreferences::setTranslationColor(const QColor &value)
+{
+    if (value.isValid()) {
+        change(settings_.translationColor, QColor::fromRgb(value.rgb()), &OverlayPreferences::displayChanged);
+    }
 }
 
 void OverlayPreferences::setAlwaysOnTop(bool value)
@@ -229,14 +266,9 @@ void OverlayPreferences::setAlwaysOnTop(bool value)
     change(settings_.alwaysOnTop, value, &OverlayPreferences::flagsChanged);
 }
 
-void OverlayPreferences::setPositionLocked(bool value)
+void OverlayPreferences::setEditing(bool value)
 {
-    change(settings_.positionLocked, value, &OverlayPreferences::flagsChanged);
-}
-
-void OverlayPreferences::setClickThrough(bool value)
-{
-    change(settings_.clickThrough, value, &OverlayPreferences::flagsChanged);
+    change(editing_, value, &OverlayPreferences::editingChanged);
 }
 
 void OverlayPreferences::setChannelVisible(int channel, bool visible)

@@ -1,6 +1,9 @@
-import QtQuick
+pragma ComponentBehavior: Bound
 
-Rectangle {
+import QtQuick
+import QtQuick.Layouts
+
+Item {
     id: root
 
     required property string sender
@@ -12,32 +15,58 @@ Rectangle {
     required property int channel
     required property var preferences
     readonly property var channelStyle: preferences.channels[channel]
+    readonly property color outlineColor: "#10171f"
+    readonly property int captionSize: Math.max(8, preferences.originalFontSize - 2)
 
-    height: lines.implicitHeight + 20
-    color: Qt.rgba(34 / 255, 49 / 255, 64 / 255, preferences.backgroundOpacity)
-    radius: 7
+    height: lines.implicitHeight + 4
+
+    Rectangle {
+        objectName: "chatRowBackground"
+        anchors.fill: parent
+        visible: root.preferences.messageBackground
+        color: "#bf223140"
+        radius: 3
+    }
 
     Column {
         id: lines
-        spacing: 4
+        spacing: 1
 
         anchors {
             left: parent.left
             right: parent.right
             top: parent.top
-            margins: 10
+            margins: 2
         }
-        Text {
-            objectName: "channelAndSender"
+
+        RowLayout {
             width: lines.width
-            text: qsTr("%1 · %2").arg(root.channelStyle.label).arg(root.sender)
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            color: root.channelStyle.color
-            font {
-                family: root.preferences.effectiveFontFamily
-                pixelSize: Math.max(10, root.preferences.fontSize - 3)
-                bold: true
+            spacing: 5
+
+            Text {
+                text: qsTr("[%1]").arg(root.channelStyle.label)
+                textFormat: Text.PlainText
+                style: Text.Outline
+                styleColor: root.outlineColor
+                color: root.channelStyle.color
+                font {
+                    family: root.preferences.effectiveFontFamily
+                    pixelSize: root.captionSize
+                    bold: true
+                }
+            }
+
+            Text {
+                text: root.sender.length > 0 ? root.sender : qsTr("発言者不明")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                style: Text.Outline
+                styleColor: root.outlineColor
+                color: "#d4dce8"
+                font.family: root.preferences.effectiveFontFamily
+                font.pixelSize: root.captionSize
+
+                Layout.fillWidth: true
             }
         }
 
@@ -48,26 +77,31 @@ Rectangle {
             visible: root.preferences.showOriginal || root.translationFailed || root.originalOnly
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: "#f4f7fa"
+            style: Text.Outline
+            styleColor: root.outlineColor
+            color: root.preferences.originalColor
             font.family: root.preferences.effectiveFontFamily
-            font.pixelSize: root.preferences.fontSize
+            font.pixelSize: root.preferences.originalFontSize
         }
 
         Text {
+            objectName: "translatedChatText"
             width: lines.width
             text: {
                 if (root.translationPending)
                     return qsTr("翻訳中")
                 if (root.translationFailed)
                     return qsTr("翻訳できませんでした")
-                return root.translation
+                return root.translation.length > 0 ? qsTr("訳 · %1").arg(root.translation) : ""
             }
             visible: text.length > 0
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: root.translationFailed ? "#ffcc74" : "#aee4d1"
+            style: Text.Outline
+            styleColor: root.outlineColor
+            color: root.translationFailed ? "#ffcc74" : root.preferences.translationColor
             font.family: root.preferences.effectiveFontFamily
-            font.pixelSize: root.preferences.fontSize
+            font.pixelSize: root.preferences.translationFontSize
         }
     }
 }

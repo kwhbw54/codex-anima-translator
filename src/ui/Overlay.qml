@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -18,46 +20,49 @@ Window {
     minimumHeight: 240
     maximumWidth: 8192
     maximumHeight: 8192
-    flags: Qt.Window
+    // A window-manager frame can intercept clicks even when the X11 client's input shape is empty.
+    flags: Qt.Tool | Qt.FramelessWindowHint
+           | (windowManager.x11 ? Qt.BypassWindowManagerHint : 0)
            | (preferences.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
-           | (preferences.positionLocked ? Qt.FramelessWindowHint : 0)
-           | (preferences.clickThrough ? Qt.WindowTransparentForInput : 0)
+           | (preferences.editing ? 0 : Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
     color: Qt.rgba(23 / 255, 33 / 255, 44 / 255, preferences.backgroundOpacity)
 
-    RowLayout {
-        id: actions
-        spacing: 8
+    Rectangle {
+        id: dragBar
+        objectName: "overlayDragBar"
+        visible: root.preferences.editing
+        height: visible ? 26 : 0
+        width: parent.width
+        color: "#233751"
 
-        anchors {
-            top: parent.top
-            left: parent.left
-            right: parent.right
-            margins: 12
-        }
         Text {
-            text: root.syntheticInput ? qsTr("合成データ") : qsTr("パイプ受信 · 原文")
-            elide: Text.ElideRight
-            color: "#c4d5e4"
-            font.pixelSize: 14
-
-            Layout.fillWidth: true
+            anchors.centerIn: parent
+            text: qsTr("ドラッグで移動")
+            color: "#f4f7fa"
+            font.pixelSize: 12
         }
 
-        Button {
-            objectName: "openOverlayWindow"
-            text: qsTr("ウィンドウを追加")
-            palette.button: "#2f4a61"
-            palette.buttonText: "#f4f7fa"
-            onClicked: root.windowManager.openWindow()
-        }
+        MouseArea {
+            property point pressedAt
+            property point initialPosition
 
-        Button {
-            objectName: "openOverlaySettings"
-            text: qsTr("設定")
-            palette.button: "#2f4a61"
-            palette.buttonText: "#f4f7fa"
-            Layout.preferredWidth: 68
-            onClicked: root.windowManager.showSettings(root)
+            anchors.fill: parent
+            cursorShape: Qt.SizeAllCursor
+            onPressed: function(mouse) {
+                if (root.windowManager.x11) {
+                    pressedAt = mapToGlobal(mouse.x, mouse.y)
+                    initialPosition = Qt.point(root.x, root.y)
+                } else {
+                    root.windowManager.moveWindow(root)
+                }
+            }
+            onPositionChanged: function(mouse) {
+                if (pressed && root.windowManager.x11) {
+                    const position = mapToGlobal(mouse.x, mouse.y)
+                    root.x = initialPosition.x + Math.round(position.x - pressedAt.x)
+                    root.y = initialPosition.y + Math.round(position.y - pressedAt.y)
+                }
+            }
         }
     }
 
@@ -67,43 +72,72 @@ Window {
         preferences: root.preferences
 
         anchors {
-            top: actions.bottom
+            top: dragBar.bottom
             bottom: footer.top
             left: parent.left
             right: parent.right
-            margins: 12
+            margins: 4
         }
     }
 
-    RowLayout {
+    Rectangle {
         id: footer
-        spacing: 8
+        visible: root.preferences.editing
+        height: visible ? 26 : 0
+        color: "#233751"
 
         anchors {
             left: parent.left
             right: parent.right
             bottom: parent.bottom
-            margins: 12
         }
-        Button {
-            objectName: "appendSyntheticSample"
-            text: qsTr("合成メッセージを追加")
-            visible: root.syntheticInput
-            palette.button: "#2f4a61"
-            palette.buttonText: "#f4f7fa"
-            onClicked: root.windowManager.addSample()
-        }
-        Item {
-            Layout.fillWidth: true
-        }
-        Button {
-            objectName: "jumpToLatest"
-            text: qsTr("最新へ")
-            enabled: history.count > 0 && !history.atYEnd
-            opacity: enabled ? 1.0 : 0.55
-            palette.button: "#2f4a61"
-            palette.buttonText: "#f4f7fa"
-            onClicked: history.jumpToLatest()
+
+        RowLayout {
+            anchors.fill: parent
+
+            Button {
+                objectName: "jumpToLatest"
+                text: qsTr("最新へ")
+                enabled: history.count > 0 && !history.atYEnd
+                onClicked: history.jumpToLatest()
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Text {
+                objectName: "overlayResizeGrip"
+                text: qsTr("サイズ変更 ◢")
+                color: "#f4f7fa"
+                font.pixelSize: 12
+
+                Layout.rightMargin: 6
+
+                MouseArea {
+                    property point pressedAt
+                    property size initialSize
+
+                    anchors.fill: parent
+                    cursorShape: Qt.SizeFDiagCursor
+                    onPressed: function(mouse) {
+                        if (root.windowManager.x11) {
+                            pressedAt = mapToGlobal(mouse.x, mouse.y)
+                            initialSize = Qt.size(root.width, root.height)
+                        } else {
+                            root.windowManager.resizeWindow(root)
+                        }
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (pressed && root.windowManager.x11) {
+                            const position = mapToGlobal(mouse.x, mouse.y)
+                            const width = initialSize.width + Math.round(position.x - pressedAt.x)
+                            const height = initialSize.height + Math.round(position.y - pressedAt.y)
+                            root.windowManager.setWindowSize(root, width, height)
+                        }
+                    }
+                }
+            }
         }
     }
 }

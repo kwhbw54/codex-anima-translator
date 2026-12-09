@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QQmlEngine>
 #include <QScreen>
+#include <QSurfaceFormat>
 #include <QUrl>
 
 #include <algorithm>
@@ -19,7 +20,7 @@ bool canPositionWindows()
     return !QGuiApplication::platformName().startsWith(QStringLiteral("wayland"));
 }
 
-void applyGeometry(QQuickWindow &window, const OverlaySettings &settings)
+void applyGeometry(QQuickWindow &window, const OverlaySettings &settings, int number)
 {
     const bool restorePosition = settings.hasPosition && canPositionWindows();
     const auto *screen = restorePosition ? QGuiApplication::screenAt(settings.geometry.center()) : window.screen();
@@ -34,13 +35,16 @@ void applyGeometry(QQuickWindow &window, const OverlaySettings &settings)
     const auto usable = available.size().expandedTo(
         QSize(OverlaySettings::MinimumWidth, OverlaySettings::MinimumHeight));
     window.resize(settings.geometry.size().boundedTo(usable));
-    if (!restorePosition) {
+    if (!canPositionWindows()) {
         return;
     }
+    const int offset = (number - 1) % 8 * 24;
+    const auto requestedPosition = restorePosition ? settings.geometry.topLeft()
+        : available.topLeft() + QPoint(16 + offset, 64 + offset);
     const int maxX = std::max(available.left(), available.right() + 1 - window.width());
     const int maxY = std::max(available.top(), available.bottom() + 1 - window.height());
-    window.setPosition(std::clamp(settings.geometry.x(), available.left(), maxX),
-                       std::clamp(settings.geometry.y(), available.top(), maxY));
+    window.setPosition(std::clamp(requestedPosition.x(), available.left(), maxX),
+                       std::clamp(requestedPosition.y(), available.top(), maxY));
 }
 
 QQuickWindow *createWindow(QQmlComponent &component, const QVariantMap &properties, QObject *owner)
@@ -82,6 +86,11 @@ bool OverlayManager::restoreWindows()
     return !windows_.isEmpty() || openWindow();
 }
 
+bool OverlayManager::x11() const
+{
+    return QGuiApplication::platformName() == QStringLiteral("xcb");
+}
+
 QQuickWindow *OverlayManager::openWindow()
 {
     return createOverlay(OverlaySettings{});
@@ -104,7 +113,16 @@ QQuickWindow *OverlayManager::createOverlay(const OverlaySettings &settings)
     auto *view = preferences.release();
     view->setParent(window);
     windows_.append(WindowEntry{window, view, nullptr, nextWindowNumber_++});
-    applyGeometry(*window, settings);
+    auto *settingsWindow = createSettingsWindow(window);
+    if (!settingsWindow) {
+        windows_.removeLast();
+        delete window;
+        return nullptr;
+    }
+    auto format = window->requestedFormat();
+    format.setAlphaBufferSize(8);
+    window->setFormat(format);
+    applyGeometry(*window, settings, windows_.last().number);
     connect(window, &QQuickWindow::closing, this, [this, window] { closeOverlay(window); });
     connect(window, &QWindow::xChanged, this, &OverlayManager::scheduleSave);
     connect(window, &QWindow::yChanged, this, &OverlayManager::scheduleSave);
@@ -113,54 +131,92 @@ QQuickWindow *OverlayManager::createOverlay(const OverlaySettings &settings)
     connect(view, &OverlayPreferences::channelsChanged, this, &OverlayManager::scheduleSave);
     connect(view, &OverlayPreferences::displayChanged, this, &OverlayManager::scheduleSave);
     connect(view, &OverlayPreferences::autoFollowChanged, this, &OverlayManager::scheduleSave);
-    connect(view, &OverlayPreferences::flagsChanged, this, [this, window, view] {
-        const auto *entry = findWindow(window);
-        if (entry && view->clickThrough() && !entry->settingsWindow) {
-            showSettings(window);
-        }
-        scheduleSave();
-    });
+    connect(view, &OverlayPreferences::flagsChanged, this, &OverlayManager::scheduleSave);
     window->show();
-    if (settings.clickThrough) {
-        showSettings(window);
+    if (x11()) {
+        const auto restack = [window, view] {
+            if (view->alwaysOnTop() || view->editing()) {
+                window->raise();
+            } else {
+                window->lower();
+            }
+        };
+        connect(view, &OverlayPreferences::flagsChanged, window, restack);
+        connect(view, &OverlayPreferences::editingChanged, window, restack);
+        restack();
     }
+    settingsWindow->showMinimized();
     scheduleSave();
     return window;
 }
 
 void OverlayManager::showSettings(QQuickWindow *window)
 {
-    auto *entry = findWindow(window);
-    if (!entry) {
-        return;
-    }
-    if (auto *settings = entry->settingsWindow) {
+    if (const auto *entry = findWindow(window)) {
+        auto *settings = entry->settingsWindow;
         settings->showNormal();
-        settings->raise();
         settings->requestActivate();
-        return;
     }
+}
 
+QQuickWindow *OverlayManager::createSettingsWindow(QQuickWindow *window)
+{
+    auto *entry = findWindow(window);
     const QVariantMap properties{
         {QStringLiteral("preferences"), QVariant::fromValue(entry->preferences)},
         {QStringLiteral("windowManager"), QVariant::fromValue(this)},
         {QStringLiteral("windowNumber"), entry->number},
+        {QStringLiteral("syntheticInput"), syntheticInput_},
     };
     auto *settings = createWindow(settingsComponent_, properties, window);
     if (!settings) {
-        entry->preferences->setClickThrough(false);
-        return;
+        return nullptr;
     }
     entry->settingsWindow = settings;
-    connect(settings, &QQuickWindow::closing, this, [this, window, settings] {
-        if (auto *active = findWindow(window)) {
-            // The settings window is the interactive path back from click-through.
-            active->preferences->setClickThrough(false);
-            active->settingsWindow = nullptr;
+    auto *preferences = entry->preferences;
+    connect(settings, &QWindow::visibilityChanged, preferences, [preferences](QWindow::Visibility visibility) {
+        if (visibility == QWindow::Minimized || visibility == QWindow::Hidden) {
+            preferences->setEditing(false);
         }
-        settings->deleteLater();
     });
-    settings->show();
+    return settings;
+}
+
+void OverlayManager::addOverlay()
+{
+    if (auto *window = openWindow()) {
+        showSettings(window);
+    }
+}
+
+void OverlayManager::closeWindow(int number)
+{
+    const auto entry = std::find_if(windows_.cbegin(), windows_.cend(),
+                                    [number](const WindowEntry &item) { return item.number == number; });
+    if (entry != windows_.cend()) {
+        entry->overlay->close();
+    }
+}
+
+void OverlayManager::moveWindow(QQuickWindow *window)
+{
+    if (const auto *entry = findWindow(window); entry && entry->preferences->editing()) {
+        window->startSystemMove();
+    }
+}
+
+void OverlayManager::resizeWindow(QQuickWindow *window)
+{
+    if (const auto *entry = findWindow(window); entry && entry->preferences->editing()) {
+        window->startSystemResize(Qt::BottomEdge | Qt::RightEdge);
+    }
+}
+
+void OverlayManager::setWindowSize(QQuickWindow *window, int width, int height)
+{
+    if (const auto *entry = findWindow(window); entry && entry->preferences->editing()) {
+        window->resize(QSize(width, height).expandedTo(window->minimumSize()).boundedTo(window->maximumSize()));
+    }
 }
 
 void OverlayManager::addSample()
@@ -218,8 +274,16 @@ void OverlayManager::closeOverlay(QQuickWindow *window)
         saveSettings();
     }
     windows_.removeIf([window](const WindowEntry &item) { return item.overlay == window; });
-    scheduleSave();
     window->deleteLater();
+    if (windows_.isEmpty()) {
+        QTimer::singleShot(0, this, [this] {
+            if (windows_.isEmpty()) {
+                quit();
+            }
+        });
+    } else {
+        scheduleSave();
+    }
 }
 
 void OverlayManager::scheduleSave()

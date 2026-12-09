@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <sys/resource.h>
 #include <utility>
 #include <unistd.h>
 
@@ -33,7 +34,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption ollamaOption(QStringLiteral("ollama"),
                                           QStringLiteral("Translate synthetic samples through local Ollama."));
     const QCommandLineOption modelOption(
-        QStringLiteral("ollama-model"), QStringLiteral("Use this local Ollama model for synthetic samples."),
+        QStringLiteral("ollama-model"), QStringLiteral("Use this model for synthetic samples or screen chat."),
         QStringLiteral("name"), QStringLiteral("qwen2.5:3b"));
     const QCommandLineOption portOption(QStringLiteral("ollama-port"),
                                         QStringLiteral("Ollama port on 127.0.0.1."), QStringLiteral("port"),
@@ -46,21 +47,33 @@ int main(int argc, char *argv[])
                                               QStringLiteral("file"));
     const QCommandLineOption receiveOption(QStringLiteral("receive-stdin"),
                                            QStringLiteral("Read CACT receive records from a pipe and display originals."));
-    parser.addOptions({ollamaOption, modelOption, portOption, timeoutOption, dictionaryOption, receiveOption});
+    const QCommandLineOption publicChatOption({QStringLiteral("receive-public-chat-stdin"),
+                                               QStringLiteral("receive-ocr-stdin")},
+                                              QStringLiteral("Translate verified public chat from a local text pipe."));
+    parser.addOptions({ollamaOption, modelOption, portOption, timeoutOption, dictionaryOption, receiveOption,
+                       publicChatOption});
     parser.process(app);
 
     const bool pipeInput = parser.isSet(receiveOption);
-    const bool useOllama = parser.isSet(ollamaOption) || parser.isSet(modelOption);
+    const bool publicChatInput = parser.isSet(publicChatOption);
+    const bool useOllama = publicChatInput || parser.isSet(ollamaOption) || parser.isSet(modelOption);
     if (pipeInput && (useOllama || parser.isSet(portOption) || parser.isSet(timeoutOption) ||
                       parser.isSet(dictionaryOption))) {
-        std::fputs("Use --receive-stdin for original-only pipe input, without synthetic translation options.\n", stderr);
+        std::fputs("Use --receive-stdin alone for original-only TCP records.\n", stderr);
         return 1;
+    }
+    if (pipeInput || publicChatInput) {
+        const struct rlimit noCore {0, 0};
+        if (::setrlimit(RLIMIT_CORE, &noCore) != 0) {
+            std::fputs("Could not disable receive process core dumps.\n", stderr);
+            return 1;
+        }
     }
     cact::ChatHistory history;
     QQmlEngine engine;
     const auto settingsDirectory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     const auto path = settingsDirectory.isEmpty() ? QString{} : settingsDirectory + QStringLiteral("/overlays.json");
-    cact::OverlayManager windows(engine, history, path, !pipeInput);
+    cact::OverlayManager windows(engine, history, path, !pipeInput && !publicChatInput);
     if (pipeInput) {
         cact::ReceivePipe input([&history](cact::ChatEvent event) {
             static_cast<void>(history.appendOriginal(std::move(event)));
@@ -96,6 +109,17 @@ int main(int argc, char *argv[])
     }
 
     cact::ChatTranslation translation(history, *backend);
+    if (publicChatInput) {
+        cact::ReceivePipe input([&translation](cact::ChatEvent event) {
+            static_cast<void>(translation.appendPublicChat(std::move(event)));
+        }, cact::ReceivePipe::Mode::PublicChatLines);
+        if (!input.start(STDIN_FILENO)) {
+            std::fputs("CACT public chat requires a read-only pipe on standard input.\n", stderr);
+            return 1;
+        }
+        return windows.restoreWindows() ? app.exec() : 1;
+    }
+
     unsigned int nextSample = 0;
     if (useOllama) {
         // Start with one English and one Korean sample to avoid a burst of requests on startup.
