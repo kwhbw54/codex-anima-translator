@@ -95,6 +95,7 @@ private slots:
     void displaysPipeChatInSharedHistory();
     void translatesOnlyPublicChat();
     void boundsPendingTranslationsAndDropsEvictedResults();
+    void startsAndEndsOneMove();
     void restoresWindowPreferences();
     void migratesLegacyWindowPreferences();
     void keepsPrivateContentInMemory();
@@ -668,6 +669,45 @@ void OverlayTest::boundsPendingTranslationsAndDropsEvictedResults()
     QVERIFY(translation.append(
         {QStringLiteral("Synthetic sender"), QStringLiteral("New request")}, cact::TranslationLanguage::Korean));
     QCOMPARE(backend.jobs.size(), cact::ChatHistory::MaxEntries + 1);
+}
+
+void OverlayTest::startsAndEndsOneMove()
+{
+    cact::ChatHistory history;
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history);
+    QVERIFY(manager.restoreWindows(true));
+    QCOMPARE(directWindows(manager).size(), 1);
+    auto *first = directWindows(manager).first();
+    auto *second = manager.openWindow();
+    QVERIFY(second);
+    QTRY_VERIFY(first->isExposed());
+
+    auto *preferences = first->findChild<cact::OverlayPreferences *>();
+    auto *handle = first->findChild<QQuickItem *>(QStringLiteral("overlayDragHandle"));
+    auto *finish = first->findChild<QQuickItem *>(QStringLiteral("finishOverlayMove"));
+    QVERIFY(preferences);
+    QVERIFY(handle);
+    QVERIFY(finish);
+    QVERIFY(preferences->moving());
+    QVERIFY(!preferences->editing());
+    QVERIFY(handle->isVisible());
+    QVERIFY(!first->flags().testFlag(Qt::WindowTransparentForInput));
+    QVERIFY(second->flags().testFlag(Qt::WindowTransparentForInput));
+
+    click(*first, *finish);
+    QTRY_VERIFY(!handle->isVisible());
+    QVERIFY(first->flags().testFlag(Qt::WindowTransparentForInput));
+
+    auto *settings = directWindows(*first).first();
+    showSettings(manager, first, settings);
+    auto *move = settings->findChild<QQuickItem *>(QStringLiteral("moveOverlay"));
+    QVERIFY(move);
+    click(*settings, *move);
+    QTRY_COMPARE(settings->visibility(), QWindow::Minimized);
+    QVERIFY(preferences->moving());
+    QVERIFY(handle->isVisible());
+    QVERIFY(second->flags().testFlag(Qt::WindowTransparentForInput));
 }
 
 void OverlayTest::restoresWindowPreferences()

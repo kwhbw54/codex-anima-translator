@@ -268,7 +268,18 @@ void OverlayPreferences::setAlwaysOnTop(bool value)
 
 void OverlayPreferences::setEditing(bool value)
 {
+    if (value) {
+        setMoving(false);
+    }
     change(editing_, value, &OverlayPreferences::editingChanged);
+}
+
+void OverlayPreferences::setMoving(bool value)
+{
+    if (value) {
+        setEditing(false);
+    }
+    change(moving_, value, &OverlayPreferences::movingChanged);
 }
 
 void OverlayPreferences::setChannelVisible(int channel, bool visible)

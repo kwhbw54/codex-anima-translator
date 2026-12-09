@@ -11,6 +11,7 @@ Window {
     required property var windowManager
     required property int windowNumber
     required property bool syntheticInput
+    readonly property bool canDrag: preferences.editing || preferences.moving
 
     title: syntheticInput ? qsTr("CACT · 合成チャット %1").arg(windowNumber)
                           : qsTr("CACT · 受信チャット %1").arg(windowNumber)
@@ -24,45 +25,76 @@ Window {
     flags: Qt.Tool | Qt.FramelessWindowHint
            | (windowManager.x11 ? Qt.BypassWindowManagerHint : 0)
            | (preferences.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
-           | (preferences.editing ? 0 : Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
+           | (canDrag ? 0 : Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
     color: Qt.rgba(23 / 255, 33 / 255, 44 / 255, preferences.backgroundOpacity)
 
     Rectangle {
         id: dragBar
         objectName: "overlayDragBar"
-        visible: root.preferences.editing
-        height: visible ? 26 : 0
+        visible: root.canDrag
+        height: visible ? 32 : 0
         width: parent.width
         color: "#233751"
 
-        Text {
-            anchors.centerIn: parent
-            text: qsTr("ドラッグで移動")
-            color: "#f4f7fa"
-            font.pixelSize: 12
-        }
-
         MouseArea {
+            objectName: "overlayDragHandle"
             property point pressedAt
             property point initialPosition
+            property bool dragged: false
 
-            anchors.fill: parent
+            anchors {
+                top: parent.top
+                bottom: parent.bottom
+                left: parent.left
+                right: done.visible ? done.left : parent.right
+            }
             cursorShape: Qt.SizeAllCursor
+
             onPressed: function(mouse) {
+                dragged = false
                 if (root.windowManager.x11) {
                     pressedAt = mapToGlobal(mouse.x, mouse.y)
                     initialPosition = Qt.point(root.x, root.y)
                 } else {
-                    root.windowManager.moveWindow(root)
+                    dragged = root.windowManager.moveWindow(root)
                 }
             }
             onPositionChanged: function(mouse) {
                 if (pressed && root.windowManager.x11) {
                     const position = mapToGlobal(mouse.x, mouse.y)
-                    root.x = initialPosition.x + Math.round(position.x - pressedAt.x)
-                    root.y = initialPosition.y + Math.round(position.y - pressedAt.y)
+                    const nextX = initialPosition.x + Math.round(position.x - pressedAt.x)
+                    const nextY = initialPosition.y + Math.round(position.y - pressedAt.y)
+                    dragged = dragged || nextX !== initialPosition.x || nextY !== initialPosition.y
+                    root.x = nextX
+                    root.y = nextY
                 }
             }
+            onReleased: {
+                if (dragged && root.preferences.moving)
+                    root.preferences.moving = false
+            }
+
+            Text {
+                anchors.centerIn: parent
+                text: qsTr("ここをつかんで移動")
+                color: "#f4f7fa"
+                font.pixelSize: 12
+            }
+        }
+
+        Button {
+            id: done
+            objectName: "finishOverlayMove"
+            visible: root.preferences.moving
+            text: qsTr("移動を終了")
+
+            anchors {
+                right: parent.right
+                rightMargin: 4
+                verticalCenter: parent.verticalCenter
+            }
+
+            onClicked: root.preferences.moving = false
         }
     }
 
