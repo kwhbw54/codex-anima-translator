@@ -32,7 +32,7 @@ bool hasJapaneseWriting(const QString &text)
     return hasJapanese;
 }
 
-std::optional<TranslationLanguage> screenLanguage(const QString &text)
+std::optional<TranslationLanguage> inferSourceLanguage(const QString &text)
 {
     bool hasHangul = false;
     bool hasLatin = false;
@@ -96,12 +96,12 @@ bool ChatTranslation::append(ChatEvent event, TranslationLanguage source)
     return true;
 }
 
-bool ChatTranslation::appendPublicScreenChat(ChatEvent event)
+bool ChatTranslation::appendPublicChat(ChatEvent event)
 {
     if (event.channel != ChatChannel::Normal || event.kind != MessageKind::Chat) {
         return false;
     }
-    if (const auto source = screenLanguage(event.message)) {
+    if (const auto source = inferSourceLanguage(event.message)) {
         return append(std::move(event), *source);
     }
     return history_.appendOriginal(std::move(event));

@@ -93,7 +93,7 @@ private slots:
     void sharesTranslationAcrossWindows();
     void queuesOnlyCompleteSyntheticMessagesAcrossReconnect();
     void displaysPipeChatInSharedHistory();
-    void translatesOnlyPublicScreenChat();
+    void translatesOnlyPublicChat();
     void boundsPendingTranslationsAndDropsEvictedResults();
     void restoresWindowPreferences();
     void migratesLegacyWindowPreferences();
@@ -553,7 +553,7 @@ void OverlayTest::displaysPipeChatInSharedHistory()
     QVERIFY(!settings.readAll().contains("CACT_SYNTHETIC_PRIVATE_"));
 }
 
-void OverlayTest::translatesOnlyPublicScreenChat()
+void OverlayTest::translatesOnlyPublicChat()
 {
     const QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -579,8 +579,8 @@ void OverlayTest::translatesOnlyPublicScreenChat()
         }
     });
     cact::ReceivePipe input([&translation](cact::ChatEvent event) {
-        QVERIFY(translation.appendPublicScreenChat(std::move(event)));
-    }, cact::ReceivePipe::Mode::PublicScreenChat);
+        QVERIFY(translation.appendPublicChat(std::move(event)));
+    }, cact::ReceivePipe::Mode::PublicChatLines);
     QVERIFY(input.start(descriptors[0]));
     const int reader = std::exchange(descriptors[0], -1);
     const QByteArray prefix = R"({"channel":"normal","sender":"","message":"Bring)";

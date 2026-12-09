@@ -15,7 +15,7 @@ public:
     ChatTranslation(ChatHistory &history, TranslationBackend &backend);
 
     [[nodiscard]] bool append(ChatEvent event, TranslationLanguage source);
-    [[nodiscard]] bool appendPublicScreenChat(ChatEvent event);
+    [[nodiscard]] bool appendPublicChat(ChatEvent event);
 
 private:
     struct Pending {

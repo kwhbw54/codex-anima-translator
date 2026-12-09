@@ -7,6 +7,7 @@ import os
 import pwd
 import re
 import resource
+import stat
 import subprocess
 import sys
 
@@ -61,7 +62,7 @@ def capture_interface(server, client):
     return device
 
 
-def probe(checker, marker, server, client, device, sudo_tcpdump):
+def probe(checker, marker, server, client, device, sudo_tcpdump, forward):
     remote_host, remote_port = server
     local_host, local_port = client
     expression = (f"ip and tcp and src host {remote_host} and src port {remote_port}"
@@ -82,8 +83,11 @@ def probe(checker, marker, server, client, device, sudo_tcpdump):
           "Send the synthetic marker once in general chat.", file=sys.stderr, flush=True)
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as capture:
         try:
+            checker_args = [checker, remote_host, str(remote_port), local_host, str(local_port), marker]
+            if forward:
+                checker_args.append("--forward-marker")
             result = subprocess.run(
-                [checker, remote_host, str(remote_port), local_host, str(local_port), marker],
+                checker_args,
                 stdin=capture.stdout, check=False, timeout=28,
             )
             capture.stdout.close()
@@ -115,6 +119,8 @@ def main():
     parser.add_argument("--marker", help="Exact synthetic general-chat sentence. Omit for metadata only.")
     parser.add_argument("--sudo-tcpdump", action="store_true",
                         help="Use host-authorized tcpdump and drop its privileges after opening the interface.")
+    parser.add_argument("--forward-marker", action="store_true",
+                        help="Pipe one confirmed synthetic general-chat marker to CACT for a translation trial.")
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("Run the probe as the unprivileged game user.")
@@ -122,14 +128,17 @@ def main():
         parser.error("Choose a valid candidate peer port.")
     if args.marker is not None and (not args.checker or not re.fullmatch(r"[ -~]{12,96}", args.marker)):
         parser.error("Set --checker and a 12- to 96-character ASCII synthetic marker.")
+    if args.forward_marker and (args.marker is None or not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode)):
+        parser.error("Forwarding requires a test marker and output directly to a local CACT pipe.")
     try:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         window = hex(int(args.window, 0))
         server, client = verified_flow(game_pid(window), args.peer_port)
         device = capture_interface(server[0], client[0])
-        print("Verified one inbound IPv4 TCP flow for the game PID.", flush=True)
+        print("Verified one inbound IPv4 TCP flow for the game PID.",
+              file=sys.stderr if args.forward_marker else sys.stdout, flush=True)
         if args.marker is not None:
-            return probe(args.checker, args.marker, server, client, device, args.sudo_tcpdump)
+            return probe(args.checker, args.marker, server, client, device, args.sudo_tcpdump, args.forward_marker)
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 1

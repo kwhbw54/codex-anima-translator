@@ -4,6 +4,8 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtEndian>
 
 #include <algorithm>
@@ -106,19 +108,20 @@ struct Result {
     int markers = 0;
     int chatCandidates = 0;
     int namedCandidates = 0;
+    qsizetype markerOffset = -1;
 };
 
-void reportHeaderCandidate(quint16 opcode, qsizetype bodyBytes, qsizetype markerOffset,
+void reportHeaderCandidate(FILE *output, quint16 opcode, qsizetype bodyBytes, qsizetype markerOffset,
                            qsizetype trailerBytes, QByteArrayView beforeMarker, qsizetype markerBytes)
 {
     const bool lengthBeforeMarker = beforeMarker.size() >= 2 &&
         qFromLittleEndian<quint16>(beforeMarker.data() + beforeMarker.size() - 2) == markerBytes;
-    std::printf("header_candidate opcode=0x%04x body_bytes=%lld marker_offset=%lld trailer_bytes=%lld "
-                "marker_size_prefix=%d\n", static_cast<unsigned int>(opcode), static_cast<long long>(bodyBytes),
-                static_cast<long long>(markerOffset), static_cast<long long>(trailerBytes), lengthBeforeMarker);
+    std::fprintf(output, "header_candidate opcode=0x%04x body_bytes=%lld marker_offset=%lld trailer_bytes=%lld "
+                         "marker_size_prefix=%d\n", static_cast<unsigned int>(opcode), static_cast<long long>(bodyBytes),
+                         static_cast<long long>(markerOffset), static_cast<long long>(trailerBytes), lengthBeforeMarker);
 }
 
-Result inspectMarker(const QByteArray &bytes, const QString &marker)
+Result inspectMarker(const QByteArray &bytes, const QString &marker, FILE *output)
 {
     Result result;
     const QByteArray needle = marker.toUtf8();
@@ -130,6 +133,7 @@ Result inspectMarker(const QByteArray &bytes, const QString &marker)
             break;
         }
         ++result.markers;
+        result.markerOffset = offset;
         cursor = offset + needle.size();
         // The existing candidate decoder validates field lengths and UTF-8.
         // An exact marker at the end of a candidate frame is the only probe input it sees.
@@ -145,7 +149,7 @@ Result inspectMarker(const QByteArray &bytes, const QString &marker)
                 continue;
             }
             if (reportedHeaders < 16) {
-                reportHeaderCandidate(opcode, bodyBytes, offset - bodyStart, end - cursor,
+                reportHeaderCandidate(output, opcode, bodyBytes, offset - bodyStart, end - cursor,
                                       QByteArrayView(bytes).sliced(bodyStart, offset - bodyStart), needle.size());
                 ++reportedHeaders;
             }
@@ -165,7 +169,7 @@ Result inspectMarker(const QByteArray &bytes, const QString &marker)
     return result;
 }
 
-int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, const QString &marker)
+int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, const QString &marker, bool forward)
 {
     const int linkType = pcap_datalink(&capture);
     if ((linkType != DLT_EN10MB && linkType != DLT_RAW) || pcap_snapshot(&capture) > MaxSnapshotBytes) {
@@ -208,9 +212,25 @@ int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, c
             return fail("Packet probe stopped at a TCP reconstruction or byte limit.");
         }
     }
-    const auto result = inspectMarker(observed, marker);
-    std::printf("selected_packets=%d marker_occurrences=%d chat_candidates=%d candidates_with_sender=%d\n",
-                selected, result.markers, result.chatCandidates, result.namedCandidates);
+    FILE *diagnostics = forward ? stderr : stdout;
+    const auto result = inspectMarker(observed, marker, diagnostics);
+    std::fprintf(diagnostics, "selected_packets=%d marker_occurrences=%d chat_candidates=%d candidates_with_sender=%d\n",
+                 selected, result.markers, result.chatCandidates, result.namedCandidates);
+    if (forward && result.markers == 1) {
+        // The player explicitly supplies this one public test message. The probe does not classify other messages.
+        const auto text = QString::fromUtf8(observed.constData() + result.markerOffset, marker.toUtf8().size());
+        const QJsonObject entry{
+            {QStringLiteral("channel"), QStringLiteral("normal")},
+            {QStringLiteral("sender"), QStringLiteral("")},
+            {QStringLiteral("message"), text},
+        };
+        auto record = QJsonDocument(entry).toJson(QJsonDocument::Compact);
+        record.append('\n');
+        if (std::fwrite(record.constData(), 1, record.size(), stdout) != static_cast<std::size_t>(record.size()) ||
+            std::fflush(stdout) != 0) {
+            return fail("Could not forward the confirmed test marker to the local pipe.");
+        }
+    }
     return 0;
 }
 
@@ -221,6 +241,9 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     QCommandLineParser parser;
     parser.addHelpOption();
+    const QCommandLineOption forwardOption(QStringLiteral("forward-marker"),
+                                           QStringLiteral("Forward one exact test marker to the local overlay pipe."));
+    parser.addOption(forwardOption);
     parser.addPositionalArgument(QStringLiteral("server-ip"), QStringLiteral("Source IPv4 address."));
     parser.addPositionalArgument(QStringLiteral("server-port"), QStringLiteral("Source TCP port."));
     parser.addPositionalArgument(QStringLiteral("client-ip"), QStringLiteral("Destination IPv4 address."));
@@ -235,10 +258,15 @@ int main(int argc, char *argv[])
     const auto client = endpoint(arguments[2], arguments[3]);
     const auto &marker = arguments[4];
     struct stat input {};
+    struct stat output {};
     const struct rlimit noCore {0, 0};
     if (geteuid() == 0 || !server || !client || marker.size() < 12 || marker.size() > 96 ||
         fstat(STDIN_FILENO, &input) != 0 || !S_ISFIFO(input.st_mode) || setrlimit(RLIMIT_CORE, &noCore) != 0) {
         return fail("Run unprivileged with a valid flow, a synthetic marker and a packet pipe.");
+    }
+    const bool forward = parser.isSet(forwardOption);
+    if (forward && (fstat(STDOUT_FILENO, &output) != 0 || !S_ISFIFO(output.st_mode))) {
+        return fail("Forwarding the test marker requires output to a pipe.");
     }
     alarm(30);
     std::array<char, PCAP_ERRBUF_SIZE> error {};
@@ -246,5 +274,5 @@ int main(int argc, char *argv[])
     if (!capture) {
         return fail("Packet probe could not open the input pipe.");
     }
-    return readProbe(*capture, *server, *client, marker);
+    return readProbe(*capture, *server, *client, marker, forward);
 }

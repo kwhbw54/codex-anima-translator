@@ -47,21 +47,22 @@ int main(int argc, char *argv[])
                                               QStringLiteral("file"));
     const QCommandLineOption receiveOption(QStringLiteral("receive-stdin"),
                                            QStringLiteral("Read CACT receive records from a pipe and display originals."));
-    const QCommandLineOption screenOption(QStringLiteral("receive-ocr-stdin"),
-                                          QStringLiteral("Translate public chat from the local screen OCR pipe."));
+    const QCommandLineOption publicChatOption({QStringLiteral("receive-public-chat-stdin"),
+                                               QStringLiteral("receive-ocr-stdin")},
+                                              QStringLiteral("Translate verified public chat from a local text pipe."));
     parser.addOptions({ollamaOption, modelOption, portOption, timeoutOption, dictionaryOption, receiveOption,
-                       screenOption});
+                       publicChatOption});
     parser.process(app);
 
     const bool pipeInput = parser.isSet(receiveOption);
-    const bool screenInput = parser.isSet(screenOption);
-    const bool useOllama = screenInput || parser.isSet(ollamaOption) || parser.isSet(modelOption);
+    const bool publicChatInput = parser.isSet(publicChatOption);
+    const bool useOllama = publicChatInput || parser.isSet(ollamaOption) || parser.isSet(modelOption);
     if (pipeInput && (useOllama || parser.isSet(portOption) || parser.isSet(timeoutOption) ||
                       parser.isSet(dictionaryOption))) {
         std::fputs("Use --receive-stdin alone for original-only TCP records.\n", stderr);
         return 1;
     }
-    if (pipeInput || screenInput) {
+    if (pipeInput || publicChatInput) {
         const struct rlimit noCore {0, 0};
         if (::setrlimit(RLIMIT_CORE, &noCore) != 0) {
             std::fputs("Could not disable receive process core dumps.\n", stderr);
@@ -72,7 +73,7 @@ int main(int argc, char *argv[])
     QQmlEngine engine;
     const auto settingsDirectory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     const auto path = settingsDirectory.isEmpty() ? QString{} : settingsDirectory + QStringLiteral("/overlays.json");
-    cact::OverlayManager windows(engine, history, path, !pipeInput && !screenInput);
+    cact::OverlayManager windows(engine, history, path, !pipeInput && !publicChatInput);
     if (pipeInput) {
         cact::ReceivePipe input([&history](cact::ChatEvent event) {
             static_cast<void>(history.appendOriginal(std::move(event)));
@@ -108,12 +109,12 @@ int main(int argc, char *argv[])
     }
 
     cact::ChatTranslation translation(history, *backend);
-    if (screenInput) {
+    if (publicChatInput) {
         cact::ReceivePipe input([&translation](cact::ChatEvent event) {
-            static_cast<void>(translation.appendPublicScreenChat(std::move(event)));
-        }, cact::ReceivePipe::Mode::PublicScreenChat);
+            static_cast<void>(translation.appendPublicChat(std::move(event)));
+        }, cact::ReceivePipe::Mode::PublicChatLines);
         if (!input.start(STDIN_FILENO)) {
-            std::fputs("CACT screen chat requires a read-only pipe on standard input.\n", stderr);
+            std::fputs("CACT public chat requires a read-only pipe on standard input.\n", stderr);
             return 1;
         }
         return windows.restoreWindows() ? app.exec() : 1;

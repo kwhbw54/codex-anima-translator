@@ -9,7 +9,7 @@ namespace cact {
 
 class ReceivePipe final : public QObject {
 public:
-    enum class Mode { TcpRecords, PublicScreenChat };
+    enum class Mode { TcpRecords, PublicChatLines };
 
     explicit ReceivePipe(StreamDecoder::EventSink events, Mode mode = Mode::TcpRecords);
     ~ReceivePipe() override;
@@ -21,12 +21,12 @@ private:
     void readReady();
     void stop();
     void report(ReceiveDiagnostic issue);
-    [[nodiscard]] bool feedScreenChat(QByteArrayView bytes);
-    void deliverScreenLine();
+    [[nodiscard]] bool feedPublicChatLines(QByteArrayView bytes);
+    void deliverPublicChatLine();
 
     std::optional<ReceiveAdapter> adapter_ = std::nullopt;
-    StreamDecoder::EventSink screenEvents_;
-    QByteArray screenLine_;
+    StreamDecoder::EventSink publicChatEvents_;
+    QByteArray publicChatLine_;
     QSocketNotifier notifier_;
     QTimer expiryTimer_;
     TcpReassembler::TimePoint nextDiagnostic_ = {};
