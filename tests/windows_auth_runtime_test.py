@@ -26,6 +26,13 @@ class WindowsAuthRuntimeTest(unittest.TestCase):
             self.assertNotIn(value, (directory / "openai-plan.dpapi").read_bytes())
             self.assertEqual(connection.keyring("lookup", directory, "plan"), value)
             self.assertEqual(connection.keyring("lookup", directory, "plan-" + "a" * 32), b"")
+            gemini = b"synthetic-gemini-key"
+            connection.keyring("store", directory, "gemini-key", gemini)
+            self.assertNotIn(gemini, (directory / "gemini-key.dpapi").read_bytes())
+            self.assertEqual(connection.keyring("lookup", directory, "gemini-key"), gemini)
+            connection.keyring("clear", directory, "gemini-key")
+            self.assertEqual(connection.keyring("lookup", directory, "gemini-key"), b"")
+            self.assertEqual(connection.keyring("lookup", directory, "plan"), value)
 
     def test_identity_validation_with_bundled_libraries(self):
         self.assertTrue(sys.flags.isolated)

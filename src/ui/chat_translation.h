@@ -34,6 +34,7 @@ public:
     [[nodiscard]] bool append(ChatEvent event, TranslationLanguage source);
     [[nodiscard]] bool appendReceivedChat(ChatEvent event);
     void setCloudRestoring(bool restoring);
+    void setDirectCloudTranslation(bool enabled);
     void setPrivateChatTranslationEnabled(bool enabled);
     void retryRestoredChat();
     void retryViewedChat(QList<ChatLog::Message> messages);
@@ -51,6 +52,7 @@ private:
 
     [[nodiscard]] bool allowsCloudChat(const ChatEvent &event) const;
     void waitForCloud(Pending pending);
+    void submitCloud(Pending pending, QString body);
     bool appendTranslation(ChatEvent event, TranslationLanguage source, bool allowFallback, bool allowLocalRetry = false);
     void submit(Pending pending, QString text, TranslationRequest::Kind kind = TranslationRequest::Kind::Standard);
     void finish(Pending pending, const QString &text, bool succeeded, bool fromFallback = false);
@@ -65,6 +67,7 @@ private:
     QHash<quint64, Pending> pending_;
     QHash<quint64, Pending> fallbackPending_;
     bool cloudRestoring_ = false;
+    bool directCloud_ = false;
     QList<Pending> waitingForCloud_;
     QList<std::pair<QPersistentModelIndex, TranslationLanguage>> restoredRetries_;
     QList<ChatLog::Message> viewedRetries_;

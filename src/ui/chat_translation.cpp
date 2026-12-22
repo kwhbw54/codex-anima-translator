@@ -1995,7 +1995,10 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
 
     Pending pending{index, source, allowFallback, allowLocalRetry};
     pending.privateChat = cloudOnly && !publicChat;
-    if (waitForSession) {
+    if (allowFallback && directCloud_) {
+        pending.allowLocalRetry = false;
+        submitCloud(std::move(pending), publicChatBody(text));
+    } else if (waitForSession) {
         waitForCloud(std::move(pending));
     } else {
         submit(std::move(pending), std::move(text));
@@ -2023,8 +2026,42 @@ void ChatTranslation::waitForCloud(Pending pending)
         history_.finishTranslation(pending.index, {}, false);
         return;
     }
-    qCInfo(activityLog, "Waiting for OpenAI credentials");
+    qCInfo(activityLog, "Waiting for translation credentials");
     waitingForCloud_.append(std::move(pending));
+}
+
+void ChatTranslation::setDirectCloudTranslation(bool enabled)
+{
+    if (directCloud_ == enabled) {
+        return;
+    }
+    // Never forward an earlier local failure or a waiting message to a newly selected service.
+    directCloud_ = enabled;
+    for (auto &pending : pending_) {
+        pending.allowFallback = false;
+    }
+    const auto waiting = std::exchange(waitingForCloud_, {});
+    for (const auto &pending : waiting) {
+        history_.finishTranslation(pending.index, {}, false);
+    }
+}
+
+void ChatTranslation::submitCloud(Pending pending, QString body)
+{
+    if (cloudRestoring_) {
+        waitForCloud(std::move(pending));
+        return;
+    }
+    if (!fallback_ || !fallback_->isAvailable()) {
+        history_.finishTranslation(pending.index, {}, false);
+        return;
+    }
+    const auto id = fallback_->reserveRequestId();
+    const auto source = pending.source;
+    pending.allowFallback = false;
+    pending.allowLocalRetry = false;
+    fallbackPending_.insert(id, std::move(pending));
+    fallback_->submit(id, {std::move(body), source, TranslationLanguage::Japanese});
 }
 
 void ChatTranslation::setCloudRestoring(bool restoring)
@@ -2043,6 +2080,8 @@ void ChatTranslation::setCloudRestoring(bool restoring)
             auto original = pending.index.data(ChatHistory::MessageRole).toString();
             if (routing_ == Routing::ChatGptOnly) {
                 submit(std::move(pending), std::move(original));
+            } else if (directCloud_) {
+                submitCloud(std::move(pending), publicChatBody(original));
             } else if (pending.allowLocalRetry && !fallback_->isAvailable()) {
                 pending.allowLocalRetry = false;
                 submit(std::move(pending), std::move(original), TranslationRequest::Kind::KoreanChatRetry);
@@ -2137,19 +2176,10 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
     } else if (!failure && pending.source == TranslationLanguage::Korean && hasUntranslatedEnglishClause(body, display)) {
         failure = "untranslated English clause";
     }
-    if (failure && pending.allowFallback && fallback_ && cloudRestoring_) {
+    if (failure && pending.allowFallback && fallback_ && (cloudRestoring_ || fallback_->isAvailable())) {
         pending.allowLocalRetry = pending.allowLocalRetry && succeeded;
-        waitForCloud(std::move(pending));
-        return;
-    }
-    if (failure && pending.allowFallback && fallback_ && fallback_->isAvailable()) {
-        const auto id = fallback_->reserveRequestId();
-        const auto source = pending.source;
-        pending.allowFallback = false;
-        pending.allowLocalRetry = false;
-        fallbackPending_.insert(id, std::move(pending));
         qCInfo(activityLog, "Trying OpenAI fallback (%s)", failure);
-        fallback_->submit(id, {std::move(body), source, TranslationLanguage::Japanese});
+        submitCloud(std::move(pending), std::move(body));
         return;
     }
     if (failure && pending.allowLocalRetry && succeeded) {
@@ -2158,7 +2188,7 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
         submit(std::move(pending), std::move(original), TranslationRequest::Kind::KoreanChatRetry);
         return;
     }
-    const auto *route = fromFallback ? " after OpenAI fallback" : "";
+    const auto *route = fromFallback ? (directCloud_ ? " via Gemini" : " after OpenAI fallback") : "";
     if (failure) {
         qCInfo(activityLog, "Showing original chat (%s)%s", failure, route);
     } else {

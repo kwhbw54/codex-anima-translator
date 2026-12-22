@@ -234,7 +234,7 @@ int main(int argc, char *argv[])
     }
     cact::OpenAiConnection connection(profile.path(), applicationDirectory.filePath(QStringLiteral("cact-openai-connection.py")),
                                      nullptr, true);
-    connection.backend()->setDictionary(*dictionary);
+    connection.setDictionary(*dictionary);
     cact::ChatHistory history;
     std::optional<cact::ChatLog> savedChat;
     const QSettings historySettings(profile.filePath(QStringLiteral("chat-history.ini")), QSettings::IniFormat);

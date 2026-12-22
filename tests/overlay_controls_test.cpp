@@ -1,4 +1,5 @@
 #include "chat_history.h"
+#include "openai_connection.h"
 #include "overlay.h"
 #include "translation_backend.h"
 
@@ -35,6 +36,58 @@ class OverlayControlsTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void geminiKeyForm_data()
+    {
+        QTest::addColumn<bool>("cloudOnly");
+        QTest::newRow("local and cloud") << false;
+        QTest::newRow("cloud only") << true;
+    }
+
+    void geminiKeyForm()
+    {
+        QFETCH(bool, cloudOnly);
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        cact::OpenAiConnection connection(profile.path(), {}, nullptr, cloudOnly);
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history, {}, true, connection.backend(), 0, &connection);
+        manager.showOpenAiConnection();
+        auto *dialog = manager.findChild<QQuickWindow *>(QStringLiteral("openAiConnectionWindow"));
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->isExposed());
+        click(dialog->findChild<QQuickItem *>(QStringLiteral("geminiTab")));
+        auto *key = dialog->findChild<QQuickItem *>(QStringLiteral("geminiApiKey"));
+        auto *apply = dialog->findChild<QQuickItem *>(QStringLiteral("applyGeminiKey"));
+        auto *remember = dialog->findChild<QQuickItem *>(QStringLiteral("rememberTranslationKey"));
+        QVERIFY(key && apply && remember);
+        QTRY_VERIFY(key->isVisible());
+        QVERIFY(key->property("echoMode").toInt() != 0);
+        QVERIFY(!remember->property("checked").toBool());
+        QVERIFY(!apply->isEnabled());
+        QVERIFY(key->setProperty("text", QStringLiteral("synthetic-gemini-key")));
+        QTRY_VERIFY(apply->isEnabled());
+        // The key row is initially hidden in the cloud-only layout. Wait for its new hit area.
+        QSignalSpy frames(dialog, &QQuickWindow::frameSwapped);
+        dialog->update();
+        QTRY_VERIFY(!frames.isEmpty());
+        click(apply);
+        QTRY_VERIFY(connection.geminiSelected() && connection.connected());
+        QVERIFY(key->property("text").toString().isEmpty());
+        auto *test = dialog->findChild<QQuickItem *>(QStringLiteral("testChatGptTranslation"));
+        QVERIFY(test && test->isVisible() && test->isEnabled());
+        auto *permission = dialog->findChild<QQuickItem *>(QStringLiteral("privateChatTranslationSetting"));
+        QVERIFY(permission && !permission->isVisible());
+        auto *remove = dialog->findChild<QQuickItem *>(QStringLiteral("removeGeminiKey"));
+        QVERIFY(remove);
+        QTRY_VERIFY(remove->isVisible());
+        frames.clear();
+        dialog->update();
+        QTRY_VERIFY(!frames.isEmpty());
+        click(remove);
+        QTRY_VERIFY(!connection.geminiSelected() && !connection.connected());
+    }
+
     void backgroundOpacity()
     {
         QTemporaryDir directory;

@@ -19,6 +19,7 @@ class OutgoingTranslation final : public QObject {
 
 public:
     explicit OutgoingTranslation(TranslationBackend &backend, QObject *parent = nullptr);
+    void setBackend(TranslationBackend &backend);
 
     [[nodiscard]] bool busy() const { return pending_.has_value(); }
     [[nodiscard]] QString translation() const { return translation_; }
@@ -36,7 +37,7 @@ signals:
     void targetChanged();
 
 private:
-    TranslationBackend &backend_;
+    TranslationBackend *backend_ = nullptr;
     std::optional<quint64> pending_;
     QString translation_;
     QString errorMessage_;

@@ -27,7 +27,9 @@ target_link_libraries(cact_fixtures PUBLIC Qt6::Core)
 add_library(cact_translation STATIC
     data/cact_chat_rules.qrc
     src/chat_rules.cpp
+    src/cloud_translation_prompt.cpp
     src/diagnostic_log.cpp
+    src/gemini_translation.cpp
     src/openai_translation.cpp
     src/translation_backend.h
     src/translation_http.cpp
@@ -138,6 +140,11 @@ if(BUILD_TESTING)
     add_test(NAME cact-chatgpt-translation COMMAND cact-chatgpt-translation-test)
     set_tests_properties(cact-chatgpt-translation PROPERTIES TIMEOUT 35)
 
+    add_executable(cact-gemini-translation-test tests/gemini_translation_test.cpp)
+    target_link_libraries(cact-gemini-translation-test PRIVATE cact_overlay_ui Qt6::Test)
+    add_test(NAME cact-gemini-translation COMMAND cact-gemini-translation-test)
+    set_tests_properties(cact-gemini-translation PROPERTIES TIMEOUT 30)
+
     if(NOT WIN32 AND X11_FOUND)
         find_program(CACT_XVFB_RUN xvfb-run)
     endif()
@@ -171,6 +178,7 @@ if(BUILD_TESTING)
         target_link_libraries(cact-windows-auth-test PRIVATE cact_overlay_ui Qt6::Test)
         add_dependencies(cact-windows-auth-test cact-windows-auth-runtime)
         add_dependencies(cact-chatgpt-translation-test cact-windows-auth-runtime)
+        add_dependencies(cact-gemini-translation-test cact-windows-auth-runtime)
         add_test(NAME cact-windows-auth COMMAND cact-windows-auth-test -platform offscreen)
         set_tests_properties(cact-windows-auth PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QUICK_BACKEND=software")
     else()

@@ -79,7 +79,7 @@ ApplicationWindow {
 
             Button {
                 objectName: "openAiConnectionSettings"
-                text: qsTr("ChatGPT連携")
+                text: qsTr("翻訳サービス連携")
                 visible: root.windowManager.canConfigureOpenAi
                 onClicked: root.windowManager.showOpenAiConnection()
             }

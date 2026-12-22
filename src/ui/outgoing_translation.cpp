@@ -30,9 +30,21 @@ constexpr std::array targets{
 
 OutgoingTranslation::OutgoingTranslation(TranslationBackend &backend, QObject *parent)
     : QObject(parent)
-    , backend_(backend)
 {
-    connect(&backend_, &TranslationBackend::finished, this,
+    setBackend(backend);
+}
+
+void OutgoingTranslation::setBackend(TranslationBackend &backend)
+{
+    if (backend_) {
+        clear();
+        if (backend_ == &backend) {
+            return;
+        }
+        disconnect(backend_, nullptr, this, nullptr);
+    }
+    backend_ = &backend;
+    connect(backend_, &TranslationBackend::finished, this,
             [this](quint64 requestId, const QString &text, bool succeeded) {
                 if (pending_ != requestId) {
                     return;
@@ -84,15 +96,15 @@ void OutgoingTranslation::translate(const QString &input)
         emit changed();
         return;
     }
-    if (!backend_.isAvailable()) {
+    if (!backend_->isAvailable()) {
         errorMessage_ = tr("翻訳サービスに接続されていません。連携設定を確認してください。");
         emit changed();
         return;
     }
-    const auto requestId = backend_.reserveRequestId();
+    const auto requestId = backend_->reserveRequestId();
     pending_ = requestId;
     emit changed();
-    backend_.submit(requestId, {draft, TranslationLanguage::Japanese, targets[targetIndex_].language,
+    backend_->submit(requestId, {draft, TranslationLanguage::Japanese, targets[targetIndex_].language,
                                 TranslationRequest::Kind::Outgoing});
 }
 
@@ -114,7 +126,7 @@ void OutgoingTranslation::clear()
     translation_.clear();
     errorMessage_.clear();
     if (pending) {
-        backend_.cancel(*pending);
+        backend_->cancel(*pending);
     }
     emit changed();
 }

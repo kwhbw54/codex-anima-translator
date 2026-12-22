@@ -89,7 +89,8 @@ void HttpTranslationBackend::startNext()
     while (!activeReply_ && !queue_.isEmpty()) {
         auto job = queue_.dequeue();
         const auto elapsed = std::chrono::milliseconds(job.elapsed.elapsed());
-        if (job.request.rawHeader("Authorization") != request_.rawHeader("Authorization")) {
+        if (job.request.rawHeader("Authorization") != request_.rawHeader("Authorization") ||
+            job.request.rawHeader("x-goog-api-key") != request_.rawHeader("x-goog-api-key")) {
             complete(job.requestId, {}, "canceled after credential change", elapsed);
             continue;
         }
@@ -132,7 +133,8 @@ void HttpTranslationBackend::finishReply(QNetworkReply &reply, quint64 requestId
 {
     deadlineTimer_.stop();
     const auto elapsed = std::chrono::milliseconds(started.elapsed());
-    const bool canceled = std::exchange(canceling_, false);
+    const bool canceled = std::exchange(canceling_, false) ||
+        reply.request().rawHeader("x-goog-api-key") != request_.rawHeader("x-goog-api-key");
     const bool timedOut = elapsed >= timeout || reply.error() == QNetworkReply::TimeoutError;
     const auto httpStatus = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const bool receivedResponse = !canceled && !timedOut && httpStatus > 0 && readResponse(reply);

@@ -10,22 +10,53 @@ ApplicationWindow {
 
     required property var connection
 
-    title: qsTr("CACT · ChatGPT連携")
-    width: 500
-    height: root.connection.chatGptOnly ? 445 : 370
+    readonly property bool geminiForm: services.currentIndex === 1
+    property bool showTabHint: false
+    readonly property bool showKey: !root.connection.signingIn && (root.geminiForm || !root.connection.chatGptOnly)
+    title: qsTr("CACT · 翻訳サービス連携")
+    width: 520
+    height: 490
     minimumWidth: 440
-    minimumHeight: root.connection.chatGptOnly ? 420 : 350
+    minimumHeight: 455
     flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
-    onClosing: apiKey.clear()
+    onClosing: {
+        apiKey.clear()
+        services.currentIndex = connection.geminiSelected ? 1 : 0
+    }
+
+    Connections {
+        target: root.connection
+        function onChanged() { root.showTabHint = false }
+        function onGeminiSelectedChanged(selected) {
+            services.currentIndex = selected ? 1 : 0
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 20
-        spacing: 12
+        spacing: 10
+
+        TabBar {
+            id: services
+            objectName: "translationServiceTabs"
+            Layout.fillWidth: true
+            enabled: !root.connection.busy && !root.connection.testingTranslation
+            currentIndex: root.connection.geminiSelected ? 1 : 0
+            onCurrentIndexChanged: {
+                root.showTabHint = true
+                if (apiKey) apiKey.clear()
+                if (remember) remember.checked = currentIndex === 0 && root.connection.canRemember
+            }
+            TabButton { text: root.connection.chatGptOnly ? "ChatGPT" : "ChatGPT / OpenAI" }
+            TabButton { objectName: "geminiTab"; text: "Gemini API" }
+        }
 
         Label {
             Layout.fillWidth: true
-            text: root.connection.chatGptOnly
+            text: root.geminiForm
+                ? qsTr("Geminiを使用すると、定型ルールで訳せない新着の公開チャットと、翻訳を依頼した送信用の下書きをGoogleに送ります。APIの利用料が発生する場合があります。")
+                : root.connection.chatGptOnly
                 ? qsTr("定型ルールで訳せない新着の公開チャットは、本文をChatGPTへ送って翻訳します。連携したアカウントのプランの利用枠を使います。")
                 : qsTr("Ollamaの停止中など、ローカルで訳せない新着の公開チャットは本文をOpenAIへ送ります。ChatGPTで連携すると、プランの利用枠を使います。")
             wrapMode: Text.Wrap
@@ -33,7 +64,7 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
-            visible: root.connection.chatGptOnly && root.connection.accountNames.length > 1 && !root.connection.signingIn
+            visible: !root.geminiForm && root.connection.chatGptOnly && root.connection.accountNames.length > 1 && !root.connection.signingIn
 
             Label { text: qsTr("連携先") }
             ComboBox {
@@ -51,7 +82,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
             spacing: 6
-            visible: !root.connection.signingIn
+            visible: !root.geminiForm && !root.connection.signingIn
 
             Button {
                 objectName: "continueWithChatGpt"
@@ -103,7 +134,7 @@ ApplicationWindow {
 
         CheckBox {
             objectName: "privateChatTranslationSetting"
-            visible: root.connection.chatGptOnly && !root.connection.signingIn
+            visible: !root.geminiForm && !root.connection.geminiSelected && root.connection.chatGptOnly && !root.connection.signingIn
             text: qsTr("PT・ギルド・ささやきもChatGPTへ送って翻訳")
             checked: root.connection.privateChatTranslationEnabled
             onToggled: root.connection.privateChatTranslationEnabled = checked
@@ -111,7 +142,7 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
-            visible: !root.connection.signingIn && root.connection.modelNames.length > 0
+            visible: root.geminiForm === root.connection.geminiSelected && !root.connection.signingIn && root.connection.modelNames.length > 0
 
             Label { text: qsTr("翻訳モデル") }
 
@@ -122,7 +153,7 @@ ApplicationWindow {
                 Layout.minimumWidth: 120
                 model: root.connection.modelNames
                 currentIndex: root.connection.selectedModelIndex
-                enabled: !root.connection.busy && !root.connection.testingTranslation
+                enabled: !root.geminiForm && !root.connection.busy && !root.connection.testingTranslation
                 onActivated: index => root.connection.selectModel(index)
             }
 
@@ -136,19 +167,19 @@ ApplicationWindow {
 
         Label {
             Layout.fillWidth: true
-            visible: !root.connection.chatGptOnly && !root.connection.signingIn
-            text: qsTr("APIキーで連携する場合")
+            visible: root.showKey
+            text: root.geminiForm ? qsTr("Google AI Studio の APIキー") : qsTr("APIキーで連携する場合")
         }
 
         RowLayout {
             Layout.fillWidth: true
-            visible: !root.connection.chatGptOnly && !root.connection.signingIn
+            visible: root.showKey
 
             TextField {
                 id: apiKey
-                objectName: "openAiApiKey"
+                objectName: root.geminiForm ? "geminiApiKey" : "openAiApiKey"
                 Layout.fillWidth: true
-                placeholderText: qsTr("OpenAI APIキー")
+                placeholderText: root.geminiForm ? qsTr("Gemini APIキー") : qsTr("OpenAI APIキー")
                 Accessible.name: placeholderText
                 echoMode: TextInput.Password
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
@@ -162,21 +193,28 @@ ApplicationWindow {
             Button {
                 objectName: "openOpenAiKeysPage"
                 text: qsTr("キー発行ページ")
-                onClicked: root.connection.openKeyPage()
+                onClicked: root.geminiForm ? root.connection.openGeminiKeyPage() : root.connection.openKeyPage()
             }
         }
 
         CheckBox {
             id: remember
-            text: qsTr("次回も使うためキーチェーンに保存")
-            visible: !root.connection.chatGptOnly && !root.connection.signingIn
-            checked: root.connection.canRemember
+            objectName: "rememberTranslationKey"
+            text: qsTr("OSの保護機能で保存し、次回も使う")
+            visible: root.showKey
+            checked: !root.geminiForm && root.connection.canRemember
             enabled: root.connection.canRemember && !root.connection.busy
         }
 
         Label {
             Layout.fillWidth: true
-            text: root.connection.status
+            text: {
+                if (!root.showTabHint || root.geminiForm === root.connection.geminiSelected)
+                    return root.connection.status
+                if (!root.connection.connected)
+                    return ""
+                return qsTr("現在の連携先は%1です。連携操作を完了すると切り替わります。").arg(root.connection.geminiSelected ? "Gemini" : "OpenAI")
+            }
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             visible: text.length > 0
@@ -188,13 +226,26 @@ ApplicationWindow {
             Layout.alignment: Qt.AlignRight
 
             Button {
-                id: applyKey
-                objectName: "applyOpenAiApiKey"
-                text: qsTr("APIキーで連携")
-                visible: !root.connection.chatGptOnly && !root.connection.signingIn
-                enabled: !root.connection.busy && apiKey.text.trim().length > 0
+                objectName: "removeGeminiKey"
+                text: qsTr("連携解除・キー削除")
+                visible: root.geminiForm && root.connection.geminiSelected
+                enabled: !root.connection.busy && !root.connection.testingTranslation
                 onClicked: {
-                    root.connection.useApiKey(apiKey.text, remember.checked)
+                    apiKey.clear()
+                    root.connection.disconnectGemini()
+                }
+            }
+            Button {
+                id: applyKey
+                objectName: root.geminiForm ? "applyGeminiKey" : "applyOpenAiApiKey"
+                text: root.geminiForm ? qsTr("Geminiを使用") : qsTr("APIキーで連携")
+                visible: root.showKey
+                enabled: !root.connection.busy && !root.connection.testingTranslation && apiKey.text.trim().length > 0
+                onClicked: {
+                    if (root.geminiForm)
+                        root.connection.useGeminiKey(apiKey.text, remember.checked)
+                    else
+                        root.connection.useApiKey(apiKey.text, remember.checked)
                     apiKey.clear()
                 }
             }

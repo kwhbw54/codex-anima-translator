@@ -201,7 +201,7 @@ int main(int argc, char *argv[])
         backend = std::make_unique<cact::SyntheticTranslationBackend>();
     }
     if (openAi && chatTerms) {
-        openAi->backend()->setDictionary(*chatTerms);
+        openAi->setDictionary(*chatTerms);
     }
     if (chatLog && chatLog->isOpen()) {
         if (translatedChatInput) {

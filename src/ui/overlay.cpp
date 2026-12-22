@@ -92,6 +92,13 @@ OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString
     QQuickWindow::setDefaultAlphaBuffer(true);
     if (openAi_) {
         connect(openAi_, &OpenAiConnection::connectionRequested, this, &OverlayManager::showOpenAiConnection);
+        if (outgoing_) {
+            const auto selectOutgoing = [this, outgoingBackend](bool gemini) {
+                outgoing_->setBackend(gemini ? *openAi_->backend() : *outgoingBackend);
+            };
+            selectOutgoing(openAi_->geminiSelected());
+            connect(openAi_, &OpenAiConnection::geminiSelectedChanged, this, selectOutgoing);
+        }
     }
     saveTimer_.setSingleShot(true);
     saveTimer_.setInterval(250);

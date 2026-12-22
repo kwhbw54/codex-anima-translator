@@ -7,6 +7,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
 from urllib.error import HTTPError
@@ -18,6 +19,28 @@ import openai_connection as connection
 
 
 class OpenAiConnectionTest(unittest.TestCase):
+    def test_gemini_key_never_uses_the_openai_slot(self):
+        key = b"synthetic-gemini-key"
+        with TemporaryDirectory() as profile, mock.patch.object(connection, "keyring") as vault, \
+                mock.patch.object(connection, "emit") as emit, mock.patch.object(sys, "stdin") as stdin:
+            directory = Path(profile).resolve()
+            stdin.buffer = BytesIO(key)
+            for action in ("save-gemini-key", "load-gemini-key", "remove-gemini-key"):
+                vault.return_value = key if action == "load-gemini-key" else b""
+                with mock.patch.object(sys, "argv", ["helper", action, profile]):
+                    self.assertEqual(connection.main(), 0)
+                if action == "remove-gemini-key":
+                    emit.assert_called_with(provider="gemini-removed")
+                else:
+                    emit.assert_called_with(provider="gemini", token=key.decode())
+            self.assertEqual(vault.call_args_list, [
+                mock.call("store", directory, "gemini-key", key),
+                mock.call("lookup", directory, "gemini-key"),
+                mock.call("clear", directory, "gemini-key"),
+            ])
+            for file in directory.iterdir():
+                self.assertNotIn(key, file.read_bytes())
+
     def test_authorization_checks_loopback_state_and_exchanges_code_with_pkce(self):
         options = {}
         client_id = "oaiapp_synthetic"

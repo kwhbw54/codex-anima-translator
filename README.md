@@ -6,7 +6,7 @@ Linux版はUbuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う�
 
 ## Windows版の試用
 
-Windows版はWindows 11 x64向けに試用中です。翻訳はChatGPT連携を使い、ローカルLLMは無効です。ゲーム内チャットの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
+Windows版はWindows 11 x64向けに試用中です。開発版ではChatGPT連携またはGemini APIキーを選べます。ローカルLLMは無効です。ゲーム内チャットの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
 
 試用ZIPの `CACT-ChatGPT-Test.cmd` を開くと、テスト専用のプロファイルでChatGPT連携を確認できます。「ChatGPTで続ける」で対象のアカウントとワークスペースを選び、CACTに戻って「接続テスト」を押します。
 
@@ -41,11 +41,25 @@ WindowsとLinuxのX11・XWayland環境では、チャットの上に「移動」
 
 設定の「背景の不透明度」を左端の **0%（透明）** にすると、チャット全体の背景と各メッセージの背景が消えます。範囲翻訳を使える環境では、翻訳結果の背景も消えます。文字や操作ボタンは残ります。「メッセージごとの背景を表示」の設定は保持され、不透明度を戻すと再び反映されます。
 
+## Gemini APIキーで翻訳する
+
+Linux・Windows共通の手順です。Ollamaの起動やChatGPTへのログインは不要です。GoogleのAPI利用料が発生する場合があります。
+
+1. CACTの「設定」から「翻訳サービス連携」→「Gemini API」を開きます。
+2. [Google AI Studio](https://aistudio.google.com/apikey) で発行したキーを入力します。今回だけ使う場合は保存のチェックを外したままにします。
+3. 「Geminiを使用」を押し、「接続テスト」で合成文の日本語訳を確認します。
+
+選択中は定型ルールで訳せない新着の公開チャットと、翻訳を依頼した送信用の下書きにGeminiを使います。送信者欄、過去ログ、PT・ギルド・ささやきはGeminiに送りません。翻訳失敗時も別のクラウドには転送しません。
+
+「OSの保護機能で保存し、次回も使う」を選ぶと、LinuxではSecret Service（`secret-tool`）、WindowsではDPAPIでキーを保護します。「連携解除・キー削除」でこのプロファイルから削除できます。Google側でキーを無効にする場合はGoogle AI Studioで操作してください。
+
 ## 継続的インテグレーション
 
 [Linux CI](.github/workflows/linux.yml) と [Windows CI](.github/workflows/windows.yml) は `main`、`dev/**`、`fix/**` へのpush、プルリクエスト、手動実行に対応します。LinuxはXvfb上のX11、WindowsはQtのオフスクリーン環境で操作バーとキー操作を検証します。両OSで配色の変更・キャンセルと、等倍・2倍表示での背景の透明度を検証します。WindowsのCIでは、テスト用の窓にオーバーレイを重ね、背景を透明にしたとき背面の色の変化が画面に反映されることも確認します。認証と受信のテストは合成データで行います。実ゲームへの接続、アカウントの認証、配布ファイルの公開は行いません。
 
 両OSで `ctest --test-dir <ビルド先> -R '^cact-chatgpt-translation$' --verbose` を実行すると、翻訳と認証復旧を個別に確認できます。起動時と自動再接続中は新着の公開チャットを最大8件まで待機させます。認証に失敗した場合は原文を残し、後の手動ログインで過去の発言を送ることはありません。テスト用のローカルサーバーを使い、送信用翻訳、同文の別受信、私的通信の除外、保存後の履歴も検証します。
+
+`ctest --test-dir <ビルド先> -R '^cact-gemini-translation$' --verbose` では、模擬サーバーと合成文を使ってGeminiの受信・送信用翻訳、キーの切り替えと復元、私的通信の除外、認証拒否、利用上限を確認できます。実際のAPIキーは不要です。
 
 ## 合成PoC
 

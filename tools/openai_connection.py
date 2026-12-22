@@ -91,8 +91,11 @@ def windows_keyring(action, directory, kind, value):
     class DataBlob(ctypes.Structure):
         _fields_ = (("size", wintypes.DWORD), ("data", ctypes.c_void_p))
 
-    path = directory / ("openai-" + kind + ".dpapi")
+    path = directory / ("gemini-key.dpapi" if kind == "gemini-key" else "openai-" + kind + ".dpapi")
     try:
+        if action == "clear":
+            path.unlink(missing_ok=True)
+            return b""
         if action == "lookup":
             try:
                 with path.open("rb") as stream:
@@ -140,7 +143,8 @@ def keyring(action, directory, kind, value=None):
     if os.name == "nt":
         return windows_keyring(action, directory, kind, value)
     attributes = ["application", "CACT", "profile", str(directory), "credential", kind]
-    label = ["--label=CACT " + ("OpenAI API key" if kind == "key" else "ChatGPT account")] if value else []
+    name = {"key": "OpenAI API key", "gemini-key": "Gemini API key"}.get(kind, "ChatGPT account")
+    label = ["--label=CACT " + name] if value else []
     environment = os.environ.copy()
     environment.pop("OPENAI_API_KEY", None)
     try:
@@ -556,7 +560,8 @@ def plan(directory, authenticate, credential="plan"):
 
 
 def main():
-    if len(sys.argv) not in (3, 4) or sys.argv[1] not in ("sign-in", "load-plan", "load-key", "save-key"):
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in (
+            "sign-in", "load-plan", "load-key", "save-key", "load-gemini-key", "save-gemini-key", "remove-gemini-key"):
         return 2
     action, path = sys.argv[1:3]
     if len(sys.argv) == 4 and action not in ("sign-in", "load-plan"):
@@ -574,17 +579,22 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if action in ("sign-in", "load-plan"):
                 plan(directory, action == "sign-in", sys.argv[3] if len(sys.argv) == 4 else "plan")
-            elif action == "save-key":
-                key = sys.stdin.buffer.read(2049).decode("ascii")
-                if not valid_key(key, 2048):
-                    raise ConnectionError("invalid_key")
-                keyring("store", directory, "key", key.encode("ascii"))
-                emit(provider="api-key", token=key)
+            elif action == "remove-gemini-key":
+                keyring("clear", directory, "gemini-key")
+                emit(provider="gemini-removed")
             else:
-                key = keyring("lookup", directory, "key").decode("ascii")
-                if not valid_key(key, 2048):
-                    raise ConnectionError("no_key")
-                emit(provider="api-key", token=key)
+                gemini = action in ("save-gemini-key", "load-gemini-key")
+                kind = "gemini-key" if gemini else "key"
+                if action.startswith("save-"):
+                    key = sys.stdin.buffer.read(2049).decode("ascii")
+                    if not valid_key(key, 2048):
+                        raise ConnectionError("invalid_key")
+                    keyring("store", directory, kind, key.encode("ascii"))
+                else:
+                    key = keyring("lookup", directory, kind).decode("ascii")
+                    if not valid_key(key, 2048):
+                        raise ConnectionError("no_key")
+                emit(provider="gemini" if gemini else "api-key", token=key)
     except ConnectionError as error:
         details = {"diagnostic": error.diagnostic} if error.diagnostic else {}
         if error.retry_at:
