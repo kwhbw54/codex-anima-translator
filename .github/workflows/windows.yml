@@ -33,7 +33,6 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-python
             mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-declarative
 
@@ -52,15 +51,20 @@ jobs:
         shell: msys2 {0}
         run: |
           sdk_include=$(cygpath -m "$PWD/build/npcap-sdk/Include")
-          python_executable=$(cygpath -m /ucrt64/bin/python.exe)
-          test -x /ucrt64/bin/python.exe
           cmake -S . -B build/windows -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=ON \
             -DCACT_BUILD_CHATGPT_PROTOTYPE=ON \
-            "-DCACT_NPCAP_INCLUDE_DIR:PATH=$sdk_include" \
-            "-DPython3_EXECUTABLE:FILEPATH=$python_executable"
+            -DCACT_BUNDLE_WINDOWS_AUTH=ON \
+            "-DCACT_NPCAP_INCLUDE_DIR:PATH=$sdk_include"
           cmake --build build/windows --parallel 4
+
+      - name: Test the bundled ChatGPT helper, Windows storage and Qt sign-in
+        shell: msys2 {0}
+        run: |
+          ctest --test-dir build/windows -R '^cact-openai-connection$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -R '^cact-windows-auth-runtime$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -R '^cact-windows-auth$' --output-on-failure --no-tests=error
 
       - name: Test Qt transparency and desktop composition on Windows
         shell: msys2 {0}
@@ -68,9 +72,8 @@ jobs:
           CACT_TEST_DESKTOP_COMPOSITION=1 ctest --test-dir build/windows \
             -R '^cact-windows-transparency$' --verbose --no-tests=error
 
-      - name: Test the toolbar, shortcuts, translation, receive and authentication
+      - name: Test the toolbar, shortcuts, translation and receive
         shell: msys2 {0}
         run: |
-          ctest --test-dir build/windows -R '^cact-openai-connection$' --output-on-failure --no-tests=error
           ctest --test-dir build/windows -R '^cact-overlay-controls$' --output-on-failure --no-tests=error
-          ctest --test-dir build/windows -E '^cact-(openai-connection|overlay-controls|windows-transparency)$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -E '^cact-(openai-connection|windows-auth(-runtime)?|overlay-controls|windows-transparency)$' --output-on-failure --no-tests=error

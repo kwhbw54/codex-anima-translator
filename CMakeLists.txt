@@ -8,7 +8,9 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network Quick Sql)
-configure_file(tools/openai_connection.py cact-openai-connection.py COPYONLY)
+if(NOT WIN32)
+    configure_file(tools/openai_connection.py cact-openai-connection.py COPYONLY)
+endif()
 
 add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
 target_include_directories(cact_decoder PUBLIC src)
@@ -85,7 +87,19 @@ if(CACT_BUILD_CHATGPT_PROTOTYPE)
         target_include_directories(cact-windows-chat-capture PRIVATE "${CACT_NPCAP_INCLUDE_DIR}")
         target_link_libraries(cact-windows-chat-capture PRIVATE cact_receive Qt6::Network iphlpapi ws2_32)
         set_target_properties(cact-chatgpt-prototype PROPERTIES OUTPUT_NAME CACT-Windows-Prototype)
-        configure_file(tools/CACT-ChatGPT-Test.cmd CACT-ChatGPT-Test.cmd COPYONLY)
+        set(cact_windows_dir "$<TARGET_FILE_DIR:cact-chatgpt-prototype>")
+        file(GENERATE OUTPUT "${cact_windows_dir}/CACT-ChatGPT-Test.cmd"
+            INPUT tools/CACT-ChatGPT-Test.cmd NEWLINE_STYLE CRLF)
+        file(GENERATE OUTPUT "${cact_windows_dir}/cact-openai-connection.py" INPUT tools/openai_connection.py)
+
+        option(CACT_BUNDLE_WINDOWS_AUTH "Fetch and stage the Windows x64 ChatGPT authentication runtime" OFF)
+        if(CACT_BUNDLE_WINDOWS_AUTH)
+            add_custom_target(cact-windows-auth-runtime
+                COMMAND "${CMAKE_COMMAND}" "-DDESTINATION=${cact_windows_dir}/python"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows_auth.cmake"
+                COMMENT "Preparing the Windows x64 ChatGPT authentication runtime" VERBATIM)
+            add_dependencies(cact-chatgpt-prototype cact-windows-auth-runtime)
+        endif()
     endif()
 endif()
 
@@ -143,9 +157,24 @@ if(BUILD_TESTING)
             ENVIRONMENT "QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=2")
     endif()
 
-    find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
-    if(Python3_Interpreter_FOUND)
-        add_test(NAME cact-openai-connection COMMAND "${Python3_EXECUTABLE}" -B
+    if(TARGET cact-windows-auth-runtime)
+        set(auth_python "${cact_windows_dir}/python/python.exe")
+        add_test(NAME cact-windows-auth-runtime COMMAND "${auth_python}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_auth_runtime_test.py")
+        set_tests_properties(cact-windows-auth-runtime PROPERTIES TIMEOUT 25)
+        add_executable(cact-windows-auth-test tests/windows_auth_test.cpp)
+        target_link_libraries(cact-windows-auth-test PRIVATE cact_overlay_ui Qt6::Test)
+        add_dependencies(cact-windows-auth-test cact-windows-auth-runtime)
+        add_test(NAME cact-windows-auth COMMAND cact-windows-auth-test -platform offscreen)
+        set_tests_properties(cact-windows-auth PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QUICK_BACKEND=software")
+    else()
+        find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            set(auth_python "${Python3_EXECUTABLE}")
+        endif()
+    endif()
+    if(auth_python)
+        add_test(NAME cact-openai-connection COMMAND "${auth_python}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/openai_connection_test.py")
         set_tests_properties(cact-openai-connection PROPERTIES TIMEOUT 25)
     endif()

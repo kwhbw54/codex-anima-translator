@@ -18,6 +18,12 @@ Windows版はWindows 11 x64向けに試用中です。翻訳はChatGPT連携を�
 
 サポートには必要なエラー行だけを共有してください。認証リンク、認証コード、トークン、アカウント情報は共有しないでください。ブラウザーだけに表示され、CACTに返らなかったエラーはログに記録できません。
 
+### Windows x64で認証機能をビルドする
+
+Windows CIと同じ構成でビルドするには、CMakeに `-DCACT_BUILD_CHATGPT_PROTOTYPE=ON -DCACT_BUNDLE_WINDOWS_AUTH=ON` を指定します。初回ビルドで組み込み版Python、PyJWT、cryptographyと依存パッケージを取得し、[固定したSHA-256](cmake/windows_auth.cmake)を照合して実行ファイル横の `python` に展開します。認証に使うのはこのフォルダーの `python.exe` です。自動取得は既定でオフです。既存の配布用Pythonを使う場合はオフのまま配置してください。
+
+ビルド先が `build/windows` の場合、`ctest --test-dir build/windows -R "^cact-(openai-connection|windows-auth.*)$" --output-on-failure` で、署名検証、Windows DPAPIによる保存と復元、Qtの認証画面とローカルのコールバックを確認できます。テストは合成データで動作します。実際のプランで翻訳できるかは、上記の接続テストで確認してください。
+
 ## WindowsとLinuxのオーバーレイ操作
 
 WindowsとLinuxのX11・XWayland環境では、チャットの上に「移動」「履歴」「送信用翻訳」が並びます。「移動」はドラッグして位置を変更します。「履歴」で過去の発言をスクロールし、「通常表示」で新着に戻ります。保存を有効にしている場合は過去のログも参照できます。Windowsでは起動オプション `--chat-log` で公開チャットを保存できます。
