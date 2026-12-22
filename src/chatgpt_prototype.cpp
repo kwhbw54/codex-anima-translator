@@ -185,7 +185,7 @@ int main(int argc, char *argv[])
     if (connectionTest) {
         qCInfo(cact::activityLog, "CACT ChatGPT connection test profile started");
     }
-    qCInfo(cact::activityLog, "CACT ChatGPT prototype started (input: %s)", demo ? "synthetic" : "Npcap");
+    qCInfo(cact::activityLog, "CACT ChatGPT prototype started (input: %s, OAuth: 2)", demo ? "synthetic" : "Npcap");
     const auto error = cact::initializeChatRules(profile.filePath(QStringLiteral("chat-translation.json")), true);
     if (!error.isEmpty()) {
         qCWarning(cact::activityLog, "Using bundled chat rules");

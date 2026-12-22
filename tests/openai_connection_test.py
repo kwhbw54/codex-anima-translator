@@ -74,6 +74,109 @@ class OpenAiConnectionTest(unittest.TestCase):
         verify.assert_called_once_with("synthetic-id", client_id, options["nonce"])
         self.assertEqual(profile["subject"], "synthetic-subject")
 
+    def test_invalid_grant_starts_a_fresh_browser_flow_with_the_issued_client(self):
+        issued = "oaiapp_synthetic"
+        host = "urn:uuid:07071dd1-431a-4802-ba20-0e4391d0a123"
+        rejected = connection.ConnectionError("sign_in_again", http_status=400, diagnostic={
+            "error_code": "invalid_grant", "response_body": {"error": "invalid_grant"}, "request_id": "req_first"})
+        tokens = {"id_token": "synthetic-id", "scope": connection.SCOPES, "access_token": "synthetic-access",
+                  "refresh_token": "synthetic-refresh", "token_type": "Bearer", "expires_in": 3600}
+        requests, callbacks, events = [], [], []
+
+        def callback(url):
+            with build_opener(ProxyHandler({})).open(url, timeout=2) as response:
+                self.assertEqual(response.status, 200)
+
+        def handle(**event):
+            if "browser" not in event:
+                events.append(event)
+                return
+            params = {k: v[0] for k, v in parse_qs(urlsplit(event["browser"]).query).items()}
+            requests.append(params)
+            fields = {"code": f"synthetic-code-{len(requests)}", "state": params["state"]}
+            if len(requests) == 1:
+                self.assertEqual(event["registration"], "new")
+                fields["client_id"] = issued
+            else:
+                self.assertEqual(event["registration"], "retry")
+            callbacks.append(worker.submit(callback, params["redirect_uri"] + "?" + urlencode(fields)))
+
+        with ThreadPoolExecutor(max_workers=1) as worker, ExitStack() as patches:
+            patches.enter_context(mock.patch.object(connection, "LOGIN_TIMEOUT", 4))
+            patches.enter_context(mock.patch.object(connection, "emit", side_effect=handle))
+            exchange = patches.enter_context(mock.patch.object(connection, "read_json", side_effect=[rejected, tokens]))
+            verify = patches.enter_context(mock.patch.object(
+                connection, "verified_identity", return_value={"sub": "synthetic-subject"}))
+            self.assertEqual(connection.authorization(None, host)["client_id"], issued)
+            for task in callbacks:
+                task.result()
+        first, second = requests
+        self.assertEqual(first["client_id"], connection.DYNAMIC_CLIENT)
+        self.assertEqual(second["client_id"], issued)
+        self.assertNotIn("agent_name_hint", second)
+        self.assertEqual(first["ext_agent_host_id"], second["ext_agent_host_id"])
+        for key in ("state", "nonce", "code_challenge"):
+            self.assertNotEqual(first[key], second[key])
+        self.assertEqual(exchange.call_count, 2)
+        for i, options in enumerate(requests):
+            fields = exchange.call_args_list[i].kwargs["fields"]
+            self.assertEqual(fields["client_id"], issued)
+            self.assertEqual(fields["redirect_uri"], options["redirect_uri"])
+            self.assertEqual(fields["resource"], options["resource"])
+            self.assertEqual(fields["code"], f"synthetic-code-{i + 1}")
+            digest = hashlib.sha256(fields["code_verifier"].encode("ascii")).digest()
+            self.assertEqual(base64.urlsafe_b64encode(digest).decode().rstrip("="), options["code_challenge"])
+        verify.assert_called_once_with("synthetic-id", issued, second["nonce"])
+        self.assertEqual([e["progress"] for e in events], ["callback_received", "authorization_retry", "callback_received"])
+        self.assertEqual(events[1]["stage"], "token_exchange")
+        self.assertEqual(events[1]["diagnostic"]["attempt"], 1)
+        self.assertEqual(events[1]["diagnostic"]["request_id"], "req_first")
+        self.assertNotIn("synthetic-code", json.dumps(events))
+
+    def test_retry_is_bounded_and_only_for_rejected_authorization_codes(self):
+        for status, code, attempts in [(400, "invalid_grant", 2), (400, "invalid_client", 1),
+                                       (403, "subscription_sharing_user_not_eligible", 1), (500, "invalid_grant", 1)]:
+            errors = [connection.ConnectionError("http_error", http_status=status,
+                                                  diagnostic={"error_code": code}) for _ in range(attempts)]
+            with self.subTest(status=status, code=code), ExitStack() as patches:
+                authorize = patches.enter_context(mock.patch.object(
+                    connection, "request_authorization_code", return_value=("issued", "nonce", {})))
+                patches.enter_context(mock.patch.object(connection, "read_json", side_effect=errors))
+                events = patches.enter_context(mock.patch.object(connection, "emit"))
+                with self.assertRaises(connection.ConnectionError) as failed:
+                    connection.authorization("issued", "host", request_plan_consent=True)
+                self.assertEqual(authorize.call_count, attempts)
+                self.assertEqual(events.call_count, attempts - 1)
+                self.assertEqual(failed.exception.diagnostic["attempt"], attempts)
+                self.assertEqual(failed.exception.stage, "token_exchange")
+                authorize.assert_called_with("issued", "host", request_plan_consent=True, retry=attempts == 2,
+                                             id_token_hint=None)
+
+    def test_new_account_uses_separate_protected_record_and_keeps_verified_identity(self):
+        directory = Path("/synthetic-profile")
+        slot = "plan-" + "a" * 32
+        profile = {"client_id": "issued", "subject": "synthetic-subject", "scope": "openid"}
+        with ExitStack() as patches:
+            keyring = patches.enter_context(mock.patch.object(connection, "keyring", return_value=b""))
+            events = patches.enter_context(mock.patch.object(connection, "emit"))
+            patches.enter_context(mock.patch.object(connection, "host_id", return_value="host"))
+            authorize = patches.enter_context(mock.patch.object(connection, "authorization", return_value=profile))
+            with self.assertRaisesRegex(connection.ConnectionError, "invalid_response"):
+                connection.plan(directory, True, "../plan")
+            keyring.assert_not_called()
+            with self.assertRaisesRegex(connection.ConnectionError, "plan_permission_missing"):
+                connection.plan(directory, True, slot)
+            authorize.assert_called_once_with(None, "host", request_plan_consent=False, id_token_hint=None)
+            self.assertEqual(keyring.call_args_list, [mock.call("lookup", directory, slot),
+                                                     mock.call("store", directory, slot, json.dumps(profile).encode())])
+            events.assert_called_once_with(progress="registration_saved")
+            keyring.reset_mock()
+            keyring.return_value = json.dumps(profile)
+            authorize.return_value = {**profile, "subject": "unexpected"}
+            with self.assertRaisesRegex(connection.ConnectionError, "invalid_identity"):
+                connection.plan(directory, True, slot)
+            keyring.assert_called_once_with("lookup", directory, slot)
+
     def test_renewal_saves_replacement_even_if_model_catalog_is_unavailable(self):
         profile = {"client_id": "oaiapp_synthetic", "access_token": "expired-access", "scope": connection.SCOPES,
                    "refresh_token": "old-refresh", "expires_at": 0}
@@ -208,6 +311,7 @@ class OpenAiConnectionTest(unittest.TestCase):
                         params = {key: values[0] for key, values in parse_qs(urlsplit(event["browser"]).query).items()}
                         self.assertEqual(params["client_id"], existing or connection.DYNAMIC_CLIENT)
                         self.assertEqual(event["registration"], "saved" if existing else "new")
+                        self.assertEqual(params.get("id_token_hint"), "synthetic-hint" if existing else None)
                         fields = {"state": params["state"], "error": "access_denied",
                                   "error_reason": "3p_login_workspace_scope_denied",
                                   "request_id": "req_synthetic_workspace"}
@@ -222,7 +326,7 @@ class OpenAiConnectionTest(unittest.TestCase):
                             mock.patch.object(connection, "emit", side_effect=emit_event), \
                             mock.patch.object(connection, "read_json") as https:
                         with self.assertRaisesRegex(connection.ConnectionError, "^workspace_access_denied$") as failed:
-                            connection.authorization(existing, "synthetic-host")
+                            connection.authorization(existing, "synthetic-host", id_token_hint="synthetic-hint" if existing else None)
                     callbacks[0].result(timeout=3)
                     https.assert_not_called()
                     self.assertEqual(failed.exception.stage, "callback")
@@ -231,7 +335,8 @@ class OpenAiConnectionTest(unittest.TestCase):
 
     def test_keeps_verified_registration_without_plan_permission(self):
         directory = Path("/synthetic-profile")
-        profile = {"client_id": "oaiapp_synthetic", "subject": "synthetic-subject", "scope": "openid profile email"}
+        profile = {"client_id": "oaiapp_synthetic", "subject": "synthetic-subject", "scope": "openid profile email",
+                   "id_token": "synthetic-hint"}
         with mock.patch.object(connection, "keyring", side_effect=[b"", b""]) as keyring, \
                 mock.patch.object(connection, "host_id", return_value="synthetic-host"), \
                 mock.patch.object(connection, "authorization", return_value=profile), \
@@ -246,7 +351,8 @@ class OpenAiConnectionTest(unittest.TestCase):
                 mock.patch.object(connection, "authorization", return_value=profile) as authorize:
             with self.assertRaisesRegex(connection.ConnectionError, "^plan_permission_missing$"):
                 connection.plan(directory, True)
-        authorize.assert_called_once_with(profile["client_id"], "synthetic-host", request_plan_consent=True)
+        authorize.assert_called_once_with(profile["client_id"], "synthetic-host", request_plan_consent=True,
+                                          id_token_hint="synthetic-hint")
 
 
 if __name__ == "__main__":

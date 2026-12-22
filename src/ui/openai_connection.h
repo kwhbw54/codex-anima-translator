@@ -18,6 +18,8 @@ class OpenAiConnection final : public QObject {
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
     Q_PROPERTY(bool canRemember READ canRemember CONSTANT)
     Q_PROPERTY(bool chatGptOnly READ chatGptOnly CONSTANT)
+    Q_PROPERTY(QStringList accountNames READ accountNames NOTIFY changed)
+    Q_PROPERTY(int activeAccountIndex READ activeAccountIndex NOTIFY changed)
     Q_PROPERTY(bool privateChatTranslationEnabled READ privateChatTranslationEnabled WRITE setPrivateChatTranslationEnabled
                NOTIFY privateChatTranslationChanged)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -37,6 +39,8 @@ public:
     [[nodiscard]] bool connected() const { return backend_.isAvailable(); }
     [[nodiscard]] bool canRemember() const { return canRemember_; }
     [[nodiscard]] bool chatGptOnly() const { return chatGptOnly_; }
+    [[nodiscard]] QStringList accountNames() const;
+    [[nodiscard]] int activeAccountIndex() const { return static_cast<int>(accounts_.indexOf(activeAccount_)); }
     [[nodiscard]] bool privateChatTranslationEnabled() const { return privateChatTranslationEnabled_; }
     void setPrivateChatTranslationEnabled(bool enabled);
     [[nodiscard]] QString status() const { return status_; }
@@ -46,6 +50,8 @@ public:
     void restore(bool requested, const QByteArray &environmentKey);
 
     Q_INVOKABLE void signIn();
+    Q_INVOKABLE void signInAnotherAccount();
+    Q_INVOKABLE void signInSavedAccount(int index);
     Q_INVOKABLE void cancelSignIn();
     Q_INVOKABLE void copySignInLink();
     Q_INVOKABLE void openSignInLink();
@@ -64,7 +70,8 @@ private:
     enum class Operation { Idle, SignIn, RestorePlan, RestoreKey, SaveKey, RefreshPlan };
     struct ModelChoice { QString slug; QString name; };
 
-    void start(Operation operation, const QString &command, const QByteArray &input = {});
+    void start(Operation operation, const QString &command, const QByteArray &input = {}, const QString &account = {});
+    void rememberRegistration();
     void openBrowser(const QUrl &url);
     void readHelperOutput();
     void finish(bool succeeded);
@@ -87,6 +94,9 @@ private:
     QJsonObject result_;
     QUrl signInUrl_;
     QString status_;
+    QStringList accounts_{QStringLiteral("plan")};
+    QString activeAccount_ = QStringLiteral("plan");
+    QString pendingAccount_;
     QString signedInEmail_;
     QList<ModelChoice> models_;
     int selectedModelIndex_ = -1;

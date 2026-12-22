@@ -47,7 +47,8 @@ jobs:
         shell: msys2 {0}
         run: |
           sdk_include=$(cygpath -m "$PWD/build/npcap-sdk/Include")
-          python_executable=$(cygpath -m "$(command -v python)")
+          python_executable=$(cygpath -m /ucrt64/bin/python.exe)
+          test -x /ucrt64/bin/python.exe
           cmake -S . -B build/windows -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=ON \
@@ -58,4 +59,6 @@ jobs:
 
       - name: Run Windows tests
         shell: msys2 {0}
-        run: ctest --test-dir build/windows --output-on-failure --no-tests=error
+        run: |
+          ctest --test-dir build/windows -R '^cact-openai-connection$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -E '^cact-openai-connection$' --output-on-failure --no-tests=error
