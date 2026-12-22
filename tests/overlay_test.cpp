@@ -1722,6 +1722,9 @@ print(json.dumps({"provider": "chatgpt", "token": "synthetic-plan-token",
     QCOMPARE(helper.write(script), script.size());
     helper.close();
     cact::OpenAiConnection connection(profile.path(), helper.fileName());
+    if (!connection.canRemember()) {
+        QSKIP("No credential helper available");
+    }
     QSignalSpy prompt(&connection, &cact::OpenAiConnection::connectionRequested);
     connection.restore(true, {});
     QVERIFY(connection.restoring());
