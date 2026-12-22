@@ -8,8 +8,13 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network Quick Sql)
+# The optional foreground launcher is never run by the build or at application startup.
+set(CACT_LLAMA_ARGS "-hf tencent/Hy-MT3-1.8B-GGUF:Q4_K_M --alias hy-mt3 --host 127.0.0.1 --port 18080 --device none -ngl 0 -t 2 -tb 2 -c 2048 -np 1 --poll 0 --no-webui")
 if(NOT WIN32)
     configure_file(tools/openai_connection.py cact-openai-connection.py COPYONLY)
+    configure_file(tools/CACT-Local-LLM.sh.in CACT-Local-LLM.sh
+        FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
+        @ONLY NEWLINE_STYLE LF)
 endif()
 
 add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
@@ -30,6 +35,7 @@ add_library(cact_translation STATIC
     src/cloud_translation_prompt.cpp
     src/diagnostic_log.cpp
     src/gemini_translation.cpp
+    src/local_chat.cpp
     src/openai_translation.cpp
     src/translation_backend.h
     src/translation_http.cpp
@@ -47,6 +53,7 @@ add_library(cact_overlay_ui OBJECT
     src/ui/chat_history.h
     src/ui/chat_log.cpp
     src/ui/chat_translation.cpp
+    src/ui/local_model.cpp
     src/ui/openai_connection.cpp
     src/ui/outgoing_translation.cpp
     src/ui/outgoing_translation.h
@@ -79,7 +86,7 @@ if(NOT WIN32)
     target_link_libraries(cact-overlay PRIVATE cact_overlay_ui)
 endif()
 
-option(CACT_BUILD_CHATGPT_PROTOTYPE "Build the ChatGPT-only Windows overlay prototype" ${WIN32})
+option(CACT_BUILD_CHATGPT_PROTOTYPE "Build the Windows overlay prototype" ${WIN32})
 if(CACT_BUILD_CHATGPT_PROTOTYPE)
     add_executable(cact-chatgpt-prototype WIN32 src/chatgpt_prototype.cpp)
     target_link_libraries(cact-chatgpt-prototype PRIVATE cact_overlay_ui)
@@ -92,6 +99,9 @@ if(CACT_BUILD_CHATGPT_PROTOTYPE)
         set(cact_windows_dir "$<TARGET_FILE_DIR:cact-chatgpt-prototype>")
         file(GENERATE OUTPUT "${cact_windows_dir}/CACT-ChatGPT-Test.cmd"
             INPUT tools/CACT-ChatGPT-Test.cmd NEWLINE_STYLE CRLF)
+        configure_file(tools/CACT-Local-LLM.cmd.in CACT-Local-LLM.cmd.configured @ONLY)
+        file(GENERATE OUTPUT "${cact_windows_dir}/CACT-Local-LLM.cmd"
+            INPUT "${CMAKE_CURRENT_BINARY_DIR}/CACT-Local-LLM.cmd.configured" NEWLINE_STYLE CRLF)
         file(GENERATE OUTPUT "${cact_windows_dir}/cact-openai-connection.py" INPUT tools/openai_connection.py)
 
         option(CACT_BUNDLE_WINDOWS_AUTH "Fetch and stage the Windows x64 ChatGPT authentication runtime" OFF)
@@ -144,6 +154,11 @@ if(BUILD_TESTING)
     target_link_libraries(cact-gemini-translation-test PRIVATE cact_overlay_ui Qt6::Test)
     add_test(NAME cact-gemini-translation COMMAND cact-gemini-translation-test)
     set_tests_properties(cact-gemini-translation PROPERTIES TIMEOUT 30)
+
+    add_executable(cact-local-chat-test tests/local_chat_test.cpp)
+    target_link_libraries(cact-local-chat-test PRIVATE cact_overlay_ui Qt6::Test)
+    add_test(NAME cact-local-chat COMMAND cact-local-chat-test)
+    set_tests_properties(cact-local-chat PROPERTIES TIMEOUT 30)
 
     if(NOT WIN32 AND X11_FOUND)
         find_program(CACT_XVFB_RUN xvfb-run)
