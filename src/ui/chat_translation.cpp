@@ -216,7 +216,7 @@ const auto optionalPartySizePattern = QStringLiteral(
     R"((?:\h*(?<%1open>\()?\h*(?<%1present>0|[1-9][0-9]?)\h*/\h*(?<%1capacity>[1-9][0-9]?)(?(%1open)\h*\)))?)");
 const auto optionalPartySize = optionalPartySizePattern.arg(QString{});
 const auto koreanRecruitmentClass =
-    QStringLiteral(R"((?:검투|저격|무희|기도|추적|수호(?:병)?|학자|속사(?:수)?|주술(?:사)?|암흑\h*성기사))");
+    QStringLiteral(R"((?:검투|저격|무희|기도|추적|수호(?:병)?|학자|속사(?:수)?|주술(?:사)?|암흑\h*성기사|아인|전투술사|전술))");
 const auto koreanRecruitmentClassList =
     QStringLiteral(R"(%1(?:(?:\h*[/,·]\h*|\h+)%1){0,5})").arg(koreanRecruitmentClass);
 
@@ -235,8 +235,17 @@ QStringView recruitmentClassLabel(QStringView name)
         name = u"주술사";
     } else if (name.startsWith(u"암흑")) {
         name = u"암흑성기사";
+    } else if (name == u"전술") {
+        name = u"전투술사";
     }
-    return koreanChatLabel(name);
+    if (const auto label = koreanChatLabel(name); !label.isEmpty()) {
+        return label;
+    }
+    // Older editable profiles do not yet have these recruitment terms.
+    if (name == u"아인") {
+        return u"アイン";
+    }
+    return name == u"전투술사" ? u"戦闘術士" : QStringView{};
 }
 
 QStringList recruitmentClassLabels(const QString &classes)
@@ -519,6 +528,48 @@ QString translateLevelPrefixedRecruitment(const QString &message, const TermDict
     return text;
 }
 
+QString translateShortKoreanRecruitment(const QString &message, const TermDictionary *dictionary)
+{
+    // Only interpret bare numbers or 분 as headcounts in a complete recruitment notice.
+    static const QRegularExpression syntax(QStringLiteral(
+        R"(\A(?<dungeon>[가-힣]{2,6})\h+(?:(?<easy>쉬움)\h+아무나\h*)"
+        R"(|(?:(?<coin>동전\h*퀘(?:스트)?)\h+)?(?:(?:가실|갈)\h*)?)"
+        R"((?:(?<classes>%1)|(?<role>%2))\h*제외\h*(?:아무나\h*)?))"
+        R"((?<needed>%3)(?(easy)(?:\h*[분명])?|\h*[분명])(?:\h*(?:이[요여]|%4))?%5[\h.!?~〜]*\z)")
+        .arg(koreanRecruitmentClassList, koreanRecruitmentRolePattern(), KoreanRecruitmentHeadcount,
+             KoreanRecruitmentInvitation, optionalPartySize));
+    const auto match = syntax.match(message);
+    if (!match.hasMatch()) {
+        return {};
+    }
+    const auto name = match.capturedView(u"dungeon");
+    const bool coin = match.capturedStart(u"coin") >= 0;
+    const bool easy = match.capturedStart(u"easy") >= 0;
+    auto dungeon = koreanDungeonName(name);
+    if (!dungeon.term && coin && name == u"미로") {
+        dungeon = koreanDungeonName(u"덩굴미로");
+    }
+    const auto needed = koreanCount(match.capturedView(u"needed"));
+    if (!dungeon.term || (easy && dungeon.hard) || !needed || *needed <= 0) {
+        return {};
+    }
+    auto text = recruitmentDungeonLabel(dictionary, dungeon);
+    if (easy) {
+        text += QStringLiteral("（イージー）、誰でも参加可、");
+    } else {
+        const auto role = match.capturedView(u"role");
+        const auto excluded = role.isEmpty() ? recruitmentClassLabels(match.captured(u"classes"))
+                                             : QStringList{recruitmentRoleLabel(role).toString()};
+        if (excluded.isEmpty() || excluded.contains(QString{})) {
+            return {};
+        }
+        text += coin ? QStringLiteral("のコインクエスト、") : QStringLiteral("、");
+        text += excluded.join(u'・') + QStringLiteral("以外で");
+    }
+    text += QStringLiteral("あと%1人募集").arg(*needed);
+    return addRecruitmentPartySize(text, match.capturedView(u"present"), match.capturedView(u"capacity"), *needed);
+}
+
 QString translateOpenRecruitment(const QString &message, const TermDictionary *dictionary,
                                  DungeonAliasObservation *observation)
 {
@@ -701,7 +752,7 @@ QString translateKoreanDungeonTour(const QString &message, const TermDictionary 
         R"(\h*dun(?:geon)?s?(?(dunBracket)\h*\])(?:\h+(?<contact>%5))?)"
         R"((?:\h+(?:(?<only>only)\h+)?(?<englishRoles>%3(?:(?:\h*[/,+]\h*|\h+)%3){0,3}))?)?)"
         R"([\h.!?~〜]*%1(?(present)(?(open)|\h*\)?))(?:(?:\h*/{1,2}\h*|\h+)(?:(?<repeatDungeon>%8)\h+)?)"
-        R"((?:(?<plus>\+)\h*)?(?<minimum>[1-9][0-9]{0,2})(?(plus)|\h*\+)(?:\h+(?<trailingDungeon>%8))?)"
+        R"((?:(?<plus>\+)\h*)?(?<minimum>[1-9][0-9]{0,2})(?(plus)|\h*\+)(?:\h+(?<trailingDungeon>%8|vine))?)"
         R"((?:\h+(?<repeatRoles>%3(?:(?:\h*[/,]\h*|\h+)%3){0,3}))?%9)?)"
         R"((?(contact)|(?:(?:\h*[,;.!]\h*|\h+)(?<lateContact>%5))?))"
         R"((?:\h+(?<classCheck>클래스\h*검열\h*(?:이\h*)?있습니다))?)"
@@ -747,7 +798,15 @@ QString translateKoreanDungeonTour(const QString &message, const TermDictionary 
         return {};
     }
     for (const auto alias : {match.capturedView(u"repeatDungeon"), match.capturedView(u"trailingDungeon")}) {
-        if (!alias.isEmpty() && englishDungeonName(alias) != firstDungeon) {
+        if (alias.isEmpty()) {
+            continue;
+        }
+        // "Vine" is only a shorthand when it confirms the Korean dungeon in the same notice.
+        auto repeated = englishDungeonName(alias);
+        if (!repeated.term && alias.compare(u"vine", Qt::CaseInsensitive) == 0) {
+            repeated = englishDungeonName(u"Vinemaze");
+        }
+        if (repeated != firstDungeon) {
             return {};
         }
     }
@@ -1327,6 +1386,9 @@ QString translateKoreanRecruitment(const QString &message, const TermDictionary 
     }
     if (auto restricted = translateKoreanClassRestrictedRecruitment(message, dictionary); !restricted.isEmpty()) {
         return restricted;
+    }
+    if (auto counted = translateShortKoreanRecruitment(message, dictionary); !counted.isEmpty()) {
+        return counted;
     }
     if (auto open = translateOpenRecruitment(message, dictionary, observation); !open.isEmpty()) {
         return open;
