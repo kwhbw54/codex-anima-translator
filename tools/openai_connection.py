@@ -140,7 +140,7 @@ def keyring(action, directory, kind, value=None):
     if os.name == "nt":
         return windows_keyring(action, directory, kind, value)
     attributes = ["application", "CACT", "profile", str(directory), "credential", kind]
-    label = ["--label=CACT " + ("ChatGPT account" if kind == "plan" else "OpenAI API key")] if value else []
+    label = ["--label=CACT " + ("OpenAI API key" if kind == "key" else "ChatGPT account")] if value else []
     environment = os.environ.copy()
     environment.pop("OPENAI_API_KEY", None)
     try:
@@ -215,7 +215,7 @@ def read_json(url, *, fields=None, bearer=None, limit=MAX_DOCUMENT):
         except (OSError, HTTPException):
             raw = b""
         secrets_to_redact = [value for key, value in (fields or {}).items()
-                             if key in ("code", "code_verifier", "refresh_token") and isinstance(value, str)]
+                             if key in ("code", "code_verifier", "refresh_token", "client_id") and isinstance(value, str)]
         if bearer is not None:
             secrets_to_redact.append(bearer)
         payload, truncated = diagnostic_body(raw, secrets_to_redact)
@@ -308,7 +308,7 @@ def verified_identity(value, client_id, nonce):
     return claims
 
 
-def authorization(existing_client, identifier, *, request_plan_consent=False):
+def request_authorization_code(existing_client, identifier, *, request_plan_consent, retry, id_token_hint):
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(48)
@@ -338,7 +338,8 @@ def authorization(existing_client, identifier, *, request_plan_consent=False):
             if "error" in query or "error_code" in query:
                 fields = {name: query[name][0] for name in ("error", "error_code", "error_description", "error_reason", "request_id")
                           if len(query.get(name, [])) == 1}
-                body, truncated = diagnostic_body(json.dumps(fields).encode("utf-8"), ())
+                body, truncated = diagnostic_body(json.dumps(fields).encode("utf-8"),
+                                                  (state, nonce, existing_client, id_token_hint))
                 code = fields.get("error_code") or fields.get("error", "")
                 if WORKSPACE_SCOPE_DENIED in (code, fields.get("error_reason")):
                     code = WORKSPACE_SCOPE_DENIED
@@ -384,10 +385,13 @@ def authorization(existing_client, identifier, *, request_plan_consent=False):
         }
         if not existing_client:
             options["agent_name_hint"] = "CACT"
-        elif request_plan_consent:
-            options["prompt"] = "consent"
+        else:
+            if id_token_hint:
+                options["id_token_hint"] = id_token_hint
+            if request_plan_consent:
+                options["prompt"] = "consent"
         emit(browser=ISSUER + "/api/accounts/authorize?" + urlencode(options),
-             registration="saved" if existing_client else "new")
+             registration="retry" if retry else ("saved" if existing_client else "new"))
         deadline = time.monotonic() + LOGIN_TIMEOUT
         while not completed and time.monotonic() < deadline:
             listener.handle_request()
@@ -397,11 +401,32 @@ def authorization(existing_client, identifier, *, request_plan_consent=False):
         raise completed[0]
     code, client_id = completed[0]
     emit(progress="callback_received")
-    with connection_stage("token_exchange"):
-        tokens = read_json(TOKEN_URL, fields={
-            "grant_type": "authorization_code", "client_id": client_id, "code": code,
-            "code_verifier": verifier, "redirect_uri": redirect, "resource": RESOURCE,
-        })
+    return client_id, nonce, {
+        "grant_type": "authorization_code", "client_id": client_id, "code": code,
+        "code_verifier": verifier, "redirect_uri": redirect, "resource": RESOURCE,
+    }
+
+
+def authorization(existing_client, identifier, *, request_plan_consent=False, id_token_hint=None):
+    # A rejected code is single-use. Retain only the issued client for this pending
+    # sign-in, never a registration on disk until identity validation succeeds.
+    for attempt in (1, 2):
+        client_id, nonce, fields = request_authorization_code(
+            existing_client, identifier, request_plan_consent=request_plan_consent, retry=attempt == 2,
+            id_token_hint=id_token_hint)
+        try:
+            with connection_stage("token_exchange"):
+                tokens = read_json(TOKEN_URL, fields=fields)
+            break
+        except ConnectionError as error:
+            error.diagnostic = {**(error.diagnostic or {}), "attempt": attempt}
+            if (attempt != 1 or error.http_status != 400
+                    or error.diagnostic.get("error_code") != "invalid_grant"):
+                raise
+            emit(progress="authorization_retry", error=str(error), stage=error.stage,
+                 http_status=error.http_status, diagnostic=error.diagnostic)
+            existing_client = client_id
+            del fields
     with connection_stage("identity"):
         claims = verified_identity(tokens.get("id_token"), client_id, nonce)
     with connection_stage("token_exchange"):
@@ -474,20 +499,26 @@ def list_models(token):
     return models
 
 
-def plan(directory, authenticate):
-    raw = keyring("lookup", directory, "plan")
+def plan(directory, authenticate, credential="plan"):
+    if not re.fullmatch(r"plan(?:-[0-9a-f]{32})?", credential):
+        raise ConnectionError("invalid_response", stage="profile")
+    raw = keyring("lookup", directory, credential)
     profile = json.loads(raw) if raw else {}
     if not isinstance(profile, dict):
         raise ConnectionError("invalid_response")
     if authenticate:
+        hint = profile.get("id_token") if profile.get("client_id") and profile.get("subject") else None
         connected = authorization(profile.get("client_id"), host_id(directory),
-                                  request_plan_consent="scope" in profile and not has_plan_permission(profile))
+                                  request_plan_consent="scope" in profile and not has_plan_permission(profile),
+                                  id_token_hint=hint if valid_key(hint) else None)
         if profile and connected["subject"] != profile.get("subject"):
             raise ConnectionError("invalid_identity", stage="identity")
         profile = connected
-        keyring("store", directory, "plan", json.dumps(profile).encode("utf-8"))
+        keyring("store", directory, credential, json.dumps(profile).encode("utf-8"))
+        if credential != "plan":
+            emit(progress="registration_saved")
     elif not profile:
-        raise ConnectionError("no_key")
+        raise ConnectionError("no_key", stage="profile")
     if "scope" in profile and not has_plan_permission(profile):
         raise ConnectionError("plan_permission_missing", stage="permissions")
     if not authenticate and epoch() >= refresh_time(profile):
@@ -502,7 +533,7 @@ def plan(directory, authenticate):
             except ConnectionError as error:
                 if str(error) == "sign_in_again":
                     registration = {key: profile[key] for key in ("client_id", "subject", "email") if key in profile}
-                    keyring("store", directory, "plan", json.dumps(registration).encode("utf-8"))
+                    keyring("store", directory, credential, json.dumps(registration).encode("utf-8"))
                 raise
             try:
                 profile = finalized(refreshed, profile)
@@ -510,10 +541,10 @@ def plan(directory, authenticate):
                 if str(error) == "plan_permission_missing":
                     identity = {key: profile[key] for key in ("client_id", "subject", "email", "id_token") if key in profile}
                     identity["scope"] = refreshed.get("scope", "")
-                    keyring("store", directory, "plan", json.dumps(identity).encode("utf-8"))
+                    keyring("store", directory, credential, json.dumps(identity).encode("utf-8"))
                 raise
         # A successful refresh invalidates the old token. Save its replacement before listing models.
-        keyring("store", directory, "plan", json.dumps(profile).encode("utf-8"))
+        keyring("store", directory, credential, json.dumps(profile).encode("utf-8"))
     elif profile.get("expires_at", 0) <= epoch():
         raise ConnectionError("refresh_wait", stage="token_refresh", retry_at=refresh_time(profile))
     if not has_plan_permission(profile) or not valid_key(profile.get("access_token")):
@@ -525,9 +556,11 @@ def plan(directory, authenticate):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("sign-in", "load-plan", "load-key", "save-key"):
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in ("sign-in", "load-plan", "load-key", "save-key"):
         return 2
-    action, path = sys.argv[1:]
+    action, path = sys.argv[1:3]
+    if len(sys.argv) == 4 and action not in ("sign-in", "load-plan"):
+        return 2
     directory = Path(path).resolve()
     try:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -540,7 +573,7 @@ def main():
             else:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if action in ("sign-in", "load-plan"):
-                plan(directory, action == "sign-in")
+                plan(directory, action == "sign-in", sys.argv[3] if len(sys.argv) == 4 else "plan")
             elif action == "save-key":
                 key = sys.stdin.buffer.read(2049).decode("ascii")
                 if not valid_key(key, 2048):

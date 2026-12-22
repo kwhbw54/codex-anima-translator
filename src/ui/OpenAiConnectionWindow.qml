@@ -12,9 +12,9 @@ ApplicationWindow {
 
     title: qsTr("CACT · ChatGPT連携")
     width: 500
-    height: 370
+    height: root.connection.chatGptOnly ? 445 : 370
     minimumWidth: 440
-    minimumHeight: 350
+    minimumHeight: root.connection.chatGptOnly ? 420 : 350
     flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
     onClosing: apiKey.clear()
 
@@ -33,16 +33,41 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: root.connection.chatGptOnly && root.connection.accountNames.length > 1 && !root.connection.signingIn
+
+            Label { text: qsTr("連携先") }
+            ComboBox {
+                objectName: "chatGptAccountPicker"
+                Accessible.name: qsTr("登録済みのアカウントで再認証")
+                Layout.fillWidth: true
+                enabled: !root.connection.busy && !root.connection.testingTranslation
+                model: root.connection.accountNames
+                currentIndex: root.connection.activeAccountIndex
+                onActivated: index => root.connection.signInSavedAccount(index)
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            spacing: 6
             visible: !root.connection.signingIn
 
             Button {
                 objectName: "continueWithChatGpt"
                 text: qsTr("ChatGPTで続ける")
-                enabled: !root.connection.busy && root.connection.canRemember
+                enabled: !root.connection.busy && root.connection.canRemember && !root.connection.testingTranslation
                 onClicked: root.connection.signIn()
             }
             Button {
-                text: qsTr("ChatGPTの利用状況")
+                objectName: "addChatGptAccount"
+                text: qsTr("別のアカウントで連携")
+                visible: root.connection.chatGptOnly
+                enabled: !root.connection.busy && root.connection.canRemember && !root.connection.testingTranslation
+                onClicked: root.connection.signInAnotherAccount()
+            }
+            Button {
+                text: root.connection.chatGptOnly ? qsTr("利用状況") : qsTr("ChatGPTの利用状況")
                 onClicked: root.connection.openUsagePage()
             }
         }

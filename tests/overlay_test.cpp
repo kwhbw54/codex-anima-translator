@@ -114,6 +114,7 @@ private slots:
     void previewsWindowsGameDraftBeforePasting();
     void removesOverlayBackgroundAtMinimumOpacity();
     void opensChatGptConnectionFromOverlaySettings();
+    void retriesRejectedChatGptCodeAndSeparatesAccounts();
     void savesPrivateChatTranslationPreference();
     void restoresWindowPreferences();
     void migratesLegacyWindowPreferences();
@@ -1711,7 +1712,7 @@ import time
 
 if sys.argv[1] == 'sign-in':
     print(json.dumps({'browser': 'https://example.invalid/api/accounts/authorize?state=synthetic'}), flush=True)
-    print(json.dumps({'browser': 'https://auth.openai.com/api/accounts/authorize?state=synthetic'}), flush=True)
+    print(json.dumps({'browser': 'https://auth.openai.com/api/accounts/authorize?state=synthetic&id_token_hint=synthetic-hint&login_hint=simulated'}), flush=True)
     approved = Path(sys.argv[2]) / 'approved'
     deadline = time.monotonic() + 8
     while not approved.exists():
@@ -1771,7 +1772,7 @@ print(json.dumps({'provider': 'chatgpt', 'token': 'synthetic-plan-token',
     QCOMPARE(QGuiApplication::clipboard()->text(), expectedUrl);
     QVERIFY(browserUrl_.isEmpty());
     click(*dialog, *openLink);
-    QCOMPARE(browserUrl_, QUrl(expectedUrl));
+    QCOMPARE(browserUrl_, QUrl(expectedUrl + QStringLiteral("&id_token_hint=synthetic-hint&login_hint=simulated")));
 
     QFile approval(directory.filePath(QStringLiteral("approved")));
     QVERIFY(approval.open(QIODevice::WriteOnly));
@@ -1817,6 +1818,7 @@ print(json.dumps({'provider': 'chatgpt', 'token': 'synthetic-plan-token',
     QVERIFY(log.open(QIODevice::ReadOnly));
     const auto contents = log.readAll();
     QVERIFY(!contents.contains("synthetic-plan-token"));
+    QVERIFY(!contents.contains("synthetic-hint"));
     const auto lines = contents.split('\n');
     const auto record = std::ranges::find_if(lines, [](const QByteArray &line) {
         return line.contains("\"request_id\":\"req_synthetic\"");
@@ -1826,6 +1828,113 @@ print(json.dumps({'provider': 'chatgpt', 'token': 'synthetic-plan-token',
     QVERIFY(record->contains("\"error_code\":\"access_denied\""));
     QVERIFY(record->contains("\"http_status\":403"));
     QVERIFY(record->contains("end-of-response"));
+}
+
+void OverlayTest::retriesRejectedChatGptCodeAndSeparatesAccounts()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto logPath = directory.filePath(QStringLiteral("cact.log"));
+    cact::DiagnosticLog diagnostics(logPath);
+    QVERIFY(diagnostics.isEnabled());
+    const auto path = directory.filePath(QStringLiteral("cact-openai-test.py"));
+    QFile helper(path);
+    QVERIFY(helper.open(QIODevice::WriteOnly));
+    const auto script = QByteArrayLiteral(R"PY(import json, sys, time
+from pathlib import Path
+root = Path(sys.argv[2])
+slot = sys.argv[3] if len(sys.argv) > 3 else 'plan'
+def emit(**fields):
+    print(json.dumps(fields), flush=True)
+if sys.argv[1] == 'sign-in' and slot != 'plan':
+    if (root / 'saved').exists():
+        assert (root / 'saved').read_text() == slot
+    else:
+        emit(browser='https://auth.openai.com/api/accounts/authorize?state=first', registration='new')
+        emit(progress='callback_received')
+        failure = dict(error='sign_in_again', stage='token_exchange', http_status=400,
+                       diagnostic=dict(error_code='invalid_grant', response_body={'error': 'invalid_grant'},
+                                       attempt=1, request_id='req_first'))
+        emit(progress='authorization_retry', **failure)
+        emit(browser='https://auth.openai.com/api/accounts/authorize?state=fresh', registration='retry')
+        deadline = time.monotonic() + 8
+        while not (root / 'approved').exists():
+            if time.monotonic() >= deadline:
+                sys.exit(1)
+            time.sleep(0.02)
+        emit(progress='callback_received')
+        if not (root / 'allow').exists():
+            failure['diagnostic'].update(request_id='req_second', attempt=2)
+            emit(**failure)
+            sys.exit(1)
+        (root / 'saved').write_text(slot)
+    emit(progress='registration_saved')
+elif sys.argv[1] == 'load-plan':
+    assert (root / 'saved').read_text() == slot
+emit(provider='chatgpt', token='synthetic-plan-token', expires_at=int(time.time()) + 3600,
+     models=[dict(slug='gpt-6-luna', display_name='First'), dict(slug='gpt-6.2-sol', display_name='Second')])
+)PY");
+    QCOMPARE(helper.write(script), script.size());
+    helper.close();
+    cact::OpenAiConnection connection(directory.path(), path, nullptr, true);
+    if (!connection.canRemember()) {
+        QSKIP("No credential helper available");
+    }
+    connection.signIn();
+    QTRY_VERIFY(connection.connected());
+    connection.selectModel(1);
+    connection.setPrivateChatTranslationEnabled(true);
+    cact::ChatHistory history;
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history, {}, false, nullptr, 0, &connection);
+    manager.showOpenAiConnection();
+    auto *dialog = manager.findChild<QQuickWindow *>(QStringLiteral("openAiConnectionWindow"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->isExposed());
+    auto *add = dialog->findChild<QQuickItem *>(QStringLiteral("addChatGptAccount"));
+    auto *picker = dialog->findChild<QQuickItem *>(QStringLiteral("chatGptAccountPicker"));
+    QVERIFY(add && add->isVisible() && picker && !picker->isVisible());
+    click(*dialog, *add);
+    QTRY_VERIFY(connection.status().contains(QStringLiteral("新しいリンク")));
+    QVERIFY(connection.signInLinkReady());
+    connection.copySignInLink();
+    QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("https://auth.openai.com/api/accounts/authorize?state=fresh"));
+    QFile approval(directory.filePath(QStringLiteral("approved")));
+    QVERIFY(approval.open(QIODevice::WriteOnly));
+    approval.close();
+    QTRY_VERIFY(!connection.busy());
+    QVERIFY(connection.status().contains(QStringLiteral("invalid_grant")));
+    QVERIFY(connection.status().contains(QStringLiteral("HTTP 400")));
+    QVERIFY(connection.connected());
+    QCOMPARE(connection.accountNames().size(), 1);
+    QCOMPARE(connection.selectedModelIndex(), 1);
+    QVERIFY(connection.privateChatTranslationEnabled());
+    QFile log(logPath);
+    QVERIFY(log.open(QIODevice::ReadOnly));
+    const auto body = log.readAll();
+    QVERIFY(body.contains("req_first") && body.contains("req_second"));
+    QVERIFY(body.contains("\"attempt\":1") && body.contains("\"attempt\":2"));
+    QVERIFY(body.contains("\"response_body\":{\"error\":\"invalid_grant\"}"));
+    QVERIFY(!body.contains("synthetic-plan-token") && !body.contains("state="));
+    QFile allow(directory.filePath(QStringLiteral("allow")));
+    QVERIFY(allow.open(QIODevice::WriteOnly));
+    allow.close();
+    connection.signInAnotherAccount();
+    QTRY_VERIFY(!connection.busy());
+    QCOMPARE(connection.activeAccountIndex(), 1);
+    QVERIFY(picker->isVisible());
+    QCOMPARE(connection.selectedModelIndex(), 0);
+    QVERIFY(!connection.privateChatTranslationEnabled());
+    cact::OpenAiConnection restored(directory.path(), path, nullptr, true);
+    restored.restore(true, {});
+    QTRY_VERIFY(restored.connected());
+    QCOMPARE(restored.activeAccountIndex(), 1);
+    QVERIFY(!restored.privateChatTranslationEnabled());
+    restored.signInSavedAccount(0);
+    QTRY_VERIFY(!restored.busy());
+    QCOMPARE(restored.activeAccountIndex(), 0);
+    QCOMPARE(restored.selectedModelIndex(), 1);
+    QVERIFY(restored.privateChatTranslationEnabled());
 }
 
 void OverlayTest::savesPrivateChatTranslationPreference()

@@ -12,7 +12,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QSettings>
+#include <QUuid>
+#include <QUrlQuery>
 
 #include <algorithm>
 #include <utility>
@@ -26,6 +29,27 @@ constexpr QStringView TestMessage = u"Please meet at the north gate.";
 QString settingsFile(const QString &profile)
 {
     return profile.isEmpty() ? QString{} : QDir(profile).filePath(QStringLiteral("openai.ini"));
+}
+
+QString preference(const QString &account, const QString &key)
+{
+    // Preserve the original profile and its choices on upgrade.
+    return account == u"plan" ? QStringLiteral("openai/") + key
+                              : QStringLiteral("accounts/") + account + u'/' + key;
+}
+
+void logConnectionFailure(const QJsonObject &event)
+{
+    auto diagnostic = event.value("diagnostic").toObject();
+    const auto stage = event.value("stage").toString();
+    diagnostic.insert("stage", stage.isEmpty() ? QStringLiteral("credential_helper") : stage);
+    diagnostic.insert("error", event.value("error").toString(QStringLiteral("invalid_result")));
+    const auto status = event.value("http_status").toInt();
+    if (status > 0) {
+        diagnostic.insert("http_status", status);
+    }
+    qCWarning(openAiDiagnosticLog, "OpenAI connection failed %s",
+              QJsonDocument(diagnostic).toJson(QJsonDocument::Compact).constData());
 }
 
 QString helperProgram()
@@ -51,7 +75,18 @@ OpenAiConnection::OpenAiConnection(QString profileDirectory, QString helperScrip
 {
     if (chatGptOnly_ && !profileDirectory_.isEmpty()) {
         const QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
-        privateChatTranslationEnabled_ = settings.value(QStringLiteral("openai/translatePrivateChat"), false).toBool();
+        const QRegularExpression slotPattern(QStringLiteral("\\Aplan-[0-9a-f]{32}\\z"));
+        const auto saved = settings.value(QStringLiteral("openai/accounts")).toStringList();
+        for (const auto &slot : saved) {
+            if (slotPattern.match(slot).hasMatch() && !accounts_.contains(slot)) {
+                accounts_.append(slot);
+            }
+        }
+        const auto selected = settings.value(QStringLiteral("openai/account")).toString();
+        if (accounts_.contains(selected)) {
+            activeAccount_ = selected;
+        }
+        privateChatTranslationEnabled_ = settings.value(preference(activeAccount_, QStringLiteral("translatePrivateChat")), false).toBool();
     }
     helper_.setProgram(helperProgram());
     helper_.setStandardErrorFile(QProcess::nullDevice());
@@ -179,7 +214,7 @@ void OpenAiConnection::selectModel(int index)
     selectedModelIndex_ = index;
     updatePlanStatus();
     QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("openai/model"), models_.at(index).slug);
+    settings.setValue(preference(activeAccount_, QStringLiteral("model")), models_.at(index).slug);
     settings.sync();
     if (settings.status() != QSettings::NoError) {
         status_ += tr(" 次回起動用のモデル設定は保存できませんでした。");
@@ -207,7 +242,7 @@ void OpenAiConnection::setPrivateChatTranslationEnabled(bool enabled)
     privateChatTranslationEnabled_ = enabled;
     emit privateChatTranslationChanged(enabled);
     QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("openai/translatePrivateChat"), enabled);
+    settings.setValue(preference(activeAccount_, QStringLiteral("translatePrivateChat")), enabled);
     settings.sync();
     if (settings.status() != QSettings::NoError) {
         status_ = tr("翻訳対象の変更を次回起動用に保存できませんでした。");
@@ -245,12 +280,53 @@ void OpenAiConnection::restore(bool requested, const QByteArray &environmentKey)
 
 void OpenAiConnection::signIn()
 {
+    if (testingTranslation()) {
+        return;
+    }
     if (!canRemember_) {
         status_ = tr("ChatGPTログインにはシステムのキーチェーンが必要です。");
         emit changed();
         return;
     }
     start(Operation::SignIn, QStringLiteral("sign-in"));
+}
+
+QStringList OpenAiConnection::accountNames() const
+{
+    QStringList names;
+    for (qsizetype i = 0; i < accounts_.size(); ++i) {
+        names.append(tr("登録 %1").arg(i + 1));
+    }
+    return names;
+}
+
+void OpenAiConnection::signInAnotherAccount()
+{
+    if (chatGptOnly_ && canRemember_ && !busy() && !testingTranslation()) {
+        const auto slot = QStringLiteral("plan-") + QUuid::createUuid().toString(QUuid::Id128);
+        start(Operation::SignIn, QStringLiteral("sign-in"), {}, slot);
+    }
+}
+
+void OpenAiConnection::signInSavedAccount(int index)
+{
+    if (chatGptOnly_ && canRemember_ && !testingTranslation() && index >= 0 && index < accounts_.size()) {
+        start(Operation::SignIn, QStringLiteral("sign-in"), {}, accounts_.at(index));
+    }
+}
+
+void OpenAiConnection::rememberRegistration()
+{
+    if (!chatGptOnly_ || pendingAccount_.isEmpty() || accounts_.contains(pendingAccount_)) {
+        return;
+    }
+    accounts_.append(pendingAccount_);
+    QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("openai/accounts"), accounts_);
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        qCWarning(openAiDiagnosticLog, "ChatGPT registration preference could not be saved");
+    }
 }
 
 void OpenAiConnection::cancelSignIn()
@@ -266,7 +342,14 @@ void OpenAiConnection::cancelSignIn()
 void OpenAiConnection::copySignInLink()
 {
     if (signInLinkReady()) {
-        QGuiApplication::clipboard()->setText(signInUrl_.toString(QUrl::FullyEncoded));
+        // The system browser may receive a returning-account hint. Clipboard
+        // history and sync must never receive an ID token or email address.
+        auto publicLink = signInUrl_;
+        QUrlQuery query(publicLink);
+        query.removeAllQueryItems(QStringLiteral("id_token_hint"));
+        query.removeAllQueryItems(QStringLiteral("login_hint"));
+        publicLink.setQuery(query);
+        QGuiApplication::clipboard()->setText(publicLink.toString(QUrl::FullyEncoded));
         status_ = tr("認証リンクをコピーしました。このPCのブラウザーのアドレスバーに貼り付けてください。");
         emit changed();
     }
@@ -324,12 +407,13 @@ void OpenAiConnection::useApiKey(const QString &key, bool remember)
     }
 }
 
-void OpenAiConnection::start(Operation operation, const QString &command, const QByteArray &input)
+void OpenAiConnection::start(Operation operation, const QString &command, const QByteArray &input, const QString &account)
 {
     if (busy()) {
         return;
     }
     operation_ = operation;
+    pendingAccount_ = account.isEmpty() ? activeAccount_ : account;
     canceled_ = false;
     result_ = {};
     unread_.clear();
@@ -338,7 +422,11 @@ void OpenAiConnection::start(Operation operation, const QString &command, const 
     qCInfo(activityLog, "OpenAI credential operation started (%s)", qPrintable(command));
     emit changed();
     timeout_.start(signingIn() ? 360'000 : 60'000);
-    helper_.setArguments({QStringLiteral("-B"), helperScript_, command, profileDirectory_});
+    QStringList arguments{QStringLiteral("-B"), helperScript_, command, profileDirectory_};
+    if (chatGptOnly_ && pendingAccount_ != u"plan") {
+        arguments.append(pendingAccount_);
+    }
+    helper_.setArguments(arguments);
     helper_.start();
 }
 
@@ -361,11 +449,18 @@ void OpenAiConnection::readHelperOutput()
                 !url.hasFragment()) {
                 signInUrl_ = url;
                 const auto registration = event.value("registration").toString();
-                if (registration == u"new" || registration == u"saved") {
+                if (registration == u"new" || registration == u"saved" || registration == u"retry") {
                     qCInfo(activityLog, "ChatGPT authorization link ready (registration: %s)",
-                           registration == u"new" ? "new" : "saved");
+                           qPrintable(registration));
                 }
-                status_ = tr("このPCのブラウザーでChatGPTのログインを完了してください。");
+                if (registration == u"retry") {
+                    timeout_.start(360'000);
+                    status_ = tr("認証コードを交換できませんでした。新しいリンクを開き、同じアカウントでもう一度ログインしてください。");
+                } else if (chatGptOnly_ && registration == u"saved") {
+                    status_ = tr("登録済みのアカウントでログインしてください。ワークスペースのエラーが出たら、キャンセルして「別のアカウントで連携」を選んでください。");
+                } else {
+                    status_ = tr("このPCのブラウザーでChatGPTのログインを完了してください。");
+                }
                 emit changed();
             }
         } else if (event.value("progress").toString() == u"callback_received" && signingIn() && !canceled_) {
@@ -373,6 +468,10 @@ void OpenAiConnection::readHelperOutput()
             status_ = tr("ブラウザーからの応答を受け取りました。ChatGPTとの連携を確認しています…");
             qCInfo(activityLog, "ChatGPT authorization callback received");
             emit changed();
+        } else if (event.value("progress").toString() == u"authorization_retry" && signingIn()) {
+            logConnectionFailure(event);
+        } else if (event.value("progress").toString() == u"registration_saved" && signingIn()) {
+            rememberRegistration();
         } else if (event.contains("provider") || event.contains("error")) {
             result_ = event;
         }
@@ -387,6 +486,10 @@ bool OpenAiConnection::saveProvider(const QString &provider) const
     QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
     settings.setValue(QStringLiteral("openai/enabled"), true);
     settings.setValue(QStringLiteral("openai/provider"), provider);
+    if (chatGptOnly_) {
+        settings.setValue(QStringLiteral("openai/account"), activeAccount_);
+        settings.setValue(QStringLiteral("openai/accounts"), accounts_);
+    }
     settings.sync();
     return settings.status() == QSettings::NoError;
 }
@@ -417,11 +520,20 @@ bool OpenAiConnection::applyResult(Operation operation)
             return false;
         }
         QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
-        const auto preferred = settings.value(QStringLiteral("openai/model")).toString();
+        const auto preferred = settings.value(preference(pendingAccount_, QStringLiteral("model"))).toString();
         const auto choice = std::ranges::find(std::as_const(models), preferred, &ModelChoice::slug);
         const auto index = choice == models.cend() ? 0 : static_cast<int>(choice - models.cbegin());
         if (!backend_.setChatGptSession(token, models.at(index).slug)) {
             return false;
+        }
+        if (chatGptOnly_ && pendingAccount_ != activeAccount_) {
+            rememberRegistration();
+            activeAccount_ = pendingAccount_;
+            const auto allowed = settings.value(preference(activeAccount_, QStringLiteral("translatePrivateChat")), false).toBool();
+            if (allowed != privateChatTranslationEnabled_) {
+                privateChatTranslationEnabled_ = allowed;
+                emit privateChatTranslationChanged(allowed);
+            }
         }
         models_ = std::move(models);
         selectedModelIndex_ = index;
@@ -455,6 +567,9 @@ QString OpenAiConnection::helperError() const
     const auto error = result_.value("error").toString();
     const auto stage = result_.value("stage").toString();
     if (error == u"workspace_access_denied") {
+        if (chatGptOnly_) {
+            return tr("このアカウントでは登録先のワークスペースを利用できません。連携先を確認し、別のアカウントなら「別のアカウントで連携」を選んでください。");
+        }
         return tr("OpenAIがこのアカウントのワークスペースへのアクセスを拒否しました。ブラウザーで連携先を確認してください。");
     }
     if (error == u"plan_permission_missing") {
@@ -483,6 +598,10 @@ QString OpenAiConnection::helperError() const
     }
     if (error == u"sign_in_again") {
         if (stage == u"token_exchange") {
+            const auto diagnostic = result_.value("diagnostic").toObject();
+            if (diagnostic.value("attempt").toInt() == 2 && diagnostic.value("error_code").toString() == u"invalid_grant") {
+                return tr("新しい認証コードも交換できませんでした（invalid_grant）。プランの利用可否は未確認です。cact.log を確認してください。");
+            }
             return tr("OpenAIが認証コードを受け付けませんでした。「ChatGPTで続ける」から新しい認証を開始してください。");
         }
         return tr("認証情報を更新できませんでした。「ChatGPTで続ける」から再認証してください。");
@@ -555,17 +674,14 @@ void OpenAiConnection::finish(bool succeeded)
         status_ += tr("（HTTP %1）").arg(httpStatus);
     }
     if (!canceled_) {
-        auto diagnostic = result_.value("diagnostic").toObject();
-        diagnostic.insert("stage", result_.value("stage").toString(QStringLiteral("credential_helper")));
-        diagnostic.insert("error", result_.value("error").toString(QStringLiteral("invalid_result")));
-        if (httpStatus > 0) {
-            diagnostic.insert("http_status", httpStatus);
-        }
-        qCWarning(openAiDiagnosticLog, "OpenAI connection failed %s",
-                  QJsonDocument(diagnostic).toJson(QJsonDocument::Compact).constData());
+        logConnectionFailure(result_);
     }
     if (restoring && !connected()) {
-        qCWarning(activityLog, "OpenAI fallback unavailable (credentials missing)");
+        if (chatGptOnly_) {
+            qCWarning(activityLog, "ChatGPT credential restore did not establish a connection");
+        } else {
+            qCWarning(activityLog, "OpenAI fallback unavailable (credentials missing)");
+        }
         emit connectionRequested();
     } else if (restoring) {
         status_ = tr("APIキーで連携しました。");
