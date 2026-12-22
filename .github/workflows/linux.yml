@@ -1,0 +1,53 @@
+name: Linux build and tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'dev/**'
+      - 'fix/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install Qt, X11 and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build python3 python3-pil libpcap-dev \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-qpa-plugins \
+            libqt6sql6-sqlite qml6-module-qtqml qml6-module-qtqml-models \
+            qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-window \
+            qml6-module-qtquick-controls qml6-module-qtquick-templates \
+            qml6-module-qtquick-dialogs qml6-module-qtquick-layouts \
+            libx11-dev libxext-dev libxcb1-dev libxcomposite-dev libxcb-cursor0 \
+            fonts-noto-cjk xvfb xauth
+
+      - name: Build CACT and the ChatGPT-only UI
+        run: |
+          cmake -S . -B build/linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+            -DCACT_BUILD_CHATGPT_PROTOTYPE=ON -DCACT_BUILD_SCREEN_OCR=ON \
+            -DCACT_BUILD_PACKET_PROBE=ON -DPython3_EXECUTABLE=/usr/bin/python3
+          cmake --build build/linux --parallel 4
+
+      - name: Test the X11 controls and shortcuts on a virtual display
+        run: ctest --test-dir build/linux -R '^cact-overlay-controls$' --output-on-failure --no-tests=error
+
+      - name: Test translation, history, receive and authentication
+        run: ctest --test-dir build/linux -E '^cact-overlay-controls$' --parallel 4 --output-on-failure --no-tests=error

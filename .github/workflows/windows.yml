@@ -5,11 +5,16 @@ on:
   push:
     branches:
       - main
-      - dev/windows-*
+      - 'dev/**'
+      - 'fix/**'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -55,10 +60,11 @@ jobs:
             -DCACT_BUILD_CHATGPT_PROTOTYPE=ON \
             "-DCACT_NPCAP_INCLUDE_DIR:PATH=$sdk_include" \
             "-DPython3_EXECUTABLE:FILEPATH=$python_executable"
-          cmake --build build/windows --parallel
+          cmake --build build/windows --parallel 4
 
       - name: Run Windows tests
         shell: msys2 {0}
         run: |
           ctest --test-dir build/windows -R '^cact-openai-connection$' --output-on-failure --no-tests=error
-          ctest --test-dir build/windows -E '^cact-openai-connection$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -R '^cact-overlay-controls$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -E '^cact-(openai-connection|overlay-controls)$' --output-on-failure --no-tests=error
