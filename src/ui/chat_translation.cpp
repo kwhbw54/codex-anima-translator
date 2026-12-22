@@ -4,6 +4,7 @@
 #include "diagnostic_log.h"
 #include "dungeon_terms.h"
 #include "term_dictionary.h"
+#include "translation_http.h"
 #include "translation_quantity.h"
 
 #include <QChar>
@@ -1984,7 +1985,7 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
     if (!index.isValid()) {
         return false;
     }
-    if (pending_.size() + fallbackPending_.size() >= ChatHistory::MaxEntries) {
+    if (pending_.size() + fallbackPending_.size() + waitingForFallback_.size() >= ChatHistory::MaxEntries) {
         qCInfo(activityLog, "Chat translation skipped (history request limit)");
         history_.finishTranslation(index, {}, false);
         return true;
@@ -1998,15 +1999,31 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
 
 void ChatTranslation::submit(Pending pending, QString text, TranslationRequest::Kind kind)
 {
+    if (!backend_.isAvailable()) {
+        finish(std::move(pending), {}, false);
+        return;
+    }
     const auto requestId = backend_.reserveRequestId();
     const auto source = pending.source;
     pending_.insert(requestId, std::move(pending));
     backend_.submit(requestId, {publicChatBody(text), source, TranslationLanguage::Japanese, kind});
 }
 
+void ChatTranslation::setFallbackRestoring(bool restoring)
+{
+    fallbackRestoring_ = restoring;
+    if (!restoring) {
+        // Re-check availability and row lifetime after automatic credential restoration.
+        auto waiting = std::exchange(waitingForFallback_, {});
+        for (auto &pending : waiting) {
+            finish(std::move(pending), {}, false);
+        }
+    }
+}
+
 void ChatTranslation::retryRestoredChat()
 {
-    if (routing_ == Routing::ChatGptOnly) {
+    if (routing_ == Routing::ChatGptOnly || !backend_.isAvailable()) {
         return;
     }
     constexpr qsizetype retryLimit = 16;
@@ -2028,7 +2045,7 @@ void ChatTranslation::retryRestoredChat()
 
 void ChatTranslation::retryViewedChat(QList<ChatLog::Message> messages)
 {
-    if (routing_ == Routing::ChatGptOnly) {
+    if (routing_ == Routing::ChatGptOnly || !backend_.isAvailable()) {
         return;
     }
     viewedRetries_ = std::move(messages);
@@ -2087,6 +2104,12 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
         failure = "untranslated party search";
     } else if (!failure && pending.source == TranslationLanguage::Korean && hasUntranslatedEnglishClause(body, display)) {
         failure = "untranslated English clause";
+    }
+    if (!succeeded && pending.allowFallback && fallback_ && fallbackRestoring_ &&
+        waitingForFallback_.size() < HttpTranslationBackend::MaxPendingRequests) {
+        qCInfo(activityLog, "Waiting for OpenAI fallback credentials");
+        waitingForFallback_.append(std::move(pending));
+        return;
     }
     if (failure && pending.allowFallback && fallback_ && fallback_->isAvailable()) {
         const auto id = fallback_->reserveRequestId();

@@ -18,6 +18,7 @@
 #include <QUrlQuery>
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace cact {
@@ -97,6 +98,7 @@ OpenAiConnection::OpenAiConnection(QString profileDirectory, QString helperScrip
     helper_.setProcessEnvironment(environment);
     timeout_.setSingleShot(true);
     refresh_.setSingleShot(true);
+    refresh_.setTimerType(Qt::PreciseTimer);
     connect(&helper_, &QProcess::started, this, [this] {
         if (!input_.isEmpty()) {
             helper_.write(input_);
@@ -125,6 +127,7 @@ OpenAiConnection::OpenAiConnection(QString profileDirectory, QString helperScrip
                                                                         OpenAiTranslationBackend::PlanPauseReason reason) {
         expiresAt_ = 0;
         refresh_.stop();
+        recoveryAttempts_ = 0;
         using enum OpenAiTranslationBackend::PlanPauseReason;
         switch (reason) {
         case Authentication:
@@ -142,6 +145,9 @@ OpenAiConnection::OpenAiConnection(QString profileDirectory, QString helperScrip
         }
         if (httpStatus >= 400) {
             status_ += tr("（HTTP %1）").arg(httpStatus);
+        }
+        if (!chatGptOnly_) {
+            emit connectionRequested();
         }
         emit changed();
     });
@@ -180,6 +186,13 @@ OpenAiConnection::~OpenAiConnection()
 bool OpenAiConnection::busy() const
 {
     return operation_ != Operation::Idle;
+}
+
+bool OpenAiConnection::restoring() const
+{
+    return operation_ == Operation::RestorePlan || (operation_ == Operation::RestoreKey && !connected()) ||
+           operation_ == Operation::RefreshPlan ||
+           (operation_ == Operation::Idle && recoveryAttempts_ > 0 && refresh_.isActive());
 }
 
 bool OpenAiConnection::signingIn() const
@@ -398,6 +411,7 @@ void OpenAiConnection::useApiKey(const QString &key, bool remember)
         start(Operation::SaveKey, QStringLiteral("save-key"), value);
     } else if (backend_.setApiKey(value)) {
         refresh_.stop();
+        recoveryAttempts_ = 0;
         expiresAt_ = 0;
         models_.clear();
         selectedModelIndex_ = -1;
@@ -413,6 +427,10 @@ void OpenAiConnection::start(Operation operation, const QString &command, const 
         return;
     }
     operation_ = operation;
+    if (operation != Operation::RefreshPlan && recoveryAttempts_ > 0) {
+        refresh_.stop();
+        recoveryAttempts_ = 0;
+    }
     pendingAccount_ = account.isEmpty() ? activeAccount_ : account;
     canceled_ = false;
     result_ = {};
@@ -663,11 +681,11 @@ void OpenAiConnection::finish(bool succeeded)
     unread_.clear();
     signInUrl_.clear();
     if (!canceled_ && succeeded && applyResult(operation)) {
+        recoveryAttempts_ = 0;
         result_ = {};
         emit changed();
         return;
     }
-    const bool restoring = operation == Operation::RestoreKey || operation == Operation::RestorePlan;
     status_ = helperError();
     const auto httpStatus = result_.value("http_status").toInt();
     if (httpStatus >= 400 && httpStatus <= 599) {
@@ -676,31 +694,42 @@ void OpenAiConnection::finish(bool succeeded)
     if (!canceled_) {
         logConnectionFailure(result_);
     }
-    if (restoring && !connected()) {
-        if (chatGptOnly_) {
-            qCWarning(activityLog, "ChatGPT credential restore did not establish a connection");
-        } else {
-            qCWarning(activityLog, "OpenAI fallback unavailable (credentials missing)");
-        }
-        emit connectionRequested();
-    } else if (restoring) {
-        status_ = tr("APIキーで連携しました。");
-    }
     const auto error = result_.value("error").toString();
-    if (error == u"refresh_wait") {
+    const bool loadingPlan = operation == Operation::RestorePlan || operation == Operation::RefreshPlan;
+    if (loadingPlan && error == u"refresh_wait") {
         backend_.clearCredential();
         expiresAt_ = 0;
+        recoveryAttempts_ = 0;
         const auto retryAt = result_.value("retry_at").toInteger();
         const auto delay = std::clamp<qint64>(retryAt - QDateTime::currentSecsSinceEpoch(), 1, 3600);
         refresh_.start(static_cast<int>(delay * 1000));
-    } else if (operation == Operation::RefreshPlan) {
+    } else if (loadingPlan) {
+        // Retry temporary failures even when the original session expired during the outage.
+        // A rejected grant, a permission error or a usage limit needs user action.
+        constexpr std::array delays{2000, 5000, 15000};
+        const bool transient = error == u"network" || error == u"busy" || error == u"helper_timeout" ||
+            (error == u"invalid_response" && result_.value("stage").toString() == u"model_catalog") ||
+            (error == u"http_error" && (httpStatus == 408 || httpStatus >= 500));
         const auto secondsLeft = expiresAt_ - QDateTime::currentSecsSinceEpoch();
-        if (secondsLeft > 0 && error != u"sign_in_again" && error != u"invalid_client" &&
-            error != u"plan_permission_missing" && error != u"plan_ineligible") {
+        if (transient && secondsLeft > 0 && connected()) {
             refresh_.start(static_cast<int>(std::min<qint64>(secondsLeft * 1000, 30'000)));
         } else {
             backend_.clearCredential();
+            expiresAt_ = 0;
+            if (transient && recoveryAttempts_ < static_cast<int>(delays.size())) {
+                refresh_.start(delays.at(recoveryAttempts_++));
+                status_ += tr(" 自動で再接続します。");
+                qCInfo(activityLog, "Retrying ChatGPT connection (%d)", recoveryAttempts_);
+            } else {
+                recoveryAttempts_ = 0;
+            }
         }
+    }
+    if ((loadingPlan || operation == Operation::RestoreKey) && !connected() && !refresh_.isActive()) {
+        qCWarning(activityLog, "OpenAI fallback unavailable (connection required)");
+        emit connectionRequested();
+    } else if (operation == Operation::RestoreKey && connected()) {
+        status_ = tr("APIキーで連携しました。");
     }
     result_ = {};
     emit changed();

@@ -39,6 +39,8 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     const QCommandLineOption ollamaOption(QStringLiteral("ollama"),
                                           QStringLiteral("Translate synthetic samples through local Ollama."));
+    const QCommandLineOption noOllamaOption(QStringLiteral("no-ollama"),
+        QStringLiteral("Skip unavailable local inference for live chat. Keep rules and the configured fallback."));
     const QCommandLineOption modelOption(
         QStringLiteral("ollama-model"), QStringLiteral("Use this local Ollama model for translation."),
         QStringLiteral("name"), QStringLiteral("qwen2.5:3b"));
@@ -72,7 +74,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption gameWindowOption(QStringLiteral("game-window"),
                                              QStringLiteral("X11 game window for the composer and draft-paste shortcuts."),
                                              QStringLiteral("id"));
-    parser.addOptions({ollamaOption, modelOption, portOption, timeoutOption, keepLoadedOption, dictionaryOption, chatRulesOption,
+    parser.addOptions({ollamaOption, noOllamaOption, modelOption, portOption, timeoutOption, keepLoadedOption, dictionaryOption, chatRulesOption,
                        fallbackOption, receiveOption, publicChatOption, screenOption, chatLogOption, moveOption, gameWindowOption});
     parser.process(app);
 
@@ -83,6 +85,12 @@ int main(int argc, char *argv[])
     const bool useOllama = translatedChatInput || parser.isSet(ollamaOption) || parser.isSet(modelOption) ||
         parser.isSet(keepLoadedOption);
     const bool useOpenAiFallback = parser.isSet(fallbackOption);
+    const bool noOllama = parser.isSet(noOllamaOption);
+    if (noOllama && (!translatedChatInput || parser.isSet(ollamaOption) || parser.isSet(portOption) ||
+                     parser.isSet(modelOption) || parser.isSet(keepLoadedOption) || parser.isSet(timeoutOption))) {
+        std::fputs("Use --no-ollama only for live chat without Ollama options.\n", stderr);
+        return 1;
+    }
     if (useOpenAiFallback && !translatedChatInput) {
         std::fputs("OpenAI fallback requires --receive-public-chat-stdin or --receive-ocr-stdin.\n", stderr);
         return 1;
@@ -115,7 +123,7 @@ int main(int argc, char *argv[])
     }
     qCInfo(cact::activityLog, "CACT started (input: %s, translation: %s)",
            screenInput ? "screen OCR" : translatedChatInput ? "packet chat pipe" : pipeInput ? "receive pipe" : "synthetic",
-           useOllama ? "Ollama" : pipeInput ? "none" : "synthetic");
+           noOllama ? "rules and configured fallback" : useOllama ? "Ollama" : pipeInput ? "none" : "synthetic");
     QObject::connect(&app, &QCoreApplication::aboutToQuit, [] {
         qCInfo(cact::activityLog, "CACT stopped");
     });
@@ -171,7 +179,9 @@ int main(int argc, char *argv[])
                        stderr);
             return 1;
         }
-        qCInfo(cact::activityLog, "Ollama model selected (%s)", qPrintable(model));
+        if (!noOllama) {
+            qCInfo(cact::activityLog, "Ollama model selected (%s)", qPrintable(model));
+        }
         cact::TermDictionary dictionary;
         if (parser.isSet(dictionaryOption)) {
             if (auto loaded = cact::TermDictionary::load(parser.value(dictionaryOption))) {
@@ -183,7 +193,7 @@ int main(int argc, char *argv[])
         if (translatedChatInput && !settingsDirectory.isEmpty()) {
             dictionary.loadLearnedDungeonAliases(QDir(settingsDirectory).filePath(QStringLiteral("learned-dungeon-aliases.json")));
         }
-        auto ollama = std::make_unique<Ollama>(model, port, timeout, std::move(dictionary),
+        auto ollama = std::make_unique<Ollama>(model, noOllama ? quint16{0} : port, timeout, std::move(dictionary),
                                                parser.isSet(keepLoadedOption));
         chatTerms = &ollama->dictionary();
         backend = std::move(ollama);
@@ -220,6 +230,9 @@ int main(int argc, char *argv[])
 
     cact::ChatTranslation translation(history, *backend, chatTerms, openAi ? openAi->backend() : nullptr);
     if (translatedChatInput) {
+        QObject::connect(openAi.get(), &cact::OpenAiConnection::changed, &translation, [&] {
+            translation.setFallbackRestoring(openAi->restoring());
+        });
         QObject::connect(&windows, &cact::OverlayManager::archiveRowsChanged, &translation, [&windows, &translation] {
             translation.retryViewedChat(windows.viewedArchiveRows());
         });

@@ -27,7 +27,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             text: root.connection.chatGptOnly
                 ? qsTr("定型ルールで訳せない新着の公開チャットは、本文をChatGPTへ送って翻訳します。連携したアカウントのプランの利用枠を使います。")
-                : qsTr("公開チャットの翻訳に失敗したときだけ、本文をOpenAIへ送って訳し直します。ChatGPTで連携すると、プランの利用枠を使います。")
+                : qsTr("Ollamaの停止中など、ローカルで訳せない新着の公開チャットは本文をOpenAIへ送ります。ChatGPTで連携すると、プランの利用枠を使います。")
             wrapMode: Text.Wrap
         }
 

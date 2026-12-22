@@ -37,8 +37,9 @@ class ChatRulesTest(unittest.TestCase):
         messages = b"".join(json.dumps({
             "source": "packet", "channel": "world", "sender": "Synthetic", "message": original,
         }).encode() + b"\n" for original in cases)
+        local = [] if "--no-ollama" in options else ["--ollama-port", "1"]
         with self.log.open("w") as log, subprocess.Popen(
-            [str(BINARY), "--receive-public-chat-stdin", "--chat-log", "--ollama-port", "1", *options],
+            [str(BINARY), "--receive-public-chat-stdin", "--chat-log", *local, *options],
             env=self.environment, stdin=subprocess.PIPE, stdout=log, stderr=log,
         ) as app:
             try:
@@ -106,6 +107,12 @@ class ChatRulesTest(unittest.TestCase):
 
     def test_packet_mode_accepts_fallback_without_a_key(self):
         self.receive({"gracias": "ありがとう"}, "--openai-fallback", log_event="OpenAI fallback unavailable")
+
+    def test_no_ollama_keeps_rules_without_implicit_cloud_access(self):
+        self.receive({"gracias": "ありがとう", "Meet me at the old well.": ""}, "--no-ollama",
+                     log_event="Showing original chat")
+        self.assertFalse(self.diagnostic_contains("Ollama translation"))
+        self.assertFalse(self.diagnostic_contains("Trying OpenAI fallback"))
 
 
 if __name__ == "__main__":

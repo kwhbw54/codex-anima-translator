@@ -34,6 +34,7 @@ public:
 
     [[nodiscard]] OpenAiTranslationBackend *backend() { return &backend_; }
     [[nodiscard]] bool busy() const;
+    [[nodiscard]] bool restoring() const;
     [[nodiscard]] bool signingIn() const;
     [[nodiscard]] bool signInLinkReady() const { return signingIn() && !canceled_ && !signInUrl_.isEmpty(); }
     [[nodiscard]] bool connected() const { return backend_.isAvailable(); }
@@ -102,6 +103,7 @@ private:
     int selectedModelIndex_ = -1;
     quint64 testRequestId_ = 0;
     qint64 expiresAt_ = 0;
+    int recoveryAttempts_ = 0;
     bool canceled_ = false;
     bool privateChatTranslationEnabled_ = false;
 };

@@ -33,6 +33,7 @@ public:
 
     [[nodiscard]] bool append(ChatEvent event, TranslationLanguage source);
     [[nodiscard]] bool appendReceivedChat(ChatEvent event);
+    void setFallbackRestoring(bool restoring);
     void setPrivateChatTranslationEnabled(bool enabled);
     void retryRestoredChat();
     void retryViewedChat(QList<ChatLog::Message> messages);
@@ -62,6 +63,8 @@ private:
     bool privateChatTranslationEnabled_ = false;
     QHash<quint64, Pending> pending_;
     QHash<quint64, Pending> fallbackPending_;
+    bool fallbackRestoring_ = false;
+    QList<Pending> waitingForFallback_;
     QList<std::pair<QPersistentModelIndex, TranslationLanguage>> restoredRetries_;
     QList<ChatLog::Message> viewedRetries_;
     QSet<ChatLog::Location> triedArchiveRows_;
