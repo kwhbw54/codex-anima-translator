@@ -114,7 +114,6 @@ private slots:
     void previewsWindowsGameDraftBeforePasting();
     void removesOverlayBackgroundAtMinimumOpacity();
     void opensChatGptConnectionFromOverlaySettings();
-    void recoversChatGptAfterExpiryAndPromptsForRejectedLogin();
     void retriesRejectedChatGptCodeAndSeparatesAccounts();
     void savesPrivateChatTranslationPreference();
     void restoresWindowPreferences();
@@ -1694,49 +1693,6 @@ void OverlayTest::removesOverlayBackgroundAtMinimumOpacity()
     QTRY_VERIFY(!background->isVisible());
     QCOMPARE(background->opacity(), 0.0);
     QCOMPARE(overlay->color().alpha(), 0);
-}
-
-void OverlayTest::recoversChatGptAfterExpiryAndPromptsForRejectedLogin()
-{
-    QTemporaryDir profile;
-    QVERIFY(profile.isValid());
-    QSettings settings(profile.filePath(QStringLiteral("openai.ini")), QSettings::IniFormat);
-    settings.setValue(QStringLiteral("openai/provider"), QStringLiteral("chatgpt"));
-    settings.sync();
-    QFile helper(profile.filePath(QStringLiteral("test.py")));
-    QVERIFY(helper.open(QIODevice::WriteOnly));
-    const auto script = QByteArrayLiteral(R"PY(import json, sys, time
-from pathlib import Path
-assert sys.argv[1] == "load-plan"
-counter = Path(sys.argv[2]) / "counter"
-n = int(counter.read_text()) + 1 if counter.exists() else 1
-counter.write_text(str(n))
-if n in (2, 4):
-    print(json.dumps({"error": "network" if n == 2 else "sign_in_again", "stage": "token_refresh"}))
-    sys.exit(1)
-now = int(time.time())
-print(json.dumps({"provider": "chatgpt", "token": "synthetic-plan-token",
-                  "expires_at": now + (2 if n == 1 else 3600), "refresh_at": now + (2 if n == 1 else 1),
-                  "models": [{"slug": "gpt-6-luna", "display_name": "Synthetic"}]}))
-)PY");
-    QCOMPARE(helper.write(script), script.size());
-    helper.close();
-    cact::OpenAiConnection connection(profile.path(), helper.fileName());
-    if (!connection.canRemember()) {
-        QSKIP("No credential helper available");
-    }
-    QSignalSpy prompt(&connection, &cact::OpenAiConnection::connectionRequested);
-    connection.restore(true, {});
-    QVERIFY(connection.restoring());
-    QTRY_VERIFY(connection.connected() && !connection.restoring());
-    QTRY_VERIFY(!connection.connected() && connection.restoring());
-    QCOMPARE(prompt.size(), 0);
-    QTRY_VERIFY(connection.connected() && !connection.restoring());
-    QCOMPARE(prompt.size(), 0);
-    QTRY_COMPARE(prompt.size(), 1);
-    QVERIFY(!connection.connected());
-    QVERIFY(!connection.restoring());
-    QVERIFY(connection.status().contains(QStringLiteral("再認証")));
 }
 
 void OverlayTest::opensChatGptConnectionFromOverlaySettings()

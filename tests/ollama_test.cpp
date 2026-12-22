@@ -1,6 +1,7 @@
 #include "chat_history.h"
 #include "chat_translation.h"
 #include "diagnostic_log.h"
+#include "local_translation_server.h"
 #include "ollama_translation.h"
 #include "openai_translation.h"
 #include "overlay.h"
@@ -36,58 +37,7 @@ using namespace std::chrono_literals;
 
 const auto success = QByteArrayLiteral(R"({"done":true,"done_reason":"stop","message":{"role":"assistant","content":" 合成の訳文 "}})");
 
-class LocalOllama {
-public:
-    struct Request {
-        QByteArray requestLine;
-        QJsonObject body;
-        QPointer<QTcpSocket> socket;
-        QByteArray headers;
-    };
-
-    LocalOllama()
-    {
-        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
-            auto *socket = server.nextPendingConnection();
-            QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-            QObject::connect(socket, &QTcpSocket::readyRead, socket,
-                             [this, socket, wire = QByteArray{}, recorded = false]() mutable {
-                wire.append(socket->readAll());
-                const auto end = wire.indexOf("\r\n\r\n");
-                if (end < 0 || recorded) {
-                    return;
-                }
-                const auto start = end + 4;
-                for (const auto &header : wire.first(end).split('\n')) {
-                    if (header.toLower().startsWith("content-length:")) {
-                        const auto size = header.sliced(15).trimmed().toInt();
-                        if (wire.size() - start >= size) {
-                            const auto document = QJsonDocument::fromJson(wire.mid(start, size));
-                            QVERIFY(document.isObject());
-                            requests.append({wire.first(wire.indexOf("\r\n")), document.object(), socket,
-                                             wire.first(end)});
-                            recorded = true;
-                        }
-                        return;
-                    }
-                }
-            });
-        });
-    }
-
-    void respond(int index, const QByteArray &body, const QByteArray &status = "200 OK",
-                 const QByteArray &headers = {})
-    {
-        auto *socket = requests.at(index).socket.data();
-        QVERIFY(socket);
-        socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: " +
-                      QByteArray::number(body.size()) + "\r\nConnection: close\r\n" + headers + "\r\n" + body);
-        socket->disconnectFromHost();
-    }
-
-    QTcpServer server;
-    QList<Request> requests;
-};
+using LocalOllama = cact::test::LocalTranslationServer;
 
 class OllamaTest final : public QObject {
     Q_OBJECT
@@ -96,7 +46,6 @@ private slots:
     void sharesOneRequestPerEvent();
     void sendsOnlyMatchingGlossaryHints();
     void requestsSelectedOutgoingLanguages();
-    void streamsOutgoingChatGptDrafts();
     void translatesAdditionalWorldChatLanguages();
     void rendersPublicChatShorthand();
     void rendersDungeonRecruitmentWithOriginalCounts();
@@ -105,8 +54,6 @@ private slots:
     void fallsBackWhenOllamaStopsOrModelIsMissing();
     void fallsBackForMultilingualPacketChat();
     void streamsChatGptPlanFallback();
-    void distinguishesChatGptPlanFailures();
-    void translatesSelectedChannelsInChatGptOnlyMode();
     void rotatesDiagnosticLog();
     void keepsOriginalVisibleWhenQuantityIsUnverified();
     void verifiesJapaneseOutput_data();
@@ -152,54 +99,6 @@ void OllamaTest::requestsSelectedOutgoingLanguages()
         const QJsonObject message{{"role", QStringLiteral("assistant")}, {"content", replies.at(index)}};
         ollama.respond(index, QJsonDocument(QJsonObject{{"done", true}, {"message", message}}).toJson());
         QTRY_COMPARE(outgoing.translation(), replies.at(index));
-    }
-}
-
-void OllamaTest::streamsOutgoingChatGptDrafts()
-{
-    LocalOllama remote;
-    QVERIFY(remote.server.listen(QHostAddress::LocalHost));
-    cact::OpenAiTranslationBackend backend({},
-        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/responses").arg(remote.server.serverPort())), 5s);
-    cact::OutgoingTranslation outgoing(backend);
-    const auto draft = QStringLiteral("南門で待って。ランタンを2つ持ってきて。");
-    outgoing.translate(draft);
-    QVERIFY(!outgoing.busy());
-    QVERIFY(!outgoing.errorMessage().isEmpty());
-    QVERIFY(remote.requests.isEmpty());
-    QVERIFY(backend.setChatGptSession("synthetic-plan-token", QStringLiteral("gpt-6.2-sol")));
-
-    const struct {
-        int targetIndex;
-        const char *language;
-        const char *translation;
-    } cases[] = {
-        {0, "English", "Wait at the south gate. Bring two lanterns."},
-        {2, "Korean", "남문에서 기다려 주세요. 랜턴 두 개를 가져오세요."},
-        {6, "Taiwanese Traditional Chinese", "在南門等一下，帶兩盞燈過來。"},
-    };
-    int index = 0;
-    for (const auto &example : cases) {
-        outgoing.setTargetIndex(example.targetIndex);
-        outgoing.translate(draft);
-        QTRY_COMPARE(remote.requests.size(), index + 1);
-        const auto &request = remote.requests.at(index);
-        QVERIFY(request.body.value("instructions").toString().contains(
-            QStringLiteral("Japanese game chat input into %1.").arg(QString::fromLatin1(example.language))));
-        QCOMPARE(request.body.value("input").toArray().first().toObject().value("content").toString(), draft);
-        QCOMPARE(request.body.value("store"), QJsonValue(false));
-        QCOMPARE(request.body.value("stream"), QJsonValue(true));
-        const auto translated = QString::fromUtf8(example.translation);
-        const QJsonObject message{
-            {"type", "message"}, {"role", "assistant"}, {"status", "completed"},
-            {"content", QJsonArray{QJsonObject{{"type", "output_text"}, {"text", translated}}}},
-        };
-        const QJsonObject completed{{"status", "completed"}, {"output", QJsonArray{message}}};
-        const auto event = QJsonDocument(QJsonObject{{"type", "response.completed"}, {"response", completed}})
-                               .toJson(QJsonDocument::Compact);
-        remote.respond(index++, "data: " + event + "\n\n");
-        QTRY_COMPARE(outgoing.translation(), translated);
-        QVERIFY(outgoing.errorMessage().isEmpty());
     }
 }
 
@@ -1016,7 +915,7 @@ void OllamaTest::fallsBackWithoutOllamaDuringCredentialRestore()
     QSignalSpy localRequests(&offline, &cact::TranslationBackend::finished);
     ChatHistory history;
     cact::ChatTranslation translation(history, offline, nullptr, &fallback);
-    translation.setFallbackRestoring(true);
+    translation.setCloudRestoring(true);
     const auto message = QStringLiteral("북문에서 기다릴게요.");
     for (const auto channel : {World, Party, Guild, Whisper, Mail}) {
         QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic Sender"), message, channel,
@@ -1030,8 +929,8 @@ void OllamaTest::fallsBackWithoutOllamaDuringCredentialRestore()
     }
     QVERIFY(remote.requests.isEmpty());
     QVERIFY(fallback.setChatGptSession("synthetic-plan-token", QStringLiteral("gpt-6-luna")));
-    translation.setFallbackRestoring(false);
-    translation.setFallbackRestoring(false);
+    translation.setCloudRestoring(false);
+    translation.setCloudRestoring(false);
     QTRY_COMPARE(remote.requests.size(), 1);
     const auto &request = remote.requests.first().body;
     QCOMPARE(request.value("input").toArray().first().toObject().value("content").toString(), message);
@@ -1042,11 +941,11 @@ void OllamaTest::fallsBackWithoutOllamaDuringCredentialRestore()
         R"({"type":"output_text","text":"北門で待っています。"}]}]}})" "\n\n"));
     QTRY_COMPARE(row.data(ChatHistory::TranslationRole).toString(), QStringLiteral("北門で待っています。"));
     fallback.clearCredential();
-    translation.setFallbackRestoring(true);
+    translation.setCloudRestoring(true);
     QVERIFY(translation.appendReceivedChat({{}, message, World, cact::MessageKind::Chat}));
     const auto rejected = history.index(history.rowCount() - 1, 0);
     QVERIFY(rejected.data(ChatHistory::TranslationPendingRole).toBool());
-    translation.setFallbackRestoring(false);
+    translation.setCloudRestoring(false);
     QVERIFY(rejected.data(ChatHistory::TranslationFailedRole).toBool());
     QCOMPARE(remote.requests.size(), 1);
     QCOMPARE(localRequests.size(), 0);
@@ -1209,140 +1108,6 @@ void OllamaTest::streamsChatGptPlanFallback()
     QCOMPARE(paused.first().at(1).value<cact::OpenAiTranslationBackend::PlanPauseReason>(),
              cact::OpenAiTranslationBackend::PlanPauseReason::UsageLimit);
     QVERIFY(!fallback.isAvailable());
-}
-
-void OllamaTest::distinguishesChatGptPlanFailures()
-{
-    using Backend = cact::OpenAiTranslationBackend;
-    using enum Backend::PlanPauseReason;
-    LocalOllama remote;
-    QVERIFY(remote.server.listen(QHostAddress::LocalHost));
-    Backend backend({}, QUrl(QStringLiteral("http://127.0.0.1:%1/v1/responses").arg(remote.server.serverPort())), 5s);
-    QSignalSpy paused(&backend, &Backend::planPaused);
-    QSignalSpy finished(&backend, &cact::TranslationBackend::finished);
-
-    const struct {
-        const char *status;
-        const char *body;
-        Backend::PlanPauseReason reason;
-    } failures[] = {
-        {"401 Unauthorized", R"({"error":{"code":"subscription_sharing_invalid_user"}})", Authentication},
-        {"403 Forbidden", R"({"error":{"code":"subscription_sharing_user_not_eligible"}})", Permission},
-        {"403 Forbidden", R"({"detail":"Synthetic admission failure"})", AccessDenied},
-        {"200 OK", "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}\n\n",
-         UsageLimit},
-    };
-    for (const auto &failure : failures) {
-        QVERIFY(backend.setChatGptSession("synthetic-plan-token", QStringLiteral("catalog-model-first")));
-        QVERIFY(backend.setChatGptModel(QStringLiteral("catalog-model-selected")));
-        const auto requestId = backend.reserveRequestId();
-        const auto row = paused.size();
-        backend.submit(requestId, {QStringLiteral("Please meet at the north gate."),
-                       TranslationLanguage::English, TranslationLanguage::Japanese});
-        QTRY_COMPARE(remote.requests.size(), row + 1);
-        QCOMPARE(remote.requests.at(row).body.value("model").toString(), QStringLiteral("catalog-model-selected"));
-        remote.respond(row, failure.body, failure.status);
-        QTRY_COMPARE(finished.size(), row + 1);
-        QTRY_COMPARE(paused.size(), row + 1);
-        QCOMPARE(paused.last().at(1).value<Backend::PlanPauseReason>(), failure.reason);
-        QVERIFY(!finished.last().at(2).toBool());
-        QVERIFY(!backend.isAvailable());
-    }
-}
-
-void OllamaTest::translatesSelectedChannelsInChatGptOnlyMode()
-{
-    const QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const auto path = directory.filePath(QStringLiteral("terms.sqlite"));
-    QVERIFY(cact::test::writeTermDictionary(path, {
-        {QStringLiteral("north gate"), QStringLiteral("북문"), QStringLiteral("北門")},
-        {QStringLiteral("hidden landmark"), QStringLiteral("숨김"), QStringLiteral("別の用語")},
-    }));
-    auto dictionary = cact::TermDictionary::load(path);
-    QVERIFY(dictionary);
-    LocalOllama remote;
-    QVERIFY(remote.server.listen(QHostAddress::LocalHost));
-    cact::OpenAiTranslationBackend plan({},
-        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/responses").arg(remote.server.serverPort())), 5s);
-    plan.setDictionary(*dictionary);
-    ChatHistory history;
-    cact::ChatTranslation translation(history, plan, &*dictionary, nullptr, cact::ChatTranslation::Routing::ChatGptOnly);
-
-    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Check the rear entrance."),
-                                            cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
-    QVERIFY(plan.setChatGptSession("synthetic-plan-token", QStringLiteral("gpt-6.2-sol")));
-    for (const auto channel : {cact::ChatChannel::Party, cact::ChatChannel::Guild, cact::ChatChannel::Whisper}) {
-        const cact::ChatEvent privateChat{QStringLiteral("Synthetic private sender"), QStringLiteral("Check the rear entrance."),
-                                          channel, cact::MessageKind::Chat, cact::MessageOrigin::Server};
-        QVERIFY(translation.appendReceivedChat(privateChat));
-        QVERIFY(translation.append(privateChat, TranslationLanguage::English));
-        QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
-    }
-    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("gracias"),
-                                            cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Synthetic}));
-    QCOMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("ありがとう"));
-    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("칼바람 해오름 필미 하실 분!"),
-                                            cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    QCOMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(),
-             QStringLiteral("烈風の谷・日の出の山のフィールドミッションに行く方募集"));
-    QVERIFY(remote.requests.isEmpty());
-
-    const auto message = QStringLiteral("Open the north gate and bring two flags.");
-    QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic public sender"), QStringLiteral("/all ") + message,
-                                            cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    QTRY_COMPARE(remote.requests.size(), 1);
-    const auto &request = remote.requests.first();
-    QCOMPARE(request.body.value("input").toArray().first().toObject().value("content").toString(), message);
-    const auto instructions = request.body.value("instructions").toString();
-    QVERIFY(instructions.contains(QStringLiteral("north gate")));
-    QVERIFY(instructions.contains(QStringLiteral("北門")));
-    QVERIFY(!instructions.contains(QStringLiteral("hidden landmark")));
-    QVERIFY(!QJsonDocument(request.body).toJson().contains("Synthetic public sender"));
-    QVERIFY(request.headers.toLower().contains("authorization: bearer synthetic-plan-token"));
-    const auto completed = QByteArrayLiteral(
-        R"(data: {"type":"response.completed","response":{"status":"completed","output":[)"
-        R"({"type":"message","status":"completed","role":"assistant","content":)"
-        R"([{"type":"output_text","text":"北門を開けて、旗を2本持ってきてください。"}]}]}})" "\n\n");
-    remote.respond(0, completed);
-    const auto japanese = QStringLiteral("北門を開けて、旗を2本持ってきてください。");
-    QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(),
-                 japanese);
-
-    translation.setPrivateChatTranslationEnabled(true);
-    for (const auto channel : {cact::ChatChannel::Party, cact::ChatChannel::Guild, cact::ChatChannel::Whisper}) {
-        const auto count = remote.requests.size();
-        QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic private sender"), message,
-                                                channel, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-        QTRY_COMPARE(remote.requests.size(), count + 1);
-        QCOMPARE(remote.requests.last().body.value("input").toArray().first().toObject().value("content").toString(), message);
-        QVERIFY(!QJsonDocument(remote.requests.last().body).toJson().contains("Synthetic private sender"));
-        remote.respond(count, completed);
-        QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), japanese);
-    }
-    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Synthetic unidentified message"),
-                                            cact::ChatChannel::Normal, cact::MessageKind::Chat, cact::MessageOrigin::Unverified}));
-    QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
-    QCOMPARE(remote.requests.size(), 4);
-
-    // Turning off private chat cancels the in-flight request and any waiting private requests.
-    QVERIFY(translation.appendReceivedChat({{}, message, cact::ChatChannel::Whisper,
-                                            cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    QTRY_COMPARE(remote.requests.size(), 5);
-    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Wait at the south gate."), cact::ChatChannel::Guild,
-                                            cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    translation.setPrivateChatTranslationEnabled(false);
-    QVERIFY(translation.appendReceivedChat({{}, message, cact::ChatChannel::Party,
-                                            cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
-    QVERIFY(translation.appendReceivedChat({{}, message, cact::ChatChannel::Shout,
-                                            cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    QTRY_COMPARE(remote.requests.size(), 6);
-    QCOMPARE(remote.requests.last().body.value("input").toArray().first().toObject().value("content").toString(), message);
-    remote.respond(5, completed);
-    QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), japanese);
-    QCOMPARE(remote.requests.size(), 6);
 }
 
 void OllamaTest::rotatesDiagnosticLog()

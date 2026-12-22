@@ -1976,24 +1976,30 @@ void ChatTranslation::setPrivateChatTranslationEnabled(bool enabled)
 bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage source, bool allowFallback,
                                         bool allowLocalRetry)
 {
-    if (routing_ == Routing::ChatGptOnly && (!allowsCloudChat(event) || !backend_.isAvailable())) {
+    const bool cloudOnly = routing_ == Routing::ChatGptOnly;
+    const bool publicChat = isPublicChatChannel(event.channel);
+    const bool waitForSession = cloudOnly && cloudRestoring_ && publicChat;
+    if (cloudOnly && (!allowsCloudChat(event) || (!waitForSession && !backend_.isAvailable()))) {
         return history_.appendOriginal(std::move(event));
     }
-    const bool privateChat = routing_ == Routing::ChatGptOnly && !isPublicChatChannel(event.channel);
     auto text = event.message;
     const auto index = history_.appendPending(std::move(event));
     if (!index.isValid()) {
         return false;
     }
-    if (pending_.size() + fallbackPending_.size() + waitingForFallback_.size() >= ChatHistory::MaxEntries) {
+    if (pending_.size() + fallbackPending_.size() + waitingForCloud_.size() >= ChatHistory::MaxEntries) {
         qCInfo(activityLog, "Chat translation skipped (history request limit)");
         history_.finishTranslation(index, {}, false);
         return true;
     }
 
     Pending pending{index, source, allowFallback, allowLocalRetry};
-    pending.privateChat = privateChat;
-    submit(std::move(pending), std::move(text));
+    pending.privateChat = cloudOnly && !publicChat;
+    if (waitForSession) {
+        waitForCloud(std::move(pending));
+    } else {
+        submit(std::move(pending), std::move(text));
+    }
     return true;
 }
 
@@ -2009,14 +2015,40 @@ void ChatTranslation::submit(Pending pending, QString text, TranslationRequest::
     backend_.submit(requestId, {publicChatBody(text), source, TranslationLanguage::Japanese, kind});
 }
 
-void ChatTranslation::setFallbackRestoring(bool restoring)
+void ChatTranslation::waitForCloud(Pending pending)
 {
-    fallbackRestoring_ = restoring;
+    waitingForCloud_.removeIf([](const auto &entry) { return !entry.index.isValid(); });
+    if (waitingForCloud_.size() >= HttpTranslationBackend::MaxPendingRequests) {
+        qCInfo(activityLog, "Chat translation skipped (credential wait limit)");
+        history_.finishTranslation(pending.index, {}, false);
+        return;
+    }
+    qCInfo(activityLog, "Waiting for OpenAI credentials");
+    waitingForCloud_.append(std::move(pending));
+}
+
+void ChatTranslation::setCloudRestoring(bool restoring)
+{
+    if (cloudRestoring_ == restoring) {
+        return;
+    }
+    cloudRestoring_ = restoring;
     if (!restoring) {
         // Re-check availability and row lifetime after automatic credential restoration.
-        auto waiting = std::exchange(waitingForFallback_, {});
+        auto waiting = std::exchange(waitingForCloud_, {});
         for (auto &pending : waiting) {
-            finish(std::move(pending), {}, false);
+            if (!pending.index.isValid() || !pending.index.data(ChatHistory::TranslationPendingRole).toBool()) {
+                continue;
+            }
+            auto original = pending.index.data(ChatHistory::MessageRole).toString();
+            if (routing_ == Routing::ChatGptOnly) {
+                submit(std::move(pending), std::move(original));
+            } else if (pending.allowLocalRetry && !fallback_->isAvailable()) {
+                pending.allowLocalRetry = false;
+                submit(std::move(pending), std::move(original), TranslationRequest::Kind::KoreanChatRetry);
+            } else {
+                finish(std::move(pending), {}, false);
+            }
         }
     }
 }
@@ -2105,10 +2137,9 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
     } else if (!failure && pending.source == TranslationLanguage::Korean && hasUntranslatedEnglishClause(body, display)) {
         failure = "untranslated English clause";
     }
-    if (!succeeded && pending.allowFallback && fallback_ && fallbackRestoring_ &&
-        waitingForFallback_.size() < HttpTranslationBackend::MaxPendingRequests) {
-        qCInfo(activityLog, "Waiting for OpenAI fallback credentials");
-        waitingForFallback_.append(std::move(pending));
+    if (failure && pending.allowFallback && fallback_ && cloudRestoring_) {
+        pending.allowLocalRetry = pending.allowLocalRetry && succeeded;
+        waitForCloud(std::move(pending));
         return;
     }
     if (failure && pending.allowFallback && fallback_ && fallback_->isAvailable()) {

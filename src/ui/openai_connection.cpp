@@ -195,6 +195,19 @@ bool OpenAiConnection::restoring() const
            (operation_ == Operation::Idle && recoveryAttempts_ > 0 && refresh_.isActive());
 }
 
+void OpenAiConnection::bindTranslation(ChatTranslation &translation)
+{
+    translation.setCloudRestoring(restoring());
+    connect(this, &OpenAiConnection::changed, &translation, [this, &translation] {
+        translation.setCloudRestoring(restoring());
+    });
+    if (chatGptOnly_) {
+        translation.setPrivateChatTranslationEnabled(privateChatTranslationEnabled_);
+        connect(this, &OpenAiConnection::privateChatTranslationChanged, &translation,
+                &ChatTranslation::setPrivateChatTranslationEnabled);
+    }
+}
+
 bool OpenAiConnection::signingIn() const
 {
     return operation_ == Operation::SignIn;

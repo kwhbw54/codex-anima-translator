@@ -249,9 +249,7 @@ int main(int argc, char *argv[])
     }
     cact::ChatTranslation translation(history, *connection.backend(), &*dictionary, nullptr,
                                       cact::ChatTranslation::Routing::ChatGptOnly);
-    translation.setPrivateChatTranslationEnabled(connection.privateChatTranslationEnabled());
-    QObject::connect(&connection, &cact::OpenAiConnection::privateChatTranslationChanged, &translation,
-                     &cact::ChatTranslation::setPrivateChatTranslationEnabled);
+    connection.bindTranslation(translation);
     QQmlEngine engine;
     cact::OverlayManager windows(engine, history, profile.filePath(QStringLiteral("overlays.json")),
                                  demo, connection.backend(), 0, &connection);

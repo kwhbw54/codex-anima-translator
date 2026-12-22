@@ -10,6 +10,8 @@
 
 namespace cact {
 
+class ChatTranslation;
+
 class OpenAiConnection final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
@@ -49,6 +51,7 @@ public:
     [[nodiscard]] int selectedModelIndex() const { return connected() ? selectedModelIndex_ : -1; }
     [[nodiscard]] bool testingTranslation() const { return testRequestId_ != 0; }
     void restore(bool requested, const QByteArray &environmentKey);
+    void bindTranslation(ChatTranslation &translation);
 
     Q_INVOKABLE void signIn();
     Q_INVOKABLE void signInAnotherAccount();

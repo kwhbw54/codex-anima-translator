@@ -230,9 +230,7 @@ int main(int argc, char *argv[])
 
     cact::ChatTranslation translation(history, *backend, chatTerms, openAi ? openAi->backend() : nullptr);
     if (translatedChatInput) {
-        QObject::connect(openAi.get(), &cact::OpenAiConnection::changed, &translation, [&] {
-            translation.setFallbackRestoring(openAi->restoring());
-        });
+        openAi->bindTranslation(translation);
         QObject::connect(&windows, &cact::OverlayManager::archiveRowsChanged, &translation, [&windows, &translation] {
             translation.retryViewedChat(windows.viewedArchiveRows());
         });
