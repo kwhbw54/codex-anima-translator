@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gemini_translation.h"
+#include "local_model.h"
 #include "openai_translation.h"
 
 #include <QJsonObject>
@@ -23,6 +24,7 @@ class OpenAiConnection final : public TranslationBackend {
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
     Q_PROPERTY(bool canRemember READ canRemember CONSTANT)
     Q_PROPERTY(bool chatGptOnly READ chatGptOnly CONSTANT)
+    Q_PROPERTY(cact::LocalModel *localModel READ localModel CONSTANT)
     Q_PROPERTY(bool geminiSelected READ geminiSelected NOTIFY changed)
     Q_PROPERTY(bool geminiStored READ geminiStored NOTIFY changed)
     Q_PROPERTY(QStringList accountNames READ accountNames NOTIFY changed)
@@ -53,6 +55,7 @@ public:
     [[nodiscard]] bool geminiStored() const { return geminiStored_; }
     [[nodiscard]] bool canRemember() const { return canRemember_; }
     [[nodiscard]] bool chatGptOnly() const { return chatGptOnly_; }
+    [[nodiscard]] LocalModel *localModel() { return &localModel_; }
     [[nodiscard]] QStringList accountNames() const;
     [[nodiscard]] int activeAccountIndex() const { return static_cast<int>(accounts_.indexOf(activeAccount_)); }
     [[nodiscard]] bool privateChatTranslationEnabled() const { return !geminiSelected_ && privateChatTranslationEnabled_; }
@@ -110,6 +113,8 @@ private:
     const bool canRemember_;
     OpenAiTranslationBackend backend_{QByteArray{}};
     GeminiTranslationBackend gemini_;
+    LocalModel localModel_;
+    bool deferredRestore_ = false;
     bool geminiSelected_ = false;
     bool geminiStored_ = false;
     QString geminiFailure_;
