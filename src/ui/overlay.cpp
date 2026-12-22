@@ -93,11 +93,17 @@ OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString
     if (openAi_) {
         connect(openAi_, &OpenAiConnection::connectionRequested, this, &OverlayManager::showOpenAiConnection);
         if (outgoing_) {
-            const auto selectOutgoing = [this, outgoingBackend](bool gemini) {
-                outgoing_->setBackend(gemini ? *openAi_->backend() : *outgoingBackend);
+            const auto selectOutgoing = [this, outgoingBackend] {
+                auto *local = openAi_->localModel()->backend();
+                auto *standard = openAi_->geminiSelected() ? openAi_->backend() : outgoingBackend;
+                outgoing_->setBackend(local ? *local : *standard);
+                if (regionTranslation_) {
+                    regionTranslation_->setBackend(local ? *local : *outgoingBackend);
+                }
             };
-            selectOutgoing(openAi_->geminiSelected());
+            selectOutgoing();
             connect(openAi_, &OpenAiConnection::geminiSelectedChanged, this, selectOutgoing);
+            connect(openAi_->localModel(), &LocalModel::backendChanged, this, selectOutgoing);
         }
     }
     saveTimer_.setSingleShot(true);

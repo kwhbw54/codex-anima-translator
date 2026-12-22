@@ -36,6 +36,92 @@ class OverlayControlsTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void localModelForm_data()
+    {
+        QTest::addColumn<bool>("cloudOnly");
+        QTest::newRow("linux") << false;
+        QTest::newRow("windows") << true;
+    }
+
+    void opensSavedStrataTab()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        {
+            cact::LocalModel first(profile.path());
+            first.use(cact::LocalChatConfig::Strata, QStringLiteral("strata"), 47831);
+        }
+        cact::OpenAiConnection connection(profile.path(), {}, nullptr, true);
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history, {}, true, connection.backend(), 0, &connection);
+        manager.showOpenAiConnection();
+        auto *dialog = manager.findChild<QQuickWindow *>(QStringLiteral("openAiConnectionWindow"));
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->isExposed());
+        auto *engines = dialog->findChild<QQuickItem *>(QStringLiteral("localEngine"));
+        auto *port = dialog->findChild<QQuickItem *>(QStringLiteral("localPort"));
+        auto *test = dialog->findChild<QQuickItem *>(QStringLiteral("testLocalModel"));
+        QVERIFY(engines && port && test);
+        QTRY_VERIFY(engines->isVisible() && test->isEnabled());
+        QCOMPARE(engines->property("currentText").toString(), QStringLiteral("Strata"));
+        QCOMPARE(port->property("text").toString(), QStringLiteral("47831"));
+    }
+
+    void localModelForm()
+    {
+        QFETCH(bool, cloudOnly);
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        cact::OpenAiConnection connection(profile.path(), {}, nullptr, cloudOnly);
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history, {}, true, connection.backend(), 0, &connection);
+        manager.showOpenAiConnection();
+        auto *dialog = manager.findChild<QQuickWindow *>(QStringLiteral("openAiConnectionWindow"));
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->isExposed());
+        click(dialog->findChild<QQuickItem *>(QStringLiteral("localModelTab")));
+        auto *engines = dialog->findChild<QQuickItem *>(QStringLiteral("localEngine"));
+        auto *apply = dialog->findChild<QQuickItem *>(QStringLiteral("applyLocalModel"));
+        auto *test = dialog->findChild<QQuickItem *>(QStringLiteral("testLocalModel"));
+        auto *disable = dialog->findChild<QQuickItem *>(QStringLiteral("disableLocalModel"));
+        QVERIFY(engines && apply && test && disable);
+        QTRY_VERIFY(engines->isVisible());
+        QCOMPARE(engines->property("count").toInt(), 3);
+        QVERIFY(!test->isEnabled() && !disable->isVisible());
+        QSignalSpy frames(dialog, &QQuickWindow::frameSwapped);
+        dialog->update();
+        QTRY_VERIFY(!frames.isEmpty());
+        click(apply);
+        QTRY_VERIFY(connection.localModel()->active());
+        QVERIFY(test->isEnabled() && disable->isVisible());
+        QCOMPARE(connection.localModel()->port(), 18080);
+        QCOMPARE(connection.localModel()->model(), QStringLiteral("hy-mt3"));
+        auto *gemini = dialog->findChild<QQuickItem *>(QStringLiteral("geminiTab"));
+        QVERIFY(gemini && !gemini->isEnabled());
+        for (int index : {1, 2}) {
+            QVERIFY(engines->setProperty("currentIndex", index));
+            QVERIFY(QMetaObject::invokeMethod(engines, "activated", Q_ARG(int, index)));
+            QTRY_VERIFY(apply->isEnabled() && !test->isEnabled());
+            frames.clear();
+            dialog->update();
+            QTRY_VERIFY(!frames.isEmpty());
+            click(apply);
+            QTRY_COMPARE(connection.localModel()->engine(), index);
+            QCOMPARE(connection.localModel()->port(), index == 1 ? 8080 : 11434);
+            QCOMPARE(connection.localModel()->model(),
+                     index == 1 ? QStringLiteral("strata") : QStringLiteral("qwen2.5:1.5b"));
+            QVERIFY(test->isEnabled());
+        }
+        frames.clear();
+        dialog->update();
+        QTRY_VERIFY(!frames.isEmpty());
+        click(disable);
+        QTRY_VERIFY(!connection.localModel()->active());
+        QTRY_VERIFY(!engines->isVisible());
+    }
+
     void geminiKeyForm_data()
     {
         QTest::addColumn<bool>("cloudOnly");

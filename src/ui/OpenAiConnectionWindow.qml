@@ -11,6 +11,8 @@ ApplicationWindow {
     required property var connection
 
     readonly property bool geminiForm: services.currentIndex === 1
+    readonly property bool localForm: services.currentIndex === 2
+    readonly property int selectedTab: connection.localModel.active ? 2 : (connection.geminiSelected ? 1 : 0)
     property bool showTabHint: false
     readonly property bool showKey: !root.connection.signingIn && (root.geminiForm || !root.connection.chatGptOnly)
     title: qsTr("CACT · 翻訳サービス連携")
@@ -21,36 +23,62 @@ ApplicationWindow {
     flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
     onClosing: {
         apiKey.clear()
-        services.currentIndex = connection.geminiSelected ? 1 : 0
+        services.currentIndex = root.selectedTab
+        localPanel.resetForm()
     }
 
     Connections {
         target: root.connection
         function onChanged() { root.showTabHint = false }
         function onGeminiSelectedChanged(selected) {
-            services.currentIndex = selected ? 1 : 0
+            if (!root.connection.localModel.active)
+                services.currentIndex = selected ? 1 : 0
         }
     }
 
-    ColumnLayout {
+    TabBar {
+        id: services
+        objectName: "translationServiceTabs"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: 20
+        enabled: !root.connection.busy && !root.connection.testingTranslation
+        currentIndex: root.selectedTab
+        onCurrentIndexChanged: {
+            root.showTabHint = true
+            if (apiKey) apiKey.clear()
+            if (remember) remember.checked = currentIndex === 0 && root.connection.canRemember
+        }
+        TabButton {
+            text: root.connection.chatGptOnly ? "ChatGPT" : "ChatGPT / OpenAI"
+            enabled: !root.connection.localModel.active
+        }
+        TabButton {
+            objectName: "geminiTab"
+            text: "Gemini API"
+            enabled: !root.connection.localModel.active
+        }
+        TabButton { objectName: "localModelTab"; text: qsTr("ローカルLLM") }
+    }
+
+    LocalModelPanel {
+        id: localPanel
+        visible: root.localForm
+        enabled: !root.connection.busy && !root.connection.testingTranslation
         anchors.fill: parent
         anchors.margins: 20
-        spacing: 10
+        anchors.topMargin: services.y + services.height + 10
+        local: root.connection.localModel
+        onDisabled: services.currentIndex = root.selectedTab
+    }
 
-        TabBar {
-            id: services
-            objectName: "translationServiceTabs"
-            Layout.fillWidth: true
-            enabled: !root.connection.busy && !root.connection.testingTranslation
-            currentIndex: root.connection.geminiSelected ? 1 : 0
-            onCurrentIndexChanged: {
-                root.showTabHint = true
-                if (apiKey) apiKey.clear()
-                if (remember) remember.checked = currentIndex === 0 && root.connection.canRemember
-            }
-            TabButton { text: root.connection.chatGptOnly ? "ChatGPT" : "ChatGPT / OpenAI" }
-            TabButton { objectName: "geminiTab"; text: "Gemini API" }
-        }
+    ColumnLayout {
+        visible: !root.localForm
+        anchors.fill: parent
+        anchors.margins: 20
+        anchors.topMargin: services.y + services.height + 10
+        spacing: 10
 
         Label {
             Layout.fillWidth: true

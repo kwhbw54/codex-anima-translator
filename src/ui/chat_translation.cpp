@@ -1917,10 +1917,7 @@ ChatTranslation::ChatTranslation(ChatHistory &history, TranslationBackend &backe
     , fallback_(fallback)
     , routing_(routing)
 {
-    connect(&backend_, &TranslationBackend::finished, this,
-            [this](quint64 requestId, const QString &text, bool succeeded) {
-                finish(pending_.take(requestId), text, succeeded);
-            });
+    bindPrimary();
     if (fallback_) {
         connect(fallback_, &TranslationBackend::finished, this,
                 [this](quint64 requestId, const QString &text, bool succeeded) {
@@ -1929,6 +1926,43 @@ ChatTranslation::ChatTranslation(ChatHistory &history, TranslationBackend &backe
     }
     restoredRetryTimer_.setInterval(std::chrono::milliseconds(500));
     connect(&restoredRetryTimer_, &QTimer::timeout, this, &ChatTranslation::retryNextRestoredChat);
+}
+
+void ChatTranslation::bindPrimary()
+{
+    primaryConnection_ = connect(&primary(), &TranslationBackend::finished, this,
+        [this](quint64 id, const QString &text, bool ok) { finish(pending_.take(id), text, ok); });
+}
+
+void ChatTranslation::setLiveLocalBackend(TranslationBackend *backend)
+{
+    if (liveLocal_ == backend) {
+        return;
+    }
+    // Switching never replays chat to the other provider. Cancel queued work before the active job.
+    disconnect(primaryConnection_);
+    const auto discard = [this](TranslationBackend &service, QHash<quint64, Pending> &requests) {
+        auto ids = requests.keys();
+        std::ranges::sort(ids, std::greater{});
+        for (auto id : ids) {
+            const auto pending = requests.take(id);
+            service.cancel(id);
+            history_.finishTranslation(pending.index, {}, false);
+        }
+    };
+    discard(primary(), pending_);
+    if (fallback_) {
+        discard(*fallback_, fallbackPending_);
+    }
+    for (const auto &waiting : waitingForCloud_) {
+        history_.finishTranslation(waiting.index, {}, false);
+    }
+    waitingForCloud_.clear();
+    restoredRetryTimer_.stop();
+    restoredRetries_.clear();
+    viewedRetries_.clear();
+    liveLocal_ = backend;
+    bindPrimary();
 }
 
 bool ChatTranslation::append(ChatEvent event, TranslationLanguage source)
@@ -1976,7 +2010,7 @@ void ChatTranslation::setPrivateChatTranslationEnabled(bool enabled)
 bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage source, bool allowFallback,
                                         bool allowLocalRetry)
 {
-    const bool cloudOnly = routing_ == Routing::ChatGptOnly;
+    const bool cloudOnly = !liveLocal_ && routing_ == Routing::ChatGptOnly;
     const bool publicChat = isPublicChatChannel(event.channel);
     const bool waitForSession = cloudOnly && cloudRestoring_ && publicChat;
     if (cloudOnly && (!allowsCloudChat(event) || (!waitForSession && !backend_.isAvailable()))) {
@@ -1993,9 +2027,9 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
         return true;
     }
 
-    Pending pending{index, source, allowFallback, allowLocalRetry};
+    Pending pending{index, source, !liveLocal_ && allowFallback, !liveLocal_ && allowLocalRetry};
     pending.privateChat = cloudOnly && !publicChat;
-    if (allowFallback && directCloud_) {
+    if (pending.allowFallback && directCloud_) {
         pending.allowLocalRetry = false;
         submitCloud(std::move(pending), publicChatBody(text));
     } else if (waitForSession) {
@@ -2008,14 +2042,14 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
 
 void ChatTranslation::submit(Pending pending, QString text, TranslationRequest::Kind kind)
 {
-    if (!backend_.isAvailable()) {
+    if (!primary().isAvailable()) {
         finish(std::move(pending), {}, false);
         return;
     }
-    const auto requestId = backend_.reserveRequestId();
+    const auto requestId = primary().reserveRequestId();
     const auto source = pending.source;
     pending_.insert(requestId, std::move(pending));
-    backend_.submit(requestId, {publicChatBody(text), source, TranslationLanguage::Japanese, kind});
+    primary().submit(requestId, {publicChatBody(text), source, TranslationLanguage::Japanese, kind});
 }
 
 void ChatTranslation::waitForCloud(Pending pending)
@@ -2094,7 +2128,7 @@ void ChatTranslation::setCloudRestoring(bool restoring)
 
 void ChatTranslation::retryRestoredChat()
 {
-    if (routing_ == Routing::ChatGptOnly || !backend_.isAvailable()) {
+    if (liveLocal_ || routing_ == Routing::ChatGptOnly || !backend_.isAvailable()) {
         return;
     }
     constexpr qsizetype retryLimit = 16;
@@ -2116,7 +2150,7 @@ void ChatTranslation::retryRestoredChat()
 
 void ChatTranslation::retryViewedChat(QList<ChatLog::Message> messages)
 {
-    if (routing_ == Routing::ChatGptOnly || !backend_.isAvailable()) {
+    if (liveLocal_ || routing_ == Routing::ChatGptOnly || !backend_.isAvailable()) {
         return;
     }
     viewedRetries_ = std::move(messages);
@@ -2205,7 +2239,8 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
 bool ChatTranslation::appendReceivedChat(ChatEvent event)
 {
     const bool publicChat = isPublicChatChannel(event.channel);
-    const bool translatable = routing_ == Routing::ChatGptOnly ? allowsCloudChat(event)
+    const bool translatable = liveLocal_ ? event.kind == MessageKind::Chat && publicChat
+        : routing_ == Routing::ChatGptOnly ? allowsCloudChat(event)
         : event.kind == MessageKind::Chat && isTranslatableChatChannel(event.channel, event.origin);
     if (!translatable) {
         return history_.appendOriginal(std::move(event));

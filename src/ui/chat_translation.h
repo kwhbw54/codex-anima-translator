@@ -35,6 +35,7 @@ public:
     [[nodiscard]] bool appendReceivedChat(ChatEvent event);
     void setCloudRestoring(bool restoring);
     void setDirectCloudTranslation(bool enabled);
+    void setLiveLocalBackend(TranslationBackend *backend);
     void setPrivateChatTranslationEnabled(bool enabled);
     void retryRestoredChat();
     void retryViewedChat(QList<ChatLog::Message> messages);
@@ -52,6 +53,8 @@ private:
 
     [[nodiscard]] bool allowsCloudChat(const ChatEvent &event) const;
     void waitForCloud(Pending pending);
+    void bindPrimary();
+    TranslationBackend &primary() const { return liveLocal_ ? *liveLocal_ : backend_; }
     void submitCloud(Pending pending, QString body);
     bool appendTranslation(ChatEvent event, TranslationLanguage source, bool allowFallback, bool allowLocalRetry = false);
     void submit(Pending pending, QString text, TranslationRequest::Kind kind = TranslationRequest::Kind::Standard);
@@ -60,6 +63,8 @@ private:
 
     ChatHistory &history_;
     TranslationBackend &backend_;
+    TranslationBackend *liveLocal_ = nullptr;
+    QMetaObject::Connection primaryConnection_;
     TermDictionary *const dictionary_;
     TranslationBackend *const fallback_;
     const Routing routing_;

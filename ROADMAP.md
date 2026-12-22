@@ -16,9 +16,11 @@ CACT-23 は[開発版に実装済み](README.md#gemini-apiキーで翻訳する)
 
 [Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude) で本人確認はできるが、CACTがその人の利用枠で翻訳を実行する権限は付与されない。[Anthropicの利用条件](https://code.claude.com/docs/en/legal-and-compliance) に従い、個人プランの認証情報を使う翻訳は実装しない。[Linked billing](https://platform.claude.com/docs/en/manage-claude/oauth-apps/overview) は組織の承認とバックエンドを前提とする。個人向けの連携は利用可能な公式方式の確認まで保留する。別途課金となるClaude APIキー方式を採用するかは未決定。
 
-### CACT-25 の評価準備
+### CACT-25 の試作と残りの検証
 
-[既存の合成文評価](TRANSLATION.md#モデルの比較) にある `qwen2.5:1.5b` と `qwen2.5:3b` を比較の基準にする。速度に加え、以前に誤訳した回復薬の個数と治癒役の保持を再検証する。モデル選択画面と新しい計測は未着手。
+Linux・Windows共通の[ローカルLLM設定](README.md#ゲーム中にローカルllmで翻訳する)に llama.cpp、Strata、Ollama を追加。低負荷の第一候補は llama.cpp と Hy-MT3 1.8B。Strataはその環境で配信できるモデルを使い、同一モデルで比較できない場合はエンジンとモデルの組み合わせを明記する。
+
+[既存の合成文評価](TRANSLATION.md#モデルの比較) にある `qwen2.5:1.5b` と `qwen2.5:3b` を比較の基準にする。初回と常駐時の応答時間、CPU・メモリ・VRAM使用量、ゲームのフレーム時間、回復薬の個数と治癒役の保持は実モデルでの検証が残る。
 
 ## 個人利用αの優先順位
 
