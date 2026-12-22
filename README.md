@@ -1,8 +1,18 @@
 # Codex Anima Chat Translator (CACT)
 
-Codex Animaのゲーム内コミュニケーションを翻訳するLinux専用アプリ。一般、叫ぶ、全体、パーティー、ギルド、ささやきを優先し、表示対象を設定できる複数オーバーレイと、独立したメールビューアーを開発する。発信用の翻訳は、日本語から英語・韓国語への翻訳結果をプレイヤーが確認し、自分でゲーム内に送信する。
+Codex Animaのゲーム内コミュニケーションを翻訳するアプリ。一般、叫ぶ、全体、パーティー、ギルド、ささやきを優先し、表示対象を設定できる複数オーバーレイと、独立したメールビューアーを開発する。発信用の翻訳は、日本語から英語・韓国語への翻訳結果をプレイヤーが確認し、自分でゲーム内に送信する。
 
-Ubuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う。翻訳はローカルで処理し、翻訳バックエンドは交換可能にする。OllamaとLocal AI Fabric（LAF）は任意。モデルは速度と品質を実測して決める。
+Linux版はUbuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う。翻訳バックエンドは交換可能で、OllamaとLocal AI Fabric（LAF）は任意。モデルは速度と品質を実測して決める。
+
+## Windows版の試用
+
+Windows版はWindows 11 x64向けに試用中です。翻訳はChatGPT連携を使い、ローカルLLMは無効です。ゲーム内チャットの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
+
+試用ZIPの `CACT-ChatGPT-Test.cmd` を開くと、テスト専用のプロファイルでChatGPT連携を確認できます。「ChatGPTで続ける」で対象のアカウントとワークスペースを選び、CACTに戻って「接続テスト」を押します。
+
+認証で止まった場合は、CACTの版、ChatGPTのプラン、表示されたエラーコードとリクエストIDをお知らせください。テスト専用の診断ログは `%LOCALAPPDATA%\CACT-Windows-Prototype\chatgpt-test\cact.log` にあります。
+
+[Windows CI](.github/workflows/windows.yml) はGitHubのWindows Runnerでアプリと受信プログラムをビルドし、合成データによる受信・OAuthテストとアプリの起動を検証します。
 
 ## 合成PoC
 

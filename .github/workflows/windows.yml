@@ -1,0 +1,61 @@
+name: Windows build and tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - dev/windows-*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2.32.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-declarative
+
+      - name: Prepare the Npcap SDK headers
+        shell: pwsh
+        run: |
+          $sdkArchive = Join-Path $env:RUNNER_TEMP 'npcap-sdk-1.17.zip'
+          Invoke-WebRequest 'https://npcap.com/dist/npcap-sdk-1.17.zip' -OutFile $sdkArchive
+          $expectedHash = 'ab7e1a6cb8d07427e0071ec11be380bd9d2bb19ae6ab3f5ede0698c301638258'
+          if ((Get-FileHash -Algorithm SHA256 $sdkArchive).Hash -ne $expectedHash) {
+            throw 'Npcap SDK checksum mismatch'
+          }
+          Expand-Archive -Path $sdkArchive -DestinationPath 'build/npcap-sdk'
+
+      - name: Configure and build CACT
+        shell: msys2 {0}
+        run: |
+          sdk_include=$(cygpath -m "$PWD/build/npcap-sdk/Include")
+          python_executable=$(cygpath -m "$(command -v python)")
+          cmake -S . -B build/windows -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DCACT_BUILD_CHATGPT_PROTOTYPE=ON \
+            "-DCACT_NPCAP_INCLUDE_DIR:PATH=$sdk_include" \
+            "-DPython3_EXECUTABLE:FILEPATH=$python_executable"
+          cmake --build build/windows --parallel
+
+      - name: Run Windows tests
+        shell: msys2 {0}
+        run: ctest --test-dir build/windows --output-on-failure --no-tests=error
