@@ -8,7 +8,15 @@ Linux版はUbuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う�
 
 Windows版はWindows 11 x64向けに試用中です。開発版ではChatGPT、Gemini APIキー、ローカルLLMを選べます。ゲーム内チャットの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
 
-試用ZIPの `CACT-ChatGPT-Test.cmd` を開くと、テスト専用のプロファイルでChatGPT連携を確認できます。「ChatGPTで続ける」で対象のアカウントとワークスペースを選び、CACTに戻って「接続テスト」を押します。
+### インストールと使い方
+
+[Windows CI](https://github.com/kwhbw54/codex-anima-translator/actions/workflows/windows.yml) の対象ブランチで成功した実行を開き、Artifacts から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。開発中の未署名版です。入手元と対象コミットを確認してください。
+
+インストール後はスタートメニューの「CACT デモ」でゲームなしの動作確認、「CACT」で通常起動、「CACT 使い方」で同梱の説明書を開けます。インストール先は既定で `%LOCALAPPDATA%\Programs\CACT` です。ゲームの受信には別途 Npcap、ローカル翻訳には別途エンジンとモデルが必要です。インストールだけでは受信やログインは始まりません。
+
+### 認証だけを切り分ける場合
+
+インストール先の `CACT-ChatGPT-Test.cmd` を開くと、テスト専用のプロファイルでChatGPT連携を確認できます。「ChatGPTで続ける」で対象のアカウントとワークスペースを選び、CACTに戻って「接続テスト」を押します。通常の「CACT デモ」は本体と同じ翻訳設定を使います。
 
 認証コードの交換で `invalid_grant` が返ると、CACTは同じ登録を使って新しい認証リンクを一度だけ作ります。CACTに戻り、「既定のブラウザーで開く」または「リンクをコピー」で新しいリンクを開き、同じアカウントでログインしてください。以前のリンクは再利用できません。
 
@@ -23,6 +31,12 @@ Windows版はWindows 11 x64向けに試用中です。開発版ではChatGPT、G
 Windows CIと同じ構成でビルドするには、CMakeに `-DCACT_BUILD_CHATGPT_PROTOTYPE=ON -DCACT_BUNDLE_WINDOWS_AUTH=ON` を指定します。初回ビルドで組み込み版Python、PyJWT、cryptographyと依存パッケージを取得し、[固定したSHA-256](cmake/windows_auth.cmake)を照合して実行ファイル横の `python` に展開します。認証に使うのはこのフォルダーの `python.exe` です。自動取得は既定でオフです。既存の配布用Pythonを使う場合はオフのまま配置してください。
 
 ビルド先が `build/windows` の場合、`ctest --test-dir build/windows -R "^cact-(openai-connection|windows-auth.*)$" --output-on-failure` で、署名検証、Windows DPAPIによる保存と復元、Qtの認証画面とローカルのコールバックを確認できます。テストは合成データで動作します。実際のプランで翻訳できるかは、上記の接続テストで確認してください。
+
+### Windows インストーラの生成
+
+Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build/windows build/CACT` で新規フォルダーに本体と受信プログラム、認証用 Python、Qt プラグインと QML、依存 DLL、説明書を配置します。既存の出力先は上書きしません。Inno Setup に `Payload`（このフォルダーの絶対パス）と `Revision`（コミットの短縮 SHA）を渡して [CACT.iss](packaging/windows/CACT.iss) をコンパイルします。
+
+Windows CI は実際にインストールし、開発環境の PATH を外して合成文の起動テストと認証用ランタイムのテストを実行します。HTML の一致・同梱物・アンインストールを確認後に Actions の成果物を作ります。GitHub Releases への自動公開は行いません。
 
 ## WindowsとLinuxのオーバーレイ操作
 
@@ -71,7 +85,7 @@ Linux・Windows共通の手順です。Ollamaの起動やChatGPTへのログイ�
 
 ## 継続的インテグレーション
 
-[Linux CI](.github/workflows/linux.yml) と [Windows CI](.github/workflows/windows.yml) は `main`、`dev/**`、`fix/**` へのpush、プルリクエスト、手動実行に対応します。LinuxはXvfb上のX11、WindowsはQtのオフスクリーン環境で操作バーとキー操作を検証します。両OSで配色の変更・キャンセルと、等倍・2倍表示での背景の透明度を検証します。WindowsのCIでは、テスト用の窓にオーバーレイを重ね、背景を透明にしたとき背面の色の変化が画面に反映されることも確認します。認証と受信のテストは合成データで行います。実ゲームへの接続、アカウントの認証、配布ファイルの公開は行いません。
+[Linux CI](.github/workflows/linux.yml) と [Windows CI](.github/workflows/windows.yml) は `main`、`dev/**`、`fix/**` へのpush、プルリクエスト、手動実行に対応します。LinuxはXvfb上のX11、WindowsはQtのオフスクリーン環境で操作バーとキー操作を検証します。両OSで配色の変更・キャンセルと、等倍・2倍表示での背景の透明度を検証します。WindowsのCIでは、テスト用の窓にオーバーレイを重ね、背景を透明にしたとき背面の色の変化が画面に反映されることも確認します。認証と受信のテストは合成データで行います。実ゲームへの接続、実アカウントでの認証は行いません。
 
 両OSで `ctest --test-dir <ビルド先> -R '^cact-chatgpt-translation$' --verbose` を実行すると、翻訳と認証復旧を個別に確認できます。起動時と自動再接続中は新着の公開チャットを最大8件まで待機させます。認証に失敗した場合は原文を残し、後の手動ログインで過去の発言を送ることはありません。テスト用のローカルサーバーを使い、送信用翻訳、同文の別受信、私的通信の除外、保存後の履歴も検証します。
 

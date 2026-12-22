@@ -97,6 +97,7 @@ if(CACT_BUILD_CHATGPT_PROTOTYPE)
         target_link_libraries(cact-windows-chat-capture PRIVATE cact_receive Qt6::Network iphlpapi ws2_32)
         set_target_properties(cact-chatgpt-prototype PROPERTIES OUTPUT_NAME CACT-Windows-Prototype)
         set(cact_windows_dir "$<TARGET_FILE_DIR:cact-chatgpt-prototype>")
+        file(GENERATE OUTPUT "${cact_windows_dir}/doc/index.html" INPUT doc/index.html)
         file(GENERATE OUTPUT "${cact_windows_dir}/CACT-ChatGPT-Test.cmd"
             INPUT tools/CACT-ChatGPT-Test.cmd NEWLINE_STYLE CRLF)
         configure_file(tools/CACT-Local-LLM.cmd.in CACT-Local-LLM.cmd.configured @ONLY)
@@ -111,6 +112,16 @@ if(CACT_BUILD_CHATGPT_PROTOTYPE)
                     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows_auth.cmake"
                 COMMENT "Preparing the Windows x64 ChatGPT authentication runtime" VERBATIM)
             add_dependencies(cact-chatgpt-prototype cact-windows-auth-runtime)
+            # Only stage the application, never the build tree, tests or user data.
+            install(TARGETS cact-chatgpt-prototype cact-windows-chat-capture
+                RUNTIME DESTINATION . COMPONENT WindowsApp)
+            install(FILES "${cact_windows_dir}/CACT-ChatGPT-Test.cmd"
+                "${cact_windows_dir}/CACT-Local-LLM.cmd"
+                "${cact_windows_dir}/cact-openai-connection.py"
+                DESTINATION . COMPONENT WindowsApp)
+            install(FILES doc/index.html DESTINATION doc COMPONENT WindowsApp)
+            install(DIRECTORY "${cact_windows_dir}/python" DESTINATION . COMPONENT WindowsApp
+                PATTERN ".cact-runtime" EXCLUDE PATTERN "__pycache__" EXCLUDE PATTERN "*.pyc" EXCLUDE)
         endif()
     endif()
 endif()

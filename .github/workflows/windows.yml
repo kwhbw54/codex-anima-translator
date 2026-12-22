@@ -77,3 +77,42 @@ jobs:
         run: |
           ctest --test-dir build/windows -R '^cact-overlay-controls$' --output-on-failure --no-tests=error
           ctest --test-dir build/windows -E '^cact-(openai-connection|windows-auth(-runtime)?|overlay-controls|windows-transparency)$' --output-on-failure --no-tests=error
+
+      - name: Stage the application, Qt, MinGW runtime and offline guide
+        shell: msys2 {0}
+        run: bash tools/stage-windows.sh build/windows build/CACT
+
+      - name: Build the Japanese per-user installer
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $compiler = Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup checksum mismatch'
+          }
+          $process = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$compiler`""
+          if ($process.ExitCode -ne 0) { throw 'Failed to install Inno Setup' }
+          $revision = $env:GITHUB_SHA.Substring(0, 12)
+          & "$compiler\ISCC.exe" "/DRevision=$revision" "/DPayload=$PWD\build\CACT" "/O$PWD\build" packaging/windows/CACT.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to compile installer' }
+          Copy-Item doc/index.html build/CACT-Windows-Guide.html
+
+      - name: Install, test without the build environment and uninstall
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tests/windows_installer.ps1 -Installer "$PWD\build\CACT-Windows-x64-Setup.exe"
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/CACT-Windows-x64-Setup.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload the standalone guide
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/CACT-Windows-Guide.html
+          archive: false
+          if-no-files-found: error
