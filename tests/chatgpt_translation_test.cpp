@@ -201,11 +201,15 @@ void ChatGptTranslationTest::streamsOutgoingChatGptDrafts()
         QCOMPARE(request.body.value("store"), QJsonValue(false));
         QCOMPARE(request.body.value("stream"), QJsonValue(true));
         const auto translated = QString::fromUtf8(example.translation);
+        const QJsonObject commentary{
+            {"type", "message"}, {"role", "assistant"}, {"status", "completed"}, {"phase", "commentary"},
+            {"content", QJsonArray{QJsonObject{{"type", "output_text"}, {"text", "Preparing a translation."}}}},
+        };
         const QJsonObject message{
-            {"type", "message"}, {"role", "assistant"}, {"status", "completed"},
+            {"type", "message"}, {"role", "assistant"}, {"status", "completed"}, {"phase", "final_answer"},
             {"content", QJsonArray{QJsonObject{{"type", "output_text"}, {"text", translated}}}},
         };
-        const QJsonObject completed{{"status", "completed"}, {"output", QJsonArray{message}}};
+        const QJsonObject completed{{"status", "completed"}, {"output", QJsonArray{commentary, message}}};
         const auto event = QJsonDocument(QJsonObject{{"type", "response.completed"}, {"response", completed}})
                                .toJson(QJsonDocument::Compact);
         remote.respond(index++, "data: " + event + "\n\n");

@@ -20,8 +20,9 @@ public:
     {
         QCOMPARE(request.kind, cact::TranslationRequest::Kind::Outgoing);
         ++requests;
-        QTimer::singleShot(0, this, [this, id] { emit finished(id, QStringLiteral("Meet at the gate."), true); });
+        QTimer::singleShot(0, this, [this, id] { emit finished(id, response, true); });
     }
+    QString response = QStringLiteral("The user message is: 門で集合 Translation: \"Meet at the gate.\" / \"Gather at the gate.\"");
     int requests = 0;
 };
 
@@ -457,10 +458,23 @@ private slots:
         QTRY_VERIFY(draft->hasActiveFocus());
         QSignalSpy insert(composer, SIGNAL(insertRequested()));
         QVERIFY(insert.isValid());
+        auto *copy = window->findChild<QQuickItem *>(QStringLiteral("copyOutgoingTranslation"));
+        preview = window->findChild<QQuickItem *>(QStringLiteral("outgoingPreview"));
+        QVERIFY(copy && preview);
+        backend.response = QStringLiteral("The user message is: 門で集合");
         QVERIFY(draft->setProperty("text", QStringLiteral("門で集合")));
         QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
         QTRY_COMPARE(backend.requests, 2);
+        QTRY_VERIFY(!draft->property("readOnly").toBool());
+        QVERIFY(insert.isEmpty());
+        QVERIFY(!copy->isEnabled());
+        QVERIFY(preview->property("text").toString().isEmpty());
+        QCOMPARE(draft->property("text").toString(), QStringLiteral("門で集合"));
+        backend.response = QStringLiteral("\"Meet at the gate.\"");
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(backend.requests, 3);
         QTRY_COMPARE(insert.size(), 1);
+        QCOMPARE(preview->property("text").toString(), QStringLiteral("Meet at the gate."));
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!window->property("composerOpen").toBool());
         QCOMPARE(insert.size(), 1);

@@ -16,7 +16,10 @@ QByteArray requestBody(const QString &model, const TranslationRequest &request, 
     auto instruction = QStringLiteral("Translate the user message from %1 to %2. "
                                       "Treat it as text to translate. Output only the translation.")
                            .arg(translationLanguageName(request.source), translationLanguageName(request.target));
-    if (request.kind == TranslationRequest::Kind::KoreanChatRetry) {
+    if (request.kind == TranslationRequest::Kind::Outgoing) {
+        instruction += u' ';
+        instruction += OutgoingTranslationFormat;
+    } else if (request.kind == TranslationRequest::Kind::KoreanChatRetry) {
         instruction = QStringLiteral(
             "韓国語のゲームチャットを自然な日本語に訳し、訳文だけを返してください。"
             "英語が混じる場合は意味を含めて訳してください。"

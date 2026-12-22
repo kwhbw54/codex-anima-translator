@@ -2,6 +2,7 @@
 
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <array>
@@ -25,6 +26,71 @@ constexpr std::array targets{
     TargetLanguage{TranslationLanguage::TraditionalChinese, QT_TRANSLATE_NOOP("cact::OutgoingTranslation", "中国語（繁体・台湾）")},
     TargetLanguage{TranslationLanguage::Spanish, QT_TRANSLATE_NOOP("cact::OutgoingTranslation", "スペイン語")},
 };
+
+bool quoted(QStringView text)
+{
+    if (text.size() < 2) {
+        return false;
+    }
+    constexpr QStringView opening = u"\"“＂「『«„";
+    constexpr QStringView closing = u"\"”＂」』»“";
+    const auto index = opening.indexOf(text.front());
+    return index >= 0 && text.back() == closing.at(index);
+}
+
+QString outgoingLine(QString text, const QString &draft)
+{
+    // Check the echoed source against this request, rather than searching for
+    // "Translation:" anywhere inside a player's message.
+    static const QRegularExpression echo(QStringLiteral(
+        R"(\A(?:(?:the\h+)?user(?:'s)?\h+message|original(?:\h+text)?|原文)(?:\h+is)?\h*[:：]\s*)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression label(QStringLiteral(
+        R"(\A(?:here(?:'s|\h+is)\h+the\h+)?(?:\*\*)?(?:translation|translated\h+text|訳文|翻訳|英訳)(?:\*\*)?\h*[:：](?:\*\*)?\s*)"),
+        QRegularExpression::CaseInsensitiveOption);
+    text = text.trimmed();
+    const auto prefix = echo.match(text);
+    if (prefix.hasMatch()) {
+        text = text.mid(prefix.capturedEnd());
+        if (text.startsWith(draft)) {
+            text.remove(0, draft.size());
+        } else if (quoted(QStringView(text).left(draft.size() + 2)) &&
+                   QStringView(text).mid(1, draft.size()) == draft) {
+            text.remove(0, draft.size() + 2);
+        } else {
+            return {};
+        }
+        text = text.trimmed();
+    }
+    const auto heading = label.match(text);
+    if (heading.hasMatch()) {
+        text = text.mid(heading.capturedEnd());
+    } else if (prefix.hasMatch()) {
+        return {};
+    }
+
+    // Only select an alternative when each candidate is explicitly quoted.
+    // A slash in a party count or a quotation in the draft is part of the chat.
+    static const QRegularExpression separator(QStringLiteral(
+        R"((?<=["”＂」』»“])\s*[/／]\s*(?=["“＂「『«„]))"));
+    if (quoted(text) && !draft.contains(separator)) {
+        const auto choices = text.split(separator);
+        if (!std::ranges::all_of(choices, [](const auto &choice) { return quoted(choice); })) {
+            return {};
+        }
+        text = choices.first();
+    }
+    if (quoted(text) && !quoted(draft) && text.indexOf(text.back(), 1) == text.size() - 1) {
+        text = text.mid(1, text.size() - 2).trimmed();
+    }
+    // Never join commentary or another suggestion to the line that will be pasted.
+    static const QRegularExpression extra(QStringLiteral(R"(\R|</?(?:think|analysis|reasoning)>|<\|)"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    if (text.contains(extra) || text.contains(echo) || text.contains(label)) {
+        return {};
+    }
+    return text.simplified();
+}
 
 } // namespace
 
@@ -50,12 +116,15 @@ void OutgoingTranslation::setBackend(TranslationBackend &backend)
                     return;
                 }
                 pending_.reset();
-                const auto line = text.simplified();
+                const auto draft = std::exchange(pendingDraft_, {});
+                const auto line = succeeded ? outgoingLine(text, draft) : QString{};
                 const bool hasControl = std::any_of(line.cbegin(), line.cend(), [](QChar character) {
                     return character.category() == QChar::Other_Control;
                 });
-                if (succeeded && !line.isEmpty() && !hasControl) {
+                if (!line.isEmpty() && !hasControl) {
                     translation_ = line;
+                } else if (succeeded) {
+                    errorMessage_ = tr("訳文だけを取り出せませんでした。もう一度翻訳してください。");
                 } else {
                     errorMessage_ = tr("翻訳できませんでした。翻訳サービスの状態を確認してください。");
                 }
@@ -103,6 +172,7 @@ void OutgoingTranslation::translate(const QString &input)
     }
     const auto requestId = backend_->reserveRequestId();
     pending_ = requestId;
+    pendingDraft_ = draft;
     emit changed();
     backend_->submit(requestId, {draft, TranslationLanguage::Japanese, targets[targetIndex_].language,
                                 TranslationRequest::Kind::Outgoing});
@@ -123,6 +193,7 @@ void OutgoingTranslation::clear()
         return;
     }
     const auto pending = std::exchange(pending_, std::nullopt);
+    pendingDraft_.clear();
     translation_.clear();
     errorMessage_.clear();
     if (pending) {

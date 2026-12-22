@@ -35,6 +35,11 @@ inline constexpr auto TranslationLanguageCount = static_cast<std::size_t>(Transl
     return {};
 }
 
+inline constexpr QStringView OutgoingTranslationFormat =
+    u"Return exactly one translation on one line, ready to paste into chat. "
+    u"Do not echo the source, add labels, commentary, formatting or alternatives. "
+    u"Preserve the user's quotes but never add quotation marks around the translation.";
+
 struct TranslationRequest {
     enum class Kind { Standard, Region, KoreanChatRetry, Outgoing };
 

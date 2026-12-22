@@ -201,6 +201,9 @@ QString OpenAiTranslationBackend::decode(const QByteArray &response, const QNetw
             item.value(QStringLiteral("status")) != QStringLiteral("completed")) {
             return {};
         }
+        if (item.value("phase").toString() == u"commentary") {
+            continue;
+        }
         const auto content = item.value(QStringLiteral("content")).toArray();
         for (const auto &part : content) {
             const auto text = part.toObject();

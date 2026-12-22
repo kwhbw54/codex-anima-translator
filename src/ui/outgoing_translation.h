@@ -39,6 +39,7 @@ signals:
 private:
     TranslationBackend *backend_ = nullptr;
     std::optional<quint64> pending_;
+    QString pendingDraft_;
     QString translation_;
     QString errorMessage_;
     int targetIndex_ = 0;

@@ -43,8 +43,13 @@ QByteArray LocalChatConfig::encode(const TranslationRequest &request, const Term
             }
         }
     }
-    prompt += QStringLiteral("Translate this game chat into %1. Keep names, numbers and party sizes. "
-                             "Output only the translation, without explanations:\n").arg(target);
+    prompt += QStringLiteral("Translate this game chat into %1. Keep names, numbers and party sizes. ").arg(target);
+    if (request.kind == TranslationRequest::Kind::Outgoing) {
+        prompt += OutgoingTranslationFormat;
+        prompt += u'\n';
+    } else {
+        prompt += QStringLiteral("Output only the translation, without explanations:\n");
+    }
     prompt += request.text;
     const QJsonArray messages{QJsonObject{{"role", "user"}, {"content", prompt}}};
     QJsonObject body{{"model", model}, {"messages", messages}, {"stream", false}};

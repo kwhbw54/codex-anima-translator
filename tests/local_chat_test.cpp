@@ -44,6 +44,56 @@ QByteArray reply(bool ollama)
 class LocalChatTest final : public QObject {
     Q_OBJECT
 private slots:
+    void outgoingText_data()
+    {
+        QTest::addColumn<QString>("draft");
+        QTest::addColumn<QString>("response");
+        QTest::addColumn<QString>("expected");
+        const auto draft = QStringLiteral("北門に着いたよ");
+        const auto answer = QStringLiteral("I'm at the north gate.");
+        QTest::newRow("echo and alternatives") << draft
+            << QStringLiteral("The user message is: 北門に着いたよ Translation: \"I'm at the north gate.\" / \"I've reached the north gate.\"")
+            << answer;
+        QTest::newRow("quoted echo with line breaks") << draft
+            << QStringLiteral("The user message is: \"北門に着いたよ\"\nTranslation:\n“I'm at the north gate.”") << answer;
+        QTest::newRow("added double quotes") << draft << QStringLiteral("\"I'm at the north gate.\"") << answer;
+        QTest::newRow("translation label") << draft << QStringLiteral("Translation: I'm at the north gate.") << answer;
+        QTest::newRow("quoted alternatives") << draft
+            << QStringLiteral("“I'm at the north gate.” / “I've reached the north gate.”") << answer;
+        QTest::newRow("original quotation") << QStringLiteral("「北門に着いたよ」")
+            << QStringLiteral("\"I'm at the north gate.\"") << QStringLiteral("\"I'm at the north gate.\"");
+        QTest::newRow("quotation inside") << QStringLiteral("「北門」の前で待って")
+            << QStringLiteral("Wait near \"North Gate\".") << QStringLiteral("Wait near \"North Gate\".");
+        QTest::newRow("chat punctuation") << QStringLiteral("[PT] 残り2/6、門に集合")
+            << QStringLiteral("[PT] 2/6, meet at the gate.") << QStringLiteral("[PT] 2/6, meet at the gate.");
+        QTest::newRow("party size with alternatives") << QStringLiteral("2/6、門に集合")
+            << QStringLiteral("Here is the translation: \"2/6, meet at the gate.\" / \"2/6, gather at the gate.\"")
+            << QStringLiteral("2/6, meet at the gate.");
+        QTest::newRow("two names") << QStringLiteral("「赤」/「青」")
+            << QStringLiteral("\"Red\" / \"Blue\"") << QStringLiteral("\"Red\" / \"Blue\"");
+        QTest::newRow("echo only") << draft << QStringLiteral("The user message is: 北門に着いたよ") << QString{};
+        QTest::newRow("different draft") << draft
+            << QStringLiteral("The user message is: 南門に着いたよ Translation: \"I'm at the south gate.\"") << QString{};
+        QTest::newRow("empty translation") << draft << QStringLiteral("Translation: \"\"") << QString{};
+        QTest::newRow("ambiguous explanation") << draft
+            << QStringLiteral("Translation: \"I'm at the north gate.\"\nThis is an informal greeting.") << QString{};
+    }
+
+    void outgoingText()
+    {
+        QFETCH(QString, draft);
+        QFETCH(QString, response);
+        QFETCH(QString, expected);
+        Recorder backend;
+        OutgoingTranslation outgoing(backend);
+        outgoing.translate(draft);
+        QCOMPARE(backend.messages, QStringList{draft});
+        emit backend.finished(backend.ids.first(), response, true);
+        QVERIFY(!outgoing.busy());
+        QCOMPARE(outgoing.translation(), expected);
+        QCOMPARE(outgoing.errorMessage().isEmpty(), !expected.isEmpty());
+    }
+
     void protocols()
     {
         for (const auto engine : {LocalChatConfig::LlamaCpp, LocalChatConfig::Strata, LocalChatConfig::Ollama}) {
