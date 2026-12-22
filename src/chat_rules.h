@@ -40,6 +40,7 @@ struct ChatRules {
     QHash<QString, QString> roleLabels;
     QString englishRoles;
     QString koreanRoles;
+    QString koreanFieldAreas;
     QHash<QString, Phrase> phrases;
     QList<Pattern> patterns;
 

@@ -260,6 +260,12 @@ int main(int argc, char *argv[])
             history.index(0, 0).data(cact::ChatHistory::TranslationRole).toString() != QStringLiteral("ありがとう")) {
             return 2;
         }
+        if (!translation.appendReceivedChat({QStringLiteral("Synthetic"), QStringLiteral("/all 해오름 칼바람 필미 하실 분"),
+                                             cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Synthetic}) ||
+            history.index(1, 0).data(cact::ChatHistory::TranslationRole).toString() !=
+                QStringLiteral("日の出の山・烈風の谷のフィールドミッションに行く方募集")) {
+            return 4;
+        }
         QTimer::singleShot(100, &app, &QCoreApplication::quit);
         return app.exec();
     }

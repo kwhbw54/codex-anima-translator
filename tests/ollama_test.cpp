@@ -741,6 +741,21 @@ void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
          QStringLiteral("温泉宿周辺・氷鉱山・月昇りの山の日課に行く方募集（3/6人）")},
         {QStringLiteral("얼광-달오름 필드미션가실분"),
          QStringLiteral("氷鉱山・月昇りの山のフィールドミッションに行く方募集")},
+        {QStringLiteral("/all 해오름 달오름 칼바람 필미 하실분 (2/6)"),
+         QStringLiteral("日の出の山・月昇りの山・烈風の谷のフィールドミッションに行く方募集（2/6人）")},
+        {QStringLiteral("칼바람--달오름--해오름 필드 미션 하실 분 모셔여~"),
+         QStringLiteral("烈風の谷・月昇りの山・日の出の山のフィールドミッションに行く方募集")},
+        {QStringLiteral("해오름  마을 / 칼바람 요새 미션가실분 오세요"),
+         QStringLiteral("日昇りの町・烈風の砦のミッションに行く方募集")},
+        {QStringLiteral("달오름산 요새, 해오름 요새 필미하실분?"),
+         QStringLiteral("月昇りの山の砦・日の出の山の砦のフィールドミッションに行く方募集")},
+        {QStringLiteral("얼음처마 필미 하실 분 모십니다 3/6"),
+         QStringLiteral("氷の軒のフィールドミッションに行く方募集（3/6人）")},
+        {QStringLiteral("거섬만 미션 하싧분~"), QStringLiteral("巨人の島のミッションだけ行く方募集")},
+        {QStringLiteral("얼음 처마만 하는 필드미션 있나요?"),
+         QStringLiteral("氷の軒だけ回るフィールドミッションのPTはありますか？")},
+        {QStringLiteral("칼바람만 하는 필미 잇나요?"),
+         QStringLiteral("烈風の谷だけ回るフィールドミッションのPTはありますか？")},
         {QStringLiteral("Vine Maze BOSS RUN (3/6)"),
          QStringLiteral("ツル迷路のボス攻略、参加者募集（3/6人）")},
         {QStringLiteral("CRYSTAL  CAVE [54+] 2/6 (1 of the slots is reserved so 3/6)"),
@@ -797,6 +812,11 @@ void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
              QStringLiteral("영 사 힐러 포함 아무나 2 45,40 dun any 3/6"),
              QStringLiteral("합성탑 아무나 3분 4/6"),
              QStringLiteral("광장에서 2분 기다려 주세요."),
+             QStringLiteral("칼바람이 많이 불어요."),
+             QStringLiteral("해오름 합성지역 필미 하실분"),
+             QStringLiteral("칼바람 필미 하실분 (7/6)"),
+             QStringLiteral("해오름 필미 하실분 말고 다른 분"),
+             QStringLiteral("하이브 필미 하실분"),
              QStringLiteral("VM hard 49-46 tank (4/6)"),
              QStringLiteral("VG hard 44-48 healer (3/6"),
              QStringLiteral("Crystal Cave [54+] 2/6 (1 slot reserved so 4/6)"),
@@ -1163,6 +1183,10 @@ void OllamaTest::translatesSelectedChannelsInChatGptOnlyMode()
     QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("gracias"),
                                             cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Synthetic}));
     QCOMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("ありがとう"));
+    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("칼바람 해오름 필미 하실 분!"),
+                                            cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    QCOMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(),
+             QStringLiteral("烈風の谷・日の出の山のフィールドミッションに行く方募集"));
     QVERIFY(remote.requests.isEmpty());
 
     const auto message = QStringLiteral("Open the north gate and bring two flags.");

@@ -72,6 +72,7 @@ class ChatRulesTest(unittest.TestCase):
         tomb["short_ja"] = "合成の墓"
         rules["roles"]["dps"]["en"].append("spark")
         rules["roles"]["dps"]["ja"] = "攻撃担当"
+        rules["ko_field_areas"]["합성 초원"] = "合成草原"
         rules["phrases"]["gracias"] = "助かりました"
         rules["rules"].insert(0, {
             "pattern": r"Equipo de práctica ([0-9]+)/([0-9]+)",
@@ -83,6 +84,7 @@ class ChatRulesTest(unittest.TestCase):
             "gracias": "助かりました",
             "Example Vault boss run spark 4/6": "合成の墓のボス攻略、攻撃担当募集（4/6人）",
             "Equipo de práctica 2/6": "練習PT（2/6人）",
+            "합성 초원 / 달오름 필미 하실분": "合成草原・月昇りの山のフィールドミッションに行く方募集",
         })
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
         self.assertEqual(BINARY.stat().st_mtime_ns, original_binary)
@@ -92,6 +94,15 @@ class ChatRulesTest(unittest.TestCase):
         self.receive({"gracias": "ありがとう"}, "--chat-rules", str(broken))
         self.assertEqual(broken.read_text(encoding="utf-8"), "{")
         self.assertTrue(self.diagnostic_contains("Using bundled chat rules"))
+
+    def test_legacy_terms_override_bundled_field_names_without_rewriting_the_profile(self):
+        self.receive({"gracias": "ありがとう"})
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        del rules["ko_field_areas"]
+        rules["terms"]["ko"]["달오름"] = "合成の山"
+        self.config.write_text(json.dumps(rules, ensure_ascii=False), encoding="utf-8")
+        self.receive({"달오름 해오름 칼바람 필미 하실분": "合成の山・日の出の山・烈風の谷のフィールドミッションに行く方募集"})
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
 
     def test_packet_mode_accepts_fallback_without_a_key(self):
         self.receive({"gracias": "ありがとう"}, "--openai-fallback", log_event="OpenAI fallback unavailable")

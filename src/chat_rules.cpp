@@ -122,6 +122,35 @@ QString aliasPattern(QStringList aliases)
     return QStringLiteral("(?:%1)").arg(aliases.join(u'|'));
 }
 
+bool readKoreanFieldAreas(QJsonValue value, ChatRules &rules)
+{
+    // Profiles created before field areas became editable still have their own terms.ko.
+    // Use the bundled area list for those profiles without rewriting any user settings.
+    if (value.isUndefined()) {
+        value = QJsonDocument::fromJson(defaultChatRules()).object().value("ko_field_areas");
+    }
+    const auto areas = value.toObject();
+    if (areas.isEmpty() || areas.size() > 64) {
+        return false;
+    }
+    static const QRegularExpression areaName(QStringLiteral(R"(\A[가-힣]+(?: [가-힣]+)*\z)"));
+    auto &terms = rules.terms[static_cast<std::size_t>(TranslationLanguage::Korean)];
+    QStringList aliases;
+    for (auto area = areas.begin(); area != areas.end(); ++area) {
+        const auto name = key(area.key());
+        const auto label = field(area.value());
+        if (name.size() > 32 || !areaName.match(name).hasMatch() || aliases.contains(name) || label.isEmpty()) {
+            return false;
+        }
+        aliases.append(name);
+        if (!terms.contains(name)) {
+            terms.insert(name, label);
+        }
+    }
+    rules.koreanFieldAreas = aliasPattern(aliases);
+    return true;
+}
+
 bool readRoles(const QJsonObject &object, ChatRules &rules)
 {
     QStringList english;
@@ -214,6 +243,10 @@ std::optional<ChatRules> parseRules(const QByteArray &bytes, QString &error)
             }
             destination.insert(std::move(original), std::move(japanese));
         }
+    }
+    if (!readKoreanFieldAreas(root.value("ko_field_areas"), rules)) {
+        error = QStringLiteral("Invalid or duplicate Korean field area");
+        return std::nullopt;
     }
     const auto phrases = root.value("phrases").toObject();
     for (auto entry = phrases.begin(); entry != phrases.end(); ++entry) {

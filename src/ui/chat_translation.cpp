@@ -640,13 +640,22 @@ QString translateOpenRecruitment(const QString &message, const TermDictionary *d
 
 QString translateKoreanFieldRecruitment(const QString &message)
 {
-    static const auto area = QStringLiteral("(?:버땅|거섬|스페(?:로)?|온전|온천여관|온천|얼광|달오름)");
+    // 온전 is only a likely spelling of 온천 on the ice mine / moonrise route.
+    static const auto area = QStringLiteral("(?:%1|온전)").arg(chatRules().koreanFieldAreas);
+    static const QRegularExpression seeking(QStringLiteral(
+        R"(\A(?<area>%1)만\h*하는\h*(?:필미|필드\h*미션)\h*(?:있|잇)나요[.!?~〜]*\z)")
+        .arg(chatRules().koreanFieldAreas));
+    if (const auto question = seeking.match(message); question.hasMatch()) {
+        const auto name = koreanChatLabel(question.captured(u"area").simplified());
+        return QStringLiteral("%1だけ回るフィールドミッションのPTはありますか？").arg(name);
+    }
     static const QRegularExpression syntax(QStringLiteral(
-        R"(\A(?<areas>%1(?:(?:\h*[-~〜・·/,]\h*|\h+)%1){0,3})\h*)"
-        R"((?<daily>숙제|필미|필드\h*미션)?\h*(?:가실|갈)\h*분(?:\h*오세[요여])?\h*[~〜]?%2[.!?~〜]*\z)")
-        .arg(area, optionalPartySize));
+        R"(\A(?<areas>%1(?:(?:\h*[-~〜・·/,]+\h*|\h+)%1){0,3})(?<only>만)?\h*)"
+        R"((?<activity>숙제|필미|필드\h*미션|미션)?\h*(?:가실|갈|(?<do>하[실싧]))\h*분)"
+        R"((?:\h*%3)?\h*[~〜]?%2[.!?~〜]*\z)")
+        .arg(area, optionalPartySize, KoreanRecruitmentInvitation));
     const auto match = syntax.match(message);
-    if (!match.hasMatch()) {
+    if (!match.hasMatch() || (match.capturedStart(u"do") >= 0 && match.capturedStart(u"activity") < 0)) {
         return {};
     }
     static const QRegularExpression areaToken(area);
@@ -654,19 +663,24 @@ QString translateKoreanFieldRecruitment(const QString &message)
     const bool springsRoute = route.contains(u"얼광") && route.contains(u"달오름");
     QStringList areas;
     for (const auto &token : areaToken.globalMatch(route)) {
-        const auto name = token.capturedView();
+        const auto name = token.captured().simplified();
         if (name == u"온전" && springsRoute) {
             areas.append(QStringLiteral("温泉宿周辺"));
             continue;
         }
         const auto localized = koreanChatLabel(name);
-        areas.append(localized.isEmpty() ? QStringLiteral("「%1」").arg(name) : localized.toString());
+        if (localized.isEmpty()) {
+            return {};
+        }
+        areas.append(localized.toString());
     }
-    const auto daily = match.capturedView(u"daily");
-    auto activity = QStringLiteral("に行く方募集");
-    if (daily == u"숙제") {
+    const auto task = match.capturedView(u"activity");
+    auto activity = match.capturedStart(u"only") >= 0 ? QStringLiteral("だけ行く方募集") : QStringLiteral("に行く方募集");
+    if (task == u"숙제") {
         activity.prepend(QStringLiteral("の日課"));
-    } else if (!daily.isEmpty()) {
+    } else if (task == u"미션") {
+        activity.prepend(QStringLiteral("のミッション"));
+    } else if (!task.isEmpty()) {
         activity.prepend(QStringLiteral("のフィールドミッション"));
     }
     return addRecruitmentPartySize(areas.join(u'・') + activity, match);

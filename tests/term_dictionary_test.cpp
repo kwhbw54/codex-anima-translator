@@ -114,6 +114,12 @@ void TermDictionaryTest::matchesBoundedTermsAndKoreanParticles()
     QCOMPARE(chat.at(0).target, QStringLiteral("邪悪な英雄の墓"));
     QCOMPARE(chat.at(1).target, QStringLiteral("巨人の島"));
     QCOMPARE(chat.at(2).target, QStringLiteral("ハイブリッド"));
+    const auto areas = dictionary->hints(u"해오름에서 달오름과 칼바람 골짜기로 가요.", Korean, Japanese);
+    QCOMPARE(areas.size(), 3);
+    QCOMPARE(areas.at(0).target, QStringLiteral("日の出の山"));
+    QCOMPARE(areas.at(1).target, QStringLiteral("月昇りの山"));
+    QCOMPARE(areas.at(2).target, QStringLiteral("烈風の谷"));
+    QCOMPARE(dictionary->lookup(u"해오름 마을", Korean, Japanese), QStringLiteral("日昇りの町"));
     QCOMPARE(dictionary->lookup(u"어맹", Korean, Japanese), QStringLiteral("猛毒ハード"));
     QCOMPARE(dictionary->hints(many, English, Japanese).size(), TermDictionary::MaxHints);
 }
