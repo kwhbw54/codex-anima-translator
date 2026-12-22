@@ -94,6 +94,38 @@ private slots:
         QCOMPARE(outgoing.errorMessage().isEmpty(), !expected.isEmpty());
     }
 
+    void englishDraftReturnsAsChat()
+    {
+        Recorder local, fallback;
+        ChatHistory history;
+        ChatTranslation incoming(history, local, nullptr, &fallback);
+        OutgoingTranslation outgoing(local);
+        const auto source = QStringLiteral("のろしを上げたのは私です。");
+        const auto english = QStringLiteral("I'm the one who lit the beacon.");
+        outgoing.translate(source);
+        QCOMPARE(local.messages, QStringList{source});
+        emit local.finished(local.ids.first(), english, true);
+        QCOMPARE(outgoing.translation(), english);
+
+        for (const auto channel : {ChatChannel::Party, ChatChannel::World}) {
+            auto event = message(outgoing.translation(), channel);
+            if (channel == ChatChannel::World) {
+                event.sender = QStringLiteral("AnotherSyntheticSender");
+            }
+            QVERIFY(incoming.appendReceivedChat(event));
+            QCOMPARE(local.messages.size(), history.rowCount() + 1);
+            QCOMPARE(local.messages.last(), english);
+            const auto row = history.index(history.rowCount() - 1, 0);
+            QVERIFY(row.data(ChatHistory::TranslationPendingRole).toBool());
+            const auto japanese = QStringLiteral("のろしを上げたのは私だよ。");
+            emit local.finished(local.ids.last(), japanese, true);
+            QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), japanese);
+            QVERIFY(!row.data(ChatHistory::TranslationFailedRole).toBool());
+            QVERIFY(!row.data(ChatHistory::TranslationPendingRole).toBool());
+            QVERIFY(fallback.messages.isEmpty());
+        }
+    }
+
     void protocols()
     {
         for (const auto engine : {LocalChatConfig::LlamaCpp, LocalChatConfig::Strata, LocalChatConfig::Ollama}) {

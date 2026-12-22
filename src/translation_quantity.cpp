@@ -447,6 +447,14 @@ QuantityCheck checkTranslationQuantities(QStringView original, TranslationLangua
     if (input.size() > MaxTextUnits || output.size() > MaxTextUnits) {
         return QuantityCheck::Unverifiable;
     }
+    // "The one who ..." identifies a person, not an item count. Mask only
+    // that pronoun in the comparison copy, keeping offsets and real counts.
+    static const QRegularExpression relativeOne(
+        QStringLiteral(R"(\bthe\h+(one)(?=\h+(?:who|whom|whose|that|which)\b))"),
+        QRegularExpression::UseUnicodePropertiesOption);
+    for (const auto &match : relativeOne.globalMatch(input)) {
+        input.replace(match.capturedStart(1), 3, QStringLiteral("   "));
+    }
     const auto originalTimestamps = takeTimestamps(input);
     const auto translatedTimestamps = takeTimestamps(output);
     if (originalTimestamps != translatedTimestamps) {

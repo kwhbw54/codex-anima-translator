@@ -130,6 +130,24 @@ void TranslationQuantityTest::checksQuantities_data()
                                             << QStringLiteral("回復薬が3個あります。") << Unverifiable;
     QTest::newRow("English count") << English << QStringLiteral("Bring two healing potions.")
                                      << QStringLiteral("回復薬を二本持ってきてください。") << Preserved;
+    QTest::newRow("relative pronoun is not an item") << English
+        << QStringLiteral("I'm the one who lit the beacon.")
+        << QStringLiteral("のろしを上げたのは私です。") << Preserved;
+    QTest::newRow("relative pronoun with a real count") << English
+        << QStringLiteral("The  ONE who's carrying two flags is here.")
+        << QStringLiteral("旗を2本持っている人が来たよ。") << Preserved;
+    QTest::newRow("changed count after a pronoun") << English
+        << QStringLiteral("Find the one who brought two flags.")
+        << QStringLiteral("旗を3本持ってきた人を探して。") << Mismatch;
+    QTest::newRow("missing count after a pronoun") << English
+        << QStringLiteral("Find the one who brought two flags.")
+        << QStringLiteral("旗を持ってきた人を探して。") << Unverifiable;
+    QTest::newRow("pronoun cannot justify an invented count") << English
+        << QStringLiteral("Find the one who brought flags.")
+        << QStringLiteral("旗を1本持ってきた人を探して。") << Mismatch;
+    QTest::newRow("the one followed by a counter still counts") << English
+        << QStringLiteral("Wait for the one healer who stayed behind.")
+        << QStringLiteral("残った回復役2人を待って。") << Mismatch;
     const auto twoRuns = QStringLiteral("We'll do two runs. Meet by the bridge first.");
     QTest::newRow("English run count") << English << twoRuns
         << QStringLiteral("2周します。先に橋のそばで集合しましょう。") << Preserved;
