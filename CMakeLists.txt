@@ -128,7 +128,8 @@ if(BUILD_TESTING)
         if(WIN32)
             add_test(NAME cact-overlay-controls COMMAND cact-overlay-controls-test -platform offscreen)
             add_test(NAME cact-windows-transparency
-                COMMAND cact-overlay-controls-test -platform windows backgroundOpacity)
+                COMMAND cact-overlay-controls-test -platform windows
+                        backgroundOpacity regionBackgroundOpacity desktopComposition sharedColorPicker)
             set_tests_properties(cact-windows-transparency PROPERTIES TIMEOUT 35)
         else()
             add_test(NAME cact-overlay-controls COMMAND "${CACT_XVFB_RUN}" -a -s "-screen 0 1280x900x24"
@@ -136,6 +137,10 @@ if(BUILD_TESTING)
         endif()
         set_tests_properties(cact-overlay-controls PROPERTIES TIMEOUT 35
             ENVIRONMENT "QT_QUICK_BACKEND=software")
+        add_test(NAME cact-overlay-opacity-hidpi
+            COMMAND cact-overlay-controls-test -platform offscreen backgroundOpacity regionBackgroundOpacity)
+        set_tests_properties(cact-overlay-opacity-hidpi PROPERTIES TIMEOUT 35
+            ENVIRONMENT "QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=2")
     endif()
 
     find_package(Python3 3.8 QUIET COMPONENTS Interpreter)

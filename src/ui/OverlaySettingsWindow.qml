@@ -26,24 +26,30 @@ ApplicationWindow {
         root.showMinimized()
     }
 
-    ColorDialog {
-        id: channelColor
-        property int channel: 0
+    component ColorButton: Button {
+        id: button
+        required property color currentColor
+        required property string dialogTitle
 
-        title: qsTr("%1の色").arg(root.preferences.channels[channel].label)
-        onAccepted: root.preferences.setChannelColor(channel, selectedColor)
+        signal colorSelected(color value)
+
+        onClicked: {
+            colorPicker.targetButton = button
+            colorPicker.title = dialogTitle
+            colorPicker.selectedColor = currentColor
+            colorPicker.open()
+        }
     }
 
     ColorDialog {
-        id: textColor
-        property bool translation: false
+        id: colorPicker
 
-        title: translation ? qsTr("訳文の文字色") : qsTr("原文の文字色")
+        objectName: "overlayColorPicker"
+        property ColorButton targetButton
+        options: ColorDialog.DontUseNativeDialog
         onAccepted: {
-            if (translation)
-                root.preferences.translationColor = selectedColor
-            else
-                root.preferences.originalColor = selectedColor
+            if (targetButton)
+                targetButton.colorSelected(selectedColor)
         }
     }
 
@@ -131,6 +137,7 @@ ApplicationWindow {
                     rowSpacing: 4
 
                     Repeater {
+                        objectName: "channelRows"
                         model: root.preferences.channels
 
                         delegate: RowLayout {
@@ -145,15 +152,14 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 onToggled: root.preferences.setChannelVisible(channelRow.index, checked)
                             }
-                            Button {
-                                text: channelRow.modelData.color.toString()
+                            ColorButton {
+                                objectName: "channelColorButton"
+                                currentColor: channelRow.modelData.color
+                                dialogTitle: qsTr("%1の色").arg(channelRow.modelData.label)
+                                text: currentColor.toString()
                                 Layout.preferredWidth: 76
-                                Accessible.name: qsTr("%1の色").arg(channelRow.modelData.label)
-                                onClicked: {
-                                    channelColor.channel = channelRow.index
-                                    channelColor.selectedColor = channelRow.modelData.color
-                                    channelColor.open()
-                                }
+                                Accessible.name: dialogTitle
+                                onColorSelected: value => root.preferences.setChannelColor(channelRow.index, value)
                             }
                         }
                     }
@@ -234,21 +240,19 @@ ApplicationWindow {
                         Accessible.name: qsTr("訳文の文字サイズ (px)")
                         onValueModified: root.preferences.translationFontSize = value
                     }
-                    Button {
-                        text: qsTr("原文の色 %1").arg(root.preferences.originalColor.toString())
-                        onClicked: {
-                            textColor.translation = false
-                            textColor.selectedColor = root.preferences.originalColor
-                            textColor.open()
-                        }
+                    ColorButton {
+                        objectName: "originalColorButton"
+                        currentColor: root.preferences.originalColor
+                        dialogTitle: qsTr("原文の文字色")
+                        text: qsTr("原文の色 %1").arg(currentColor.toString())
+                        onColorSelected: value => root.preferences.originalColor = value
                     }
-                    Button {
-                        text: qsTr("訳文の色 %1").arg(root.preferences.translationColor.toString())
-                        onClicked: {
-                            textColor.translation = true
-                            textColor.selectedColor = root.preferences.translationColor
-                            textColor.open()
-                        }
+                    ColorButton {
+                        objectName: "translationColorButton"
+                        currentColor: root.preferences.translationColor
+                        dialogTitle: qsTr("訳文の文字色")
+                        text: qsTr("訳文の色 %1").arg(currentColor.toString())
+                        onColorSelected: value => root.preferences.translationColor = value
                     }
                 }
             }

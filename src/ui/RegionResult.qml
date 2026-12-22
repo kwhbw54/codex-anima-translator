@@ -18,13 +18,15 @@ Window {
     height: Math.ceil(topBar.implicitHeight + 16 + Math.min(resultBody.implicitHeight, 220))
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.BypassWindowManagerHint | Qt.WindowDoesNotAcceptFocus
            | (alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
-    color: Qt.rgba(23 / 255, 33 / 255, 44 / 255, preferences.backgroundOpacity)
+    color: "transparent"
 
-    Rectangle {
-        anchors.fill: parent
-        visible: root.preferences.messageBackground
-        color: "#bf223140"
-        radius: 3
+    OverlayBackground {
+        preferences: root.preferences
+    }
+
+    OverlayBackground {
+        preferences: root.preferences
+        forMessage: true
     }
 
     ColumnLayout {

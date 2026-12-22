@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 Window {
@@ -55,6 +54,7 @@ Window {
     // control strip has its own non-activating input window in normal mode.
     Loader {
         id: strip
+        readonly property Window controlWindow: item as Window
         active: root.windowManager.separateControlWindow
         sourceComponent: Window {
             objectName: "overlayControlWindow"
@@ -73,9 +73,9 @@ Window {
     OverlayControls {
         id: controls
 
-        parent: strip.item ? strip.item.contentItem : root.contentItem
-        x: strip.item ? 0 : 4
-        y: strip.item ? 0 : 2
+        parent: strip.controlWindow ? strip.controlWindow.contentItem : root.contentItem
+        x: strip.controlWindow ? 0 : 4
+        y: strip.controlWindow ? 0 : 2
         visible: root.hasControls && !root.canDrag
         overlay: root
         windowManager: root.windowManager
@@ -122,7 +122,7 @@ Window {
             }
         }
 
-        Button {
+        OverlayButton {
             id: done
             objectName: "finishOverlayMove"
             visible: root.preferences.moving
@@ -203,14 +203,14 @@ Window {
         RowLayout {
             anchors.fill: parent
 
-            Button {
+            OverlayButton {
                 objectName: "jumpToLatest"
                 text: qsTr("最新へ")
                 enabled: history.count > 0 && (root.preferences.historyMode || !history.atYEnd)
                 onClicked: history.goToLatest()
             }
 
-            Button {
+            OverlayButton {
                 text: qsTr("通常表示")
                 visible: root.preferences.historyMode && !root.hasControls
                 onClicked: root.preferences.historyMode = false

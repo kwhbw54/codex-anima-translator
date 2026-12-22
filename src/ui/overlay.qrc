@@ -5,6 +5,7 @@
         <file>Overlay.qml</file>
         <file>OverlayBackground.qml</file>
         <file>OverlayButton.qml</file>
+        <file>OverlayButtonBackground.qml</file>
         <file>OverlayControls.qml</file>
         <file>OverlayDragArea.qml</file>
         <file>OverlaySettingsWindow.qml</file>

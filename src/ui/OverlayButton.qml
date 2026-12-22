@@ -21,9 +21,9 @@ Button {
         styleColor: "#1b2430"
     }
 
-    background: Rectangle {
-        color: control.down ? "#a0335878" : control.hovered ? "#78335069" : "#50314255"
-        border.color: control.activeFocus ? "#b6e0ff" : "#809bb0c5"
-        radius: 3
+    background: OverlayButtonBackground {
+        pressed: control.down
+        hovered: control.hovered
+        highlighted: control.activeFocus
     }
 }

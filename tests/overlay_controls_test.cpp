@@ -5,7 +5,11 @@
 #include <QClipboard>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QScreen>
+#include <QTransform>
 #include <QtTest>
+
+#include <memory>
 
 namespace {
 
@@ -65,16 +69,19 @@ private slots:
         const auto frame = window->grabWindow();
         QVERIFY(!frame.isNull() && frame.hasAlphaChannel());
         const QPoint middle(frame.width() / 2, frame.height() / 2);
-        const auto rowBounds = item->mapRectToScene(item->boundingRect());
-        const auto scale = frame.devicePixelRatio();
-        const QPoint rowEnd(qRound((rowBounds.right() - 12) * scale), qRound(rowBounds.center().y() * scale));
-        QVERIFY(frame.rect().contains(rowEnd));
+        // The software renderer may return a pixel-sized image tagged as 1x.
+        const auto toPixels = QTransform::fromScale(qreal(frame.width()) / window->width(),
+                                                    qreal(frame.height()) / window->height());
+        const auto rowBounds = toPixels.mapRect(item->mapRectToScene(item->boundingRect())).toAlignedRect();
+        QVERIFY(frame.rect().contains(rowBounds));
+        const QPoint rowEnd(rowBounds.right() - rowBounds.width() / 10, rowBounds.center().y());
         QVERIFY(qAbs(frame.pixelColor(middle).alpha() - 128) <= 2);
         QVERIFY(frame.pixelColor(rowEnd).alpha() > frame.pixelColor(middle).alpha());
 
         slider->forceActiveFocus();
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < 10; ++i) {
             QTest::keyClick(slider->window(), Qt::Key_Left);
+        }
         QTRY_COMPARE(preferences->backgroundOpacity(), 0.0);
         QVERIFY(preferences->messageBackground());
         QVERIFY(!row->isVisible() && !rows->isEnabled());
@@ -83,8 +90,8 @@ private slots:
         QCOMPARE(clear.pixelColor(middle).alpha(), 0);
         QCOMPARE(clear.pixelColor(rowEnd).alpha(), 0);
         bool hasText = false;
-        for (int y = qCeil(rowBounds.top() * scale); y < qFloor(rowBounds.bottom() * scale) && !hasText; ++y) {
-            for (int x = qCeil(rowBounds.left() * scale); x < rowEnd.x(); ++x) {
+        for (int y = rowBounds.top(); y < rowBounds.bottom() && !hasText; ++y) {
+            for (int x = rowBounds.left(); x < rowEnd.x(); ++x) {
                 if (clear.pixelColor(x, y).alpha() > 0) {
                     hasText = true;
                     break;
@@ -99,6 +106,127 @@ private slots:
         QVERIFY(saved.first().messageBackground);
         QTest::keyClick(slider->window(), Qt::Key_Right);
         QTRY_VERIFY(row->isVisible() && rows->isEnabled());
+    }
+
+    void desktopComposition()
+    {
+        if (!qEnvironmentVariableIntValue("CACT_TEST_DESKTOP_COMPOSITION"))
+            QSKIP("Requires an isolated desktop with a compositor");
+
+        // A transparent Qt frame can still be displayed as black by the OS.
+        // Read one pixel inside two synthetic windows on the isolated desktop.
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history);
+        auto *window = manager.openWindow();
+        QVERIFY(window);
+        QTRY_VERIFY(window->isExposed());
+        auto *preferences = window->findChild<cact::OverlayPreferences *>();
+        QVERIFY(preferences);
+        const auto center = window->geometry().center();
+        QQuickWindow backdrop;
+        backdrop.setFlags(Qt::Tool | Qt::FramelessWindowHint);
+        backdrop.setColor(Qt::cyan);
+        backdrop.resize(128, 128);
+        backdrop.setPosition(center - QPoint(64, 64));
+        backdrop.show();
+        QTRY_VERIFY(backdrop.isExposed());
+        window->raise();
+        QTRY_VERIFY(backdrop.geometry().contains(center));
+        const auto sample = [window, center] {
+            auto *screen = window->screen();
+            const auto point = center - screen->geometry().topLeft();
+            const auto frame = screen->grabWindow(0, point.x(), point.y(), 1, 1).toImage();
+            return frame.isNull() ? QColor() : QColor::fromRgb(frame.pixel(0, 0));
+        };
+        preferences->setBackgroundOpacity(1.0);
+        QTRY_COMPARE(sample(), QColor("#17212c"));
+        preferences->setBackgroundOpacity(0.0);
+        QTRY_COMPARE(sample(), QColor(Qt::cyan));
+        backdrop.setColor(Qt::magenta);
+        QTRY_COMPARE(sample(), QColor(Qt::magenta));
+    }
+
+    void regionBackgroundOpacity()
+    {
+        // Render only the result window, without capturing a screen or running OCR.
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history);
+        cact::OverlayPreferences preferences({});
+        preferences.setMessageBackground(true);
+        const QVariantMap task{
+            {QStringLiteral("status"), QString{}},
+            {QStringLiteral("original"), QStringLiteral("Gate")},
+            {QStringLiteral("translation"), QStringLiteral("門")},
+        };
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/cact/RegionResult.qml")));
+        std::unique_ptr<QObject> result(component.createWithInitialProperties({
+            {QStringLiteral("windowManager"), QVariant::fromValue(&manager)},
+            {QStringLiteral("preferences"), QVariant::fromValue(&preferences)},
+            {QStringLiteral("task"), task},
+            {QStringLiteral("width"), 480},
+        }));
+        auto *window = qobject_cast<QQuickWindow *>(result.get());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        window->show();
+        QTRY_VERIFY(window->isExposed());
+        // The height depends on text layout. Sample the margin of each frame.
+        const auto marginAlpha = [window] {
+            const auto frame = window->grabWindow();
+            if (frame.isNull() || !frame.hasAlphaChannel() || frame.height() < 2)
+                return -1;
+            return frame.pixelColor(frame.width() / 2, frame.height() - 2).alpha();
+        };
+        QTRY_COMPARE(marginAlpha(), 0);
+        preferences.setBackgroundOpacity(0.5);
+        // 50% base with a 50% × 191/255 message layer over it.
+        QTRY_VERIFY(qAbs(marginAlpha() - 175) <= 3);
+        preferences.setMessageBackground(false);
+        QTRY_VERIFY(qAbs(marginAlpha() - 128) <= 2);
+        preferences.setMessageBackground(true);
+        preferences.setBackgroundOpacity(0.0);
+        QTRY_COMPARE(marginAlpha(), 0);
+    }
+
+    void sharedColorPicker()
+    {
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history);
+        auto *window = manager.openWindow();
+        QVERIFY(window);
+        manager.showFirstSettings();
+        auto *picker = window->findChild<QObject *>(QStringLiteral("overlayColorPicker"));
+        auto *preferences = window->findChild<cact::OverlayPreferences *>();
+        auto *original = window->findChild<QQuickItem *>(QStringLiteral("originalColorButton"));
+        auto *translation = window->findChild<QQuickItem *>(QStringLiteral("translationColorButton"));
+        auto *rows = window->findChild<QQuickItem *>(QStringLiteral("channelRows"));
+        QVERIFY(picker && preferences && original && translation && rows);
+        QTRY_VERIFY(original->window()->isExposed());
+        QQuickItem *row = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(rows, "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, 0)));
+        QVERIFY(row);
+        auto *channel = row->findChild<QQuickItem *>(QStringLiteral("channelColorButton"));
+        QVERIFY(channel);
+        const auto initial = preferences->settings();
+        const auto select = [picker](QQuickItem *button, QColor before, QColor after, bool accept) {
+            QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+            QTRY_VERIFY(picker->property("visible").toBool());
+            QCOMPARE(picker->property("selectedColor").value<QColor>(), before);
+            QVERIFY(picker->setProperty("selectedColor", after));
+            QVERIFY(QMetaObject::invokeMethod(picker, accept ? "accept" : "reject"));
+            QTRY_VERIFY(!picker->property("visible").toBool());
+        };
+        select(original, initial.originalColor, QColor("#ffaa11"), true);
+        select(translation, initial.translationColor, QColor("#112233"), false);
+        QCOMPARE(preferences->translationColor(), initial.translationColor);
+        select(translation, initial.translationColor, QColor("#aabbcc"), true);
+        select(channel, initial.colors[0], QColor("#336699"), true);
+        QCOMPARE(preferences->originalColor(), QColor("#ffaa11"));
+        QCOMPARE(preferences->translationColor(), QColor("#aabbcc"));
+        QCOMPARE(preferences->settings().colors[0], QColor("#336699"));
+        QCOMPARE(preferences->settings().colors[1], initial.colors[1]);
     }
 
     void toolbarAndShortcuts()

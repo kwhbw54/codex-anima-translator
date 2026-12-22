@@ -25,12 +25,11 @@ Row {
         }
     }
 
-    Rectangle {
+    OverlayButtonBackground {
         width: 60
         height: 26
-        color: drag.pressed ? "#a0335878" : drag.containsMouse ? "#78335069" : "#50314255"
-        border.color: "#809bb0c5"
-        radius: 3
+        pressed: drag.pressed
+        hovered: drag.containsMouse
 
         OverlayDragArea {
             id: drag

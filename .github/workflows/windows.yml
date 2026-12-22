@@ -62,9 +62,11 @@ jobs:
             "-DPython3_EXECUTABLE:FILEPATH=$python_executable"
           cmake --build build/windows --parallel 4
 
-      - name: Test transparency with the Windows Qt platform plugin
+      - name: Test Qt transparency and desktop composition on Windows
         shell: msys2 {0}
-        run: ctest --test-dir build/windows -R '^cact-windows-transparency$' --output-on-failure --no-tests=error
+        run: |
+          CACT_TEST_DESKTOP_COMPOSITION=1 ctest --test-dir build/windows \
+            -R '^cact-windows-transparency$' --verbose --no-tests=error
 
       - name: Test the toolbar, shortcuts, translation, receive and authentication
         shell: msys2 {0}
