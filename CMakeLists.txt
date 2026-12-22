@@ -209,6 +209,10 @@ if(BUILD_TESTING AND NOT WIN32)
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/summarize_translation_quality.py")
         add_test(NAME cact-external-chat-rules COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/chat_rules_test.py" $<TARGET_FILE:cact-overlay>)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME cact-ollama-runtime COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/ollama_runtime_test.py")
+        endif()
         set_tests_properties(cact-translation-evaluation cact-translation-summary
             cact-external-chat-rules PROPERTIES TIMEOUT 25)
         if(CACT_BUILD_PACKET_PROBE)

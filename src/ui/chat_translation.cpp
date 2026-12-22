@@ -709,9 +709,22 @@ QString translateKoreanDungeonTour(const QString &message, const TermDictionary 
              RecruitmentContact, KoreanRecruitmentHeadcount, KoreanRecruitmentInvitation, englishDungeonPattern(),
              optionalPartySizePattern.arg(QStringLiteral("repeat"))),
         QRegularExpression::CaseInsensitiveOption);
-    const auto match = syntax.match(message);
+    auto match = syntax.match(message);
     if (!match.hasMatch()) {
-        return {};
+        // An open invitation can put the headcount after the roster and reservation note.
+        static const QRegularExpression openTour(QStringLiteral(
+            R"(\A(?<pairedHeroes>영\h*사(?:\h*던)?)\h*)"
+            R"((?:(?:(?:가실|갈)\h*)?(?<koreanAny>아무나)\h*%1\h+)"
+            R"((?<firstLevel>[1-9][0-9]{0,2})\h*[,/]\h*(?<secondLevel>[1-9][0-9]{0,2})\h*dun(?:geon)?s?\h+any)"
+            R"(|(?:가실|갈)\h+(?<lastOne>last\h+one))%2)"
+            R"((?(koreanAny)(?:\h+(?<reservation>예약(?:도)?\h*받습니다)[\h.…!~]+아무나\h*(?<needed>%3)\h*[분명])?))"
+            R"((?<decoration>%4)\z)")
+            .arg(KoreanRecruitmentInvitation, optionalPartySize, KoreanRecruitmentHeadcount, PartySizeDecoration),
+            QRegularExpression::CaseInsensitiveOption);
+        match = openTour.match(message);
+        if (!match.hasMatch() || match.capturedStart(u"present") < 0) {
+            return {};
+        }
     }
     const auto firstLevel = match.capturedView(u"firstLevel");
     const auto secondLevel = match.capturedView(u"secondLevel");
@@ -770,7 +783,8 @@ QString translateKoreanDungeonTour(const QString &message, const TermDictionary 
     const bool includesRole = match.capturedStart(u"include") >= 0;
     const bool countsOthers = match.capturedStart(u"others") >= 0;
     const bool question = match.capturedStart(u"question") >= 0;
-    const int needed = koreanCount(match.capturedView(u"needed")).value_or(0);
+    const bool lastOne = match.capturedStart(u"lastOne") >= 0;
+    const int needed = lastOne ? 1 : koreanCount(match.capturedView(u"needed")).value_or(0);
     if ((includesRole && koreanRoles.size() != 1) || (only && englishAny)) {
         return {};
     }
@@ -803,6 +817,9 @@ QString translateKoreanDungeonTour(const QString &message, const TermDictionary 
     const auto capacity = match.capturedView(u"capacity");
     const auto repeatPresent = match.capturedView(u"repeatpresent");
     const auto repeatCapacity = match.capturedView(u"repeatcapacity");
+    if (lastOne && capacity.toInt() - present.toInt() != 1) {
+        return {};
+    }
     text = addRecruitmentPartySize(std::move(text), present.isEmpty() ? repeatPresent : present,
                                   present.isEmpty() ? repeatCapacity : capacity, needed + (countsOthers ? 1 : 0));
     if (text.isEmpty()) {
@@ -829,6 +846,9 @@ QString translateKoreanDungeonTour(const QString &message, const TermDictionary 
     }
     if (match.capturedStart(u"classCheck") >= 0) {
         text += QStringLiteral("。職の選考あり");
+    }
+    if (match.capturedStart(u"reservation") >= 0) {
+        text += QStringLiteral("。予約も受付中");
     }
     return addChatDecoration(std::move(text), match.capturedView(u"decoration"));
 }
