@@ -81,6 +81,7 @@ void TermDictionaryTest::matchesBoundedTermsAndKoreanParticles()
         {QStringLiteral("gate"), QStringLiteral("문"), QStringLiteral("門")},
         {QStringLiteral("north gate"), QStringLiteral("북문"), QStringLiteral("北門")},
         {QStringLiteral("healer"), QStringLiteral("치유사"), QStringLiteral("ヒーラー")},
+        {QStringLiteral("Vicious Mansion"), QStringLiteral("합성 저택"), QStringLiteral("試験邸宅")},
     };
     QString many;
     for (int i = 0; i <= TermDictionary::MaxHints; ++i) {
@@ -99,6 +100,21 @@ void TermDictionaryTest::matchesBoundedTermsAndKoreanParticles()
     QCOMPARE(korean.size(), 2);
     QCOMPARE(korean.at(0).target, QStringLiteral("ヒーラー"));
     QCOMPARE(korean.at(1).target, QStringLiteral("北門"));
+    const auto mixed = dictionary->hints(u"NORTH GATE에서 어비 갈 분과 VGhard 갈 분이 만나요.", Korean, Japanese);
+    QCOMPARE(mixed.size(), 3);
+    QCOMPARE(mixed.at(0).target, QStringLiteral("北門"));
+    QCOMPARE(mixed.at(1).target, QStringLiteral("試験邸宅ハード"));
+    QCOMPARE(mixed.at(2).target, QStringLiteral("猛毒ハード"));
+    const auto dungeons = dictionary->hints(u"어맹에서도 만나고 어비에서는 기다려요.", Korean, Japanese);
+    QCOMPARE(dungeons.size(), 2);
+    QCOMPARE(dungeons.at(0).target, QStringLiteral("猛毒ハード"));
+    QCOMPARE(dungeons.at(1).target, QStringLiteral("試験邸宅ハード"));
+    const auto chat = dictionary->hints(u"사던에 갈 분은 거섬에서 만나요. 하이브도 환영.", Korean, Japanese);
+    QCOMPARE(chat.size(), 3);
+    QCOMPARE(chat.at(0).target, QStringLiteral("邪悪な英雄の墓"));
+    QCOMPARE(chat.at(1).target, QStringLiteral("巨人の島"));
+    QCOMPARE(chat.at(2).target, QStringLiteral("ハイブリッド"));
+    QCOMPARE(dictionary->lookup(u"어맹", Korean, Japanese), QStringLiteral("猛毒ハード"));
     QCOMPARE(dictionary->hints(many, English, Japanese).size(), TermDictionary::MaxHints);
 }
 

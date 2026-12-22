@@ -3,14 +3,45 @@
 #include <QObject>
 #include <QString>
 
+#include <cstddef>
+
 namespace cact {
 
-enum class TranslationLanguage { English, Korean, Japanese };
+enum class TranslationLanguage { English, Korean, Japanese, Chinese, German, French, Russian, Spanish, TraditionalChinese };
+inline constexpr auto TranslationLanguageCount = static_cast<std::size_t>(TranslationLanguage::TraditionalChinese) + 1;
+
+[[nodiscard]] inline QString translationLanguageName(TranslationLanguage language)
+{
+    switch (language) {
+    case TranslationLanguage::English:
+        return QStringLiteral("English");
+    case TranslationLanguage::Korean:
+        return QStringLiteral("Korean");
+    case TranslationLanguage::Japanese:
+        return QStringLiteral("Japanese");
+    case TranslationLanguage::Chinese:
+        return QStringLiteral("Simplified Chinese");
+    case TranslationLanguage::German:
+        return QStringLiteral("German");
+    case TranslationLanguage::French:
+        return QStringLiteral("French");
+    case TranslationLanguage::Russian:
+        return QStringLiteral("Russian");
+    case TranslationLanguage::Spanish:
+        return QStringLiteral("Spanish");
+    case TranslationLanguage::TraditionalChinese:
+        return QStringLiteral("Taiwanese Traditional Chinese");
+    }
+    return {};
+}
 
 struct TranslationRequest {
+    enum class Kind { Standard, Region, KoreanChatRetry, Outgoing };
+
     QString text;
     TranslationLanguage source;
     TranslationLanguage target;
+    Kind kind = Kind::Standard;
 };
 
 class TranslationBackend : public QObject {
@@ -23,6 +54,8 @@ public:
 
     // A backend starts work without blocking the caller and completes each accepted request once.
     virtual void submit(quint64 requestId, TranslationRequest request) = 0;
+    virtual void cancel(quint64) {}
+    [[nodiscard]] virtual bool isAvailable() const { return true; }
 
 signals:
     void finished(quint64 requestId, const QString &text, bool succeeded);

@@ -64,6 +64,35 @@ ApplicationWindow {
                 onClicked: root.windowManager.beginMove(root.windowNumber)
             }
 
+            Button {
+                objectName: "openOutgoingFromSettings"
+                text: qsTr("送信用翻訳を開く")
+                visible: root.windowManager.canTranslateOutgoing && !root.windowManager.hasInputRegions
+                onClicked: root.windowManager.toggleComposer(root.windowNumber)
+            }
+
+            Button {
+                objectName: "openAiConnectionSettings"
+                text: qsTr("ChatGPT連携")
+                visible: root.windowManager.canConfigureOpenAi
+                onClicked: root.windowManager.showOpenAiConnection()
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: root.windowManager.receiveStatus
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+
+            CheckBox {
+                objectName: "historyModeSetting"
+                text: qsTr("履歴モード")
+                checked: root.preferences.historyMode
+                onToggled: root.preferences.historyMode = checked
+            }
+
             CheckBox {
                 objectName: "editOverlay"
                 text: qsTr("オーバーレイの位置・サイズを編集")
@@ -153,6 +182,7 @@ ApplicationWindow {
                         text: qsTr("背景の不透明度")
                     }
                     Slider {
+                        objectName: "overlayBackgroundOpacity"
                         from: 0.0
                         to: 1.0
                         stepSize: 0.05

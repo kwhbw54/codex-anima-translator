@@ -58,6 +58,7 @@ class OverlayPreferences final : public QSortFilterProxyModel {
     Q_PROPERTY(bool alwaysOnTop READ alwaysOnTop WRITE setAlwaysOnTop NOTIFY flagsChanged)
     Q_PROPERTY(bool editing READ editing WRITE setEditing NOTIFY editingChanged)
     Q_PROPERTY(bool moving READ moving WRITE setMoving NOTIFY movingChanged)
+    Q_PROPERTY(bool historyMode READ historyMode WRITE setHistoryMode NOTIFY historyModeChanged)
 
 public:
     explicit OverlayPreferences(OverlaySettings settings);
@@ -77,6 +78,7 @@ public:
     [[nodiscard]] bool alwaysOnTop() const { return settings_.alwaysOnTop; }
     [[nodiscard]] bool editing() const { return editing_; }
     [[nodiscard]] bool moving() const { return moving_; }
+    [[nodiscard]] bool historyMode() const { return historyMode_; }
 
     void setShowOriginal(bool value);
     void setAutoFollow(bool value);
@@ -90,6 +92,7 @@ public:
     void setAlwaysOnTop(bool value);
     void setEditing(bool value);
     void setMoving(bool value);
+    void setHistoryMode(bool value);
     Q_INVOKABLE void setChannelVisible(int channel, bool visible);
     Q_INVOKABLE void setChannelColor(int channel, const QColor &color);
 
@@ -100,6 +103,7 @@ signals:
     void flagsChanged();
     void editingChanged();
     void movingChanged();
+    void historyModeChanged();
 
 protected:
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override;
@@ -117,6 +121,7 @@ private:
     OverlaySettings settings_;
     bool editing_ = false;
     bool moving_ = false;
+    bool historyMode_ = false;
 };
 
 } // namespace cact

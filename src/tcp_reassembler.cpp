@@ -81,7 +81,7 @@ std::optional<TcpIssue> TcpReassembler::expire(TimePoint now)
     if (gapSince_ && now - *gapSince_ >= GapTimeout) {
         return fail(TcpIssue::GapTimeout);
     }
-    if (isActive() && now - lastProgress_ >= IdleTimeout) {
+    if (idlePolicy_ == IdlePolicy::Expire && isActive() && now - lastProgress_ >= IdleTimeout) {
         return fail(TcpIssue::IdleTimeout);
     }
     return std::nullopt;

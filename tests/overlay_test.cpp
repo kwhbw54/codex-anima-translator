@@ -1,24 +1,35 @@
 #include "chat_history.h"
+#include "chat_log.h"
 #include "chat_stream.h"
 #include "chat_translation.h"
+#include "diagnostic_log.h"
+#include "openai_connection.h"
 #include "overlay.h"
 #include "receive_pipe.h"
 #include "receive_records.h"
 #include "synthetic_chat.h"
 #include "synthetic_replay.h"
+#include "term_dictionary.h"
 
 #include <QAbstractItemModelTester>
+#include <QClipboard>
+#include <QDateTime>
+#include <QDesktopServices>
 #include <QFile>
+#include <QMimeData>
 #include <QPointer>
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
+#include <QSettings>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QWheelEvent>
 #include <QtTest>
 
+#include <algorithm>
 #include <array>
 #include <fcntl.h>
 #include <unistd.h>
@@ -90,16 +101,36 @@ private slots:
     void sharesHistoryWithIndependentWindows();
     void appliesChannelPreferencesIndependently();
     void followsNewMessagesUnlessBrowsingHistory();
+    void followsGuildChatInNormalDisplayAtCapacity();
     void sharesTranslationAcrossWindows();
     void queuesOnlyCompleteSyntheticMessagesAcrossReconnect();
     void displaysPipeChatInSharedHistory();
-    void translatesOnlyPublicChat();
+    void translatesVerifiedIncomingChat();
+    void learnsDungeonAliasesFromMatchingRecruitment();
     void boundsPendingTranslationsAndDropsEvictedResults();
     void startsAndEndsOneMove();
+    void movesFromTheForegroundGrip();
+    void previewsAndCopiesAnOutgoingDraft();
+    void previewsWindowsGameDraftBeforePasting();
+    void removesOverlayBackgroundAtMinimumOpacity();
+    void opensChatGptConnectionFromOverlaySettings();
+    void savesPrivateChatTranslationPreference();
     void restoresWindowPreferences();
     void migratesLegacyWindowPreferences();
     void keepsPrivateContentInMemory();
+    void restoresPublicChatWithoutRewritingHistory();
+    void displaysRepairedRecruitmentInLiveAndHistory_data();
+    void displaysRepairedRecruitmentInLiveAndHistory();
+    void archivesOptedInPartyGuildAndWhisper();
+    void skipsArchivedPartyControlMessages();
+    void rotatesDailyChatFilesAndRestoresTheNewestRows();
+    void browsesSavedChatWithTheOverlayChannelFilter();
+    void translatesEarlierArchiveRowsAcrossOverlays();
     void savesAllOpenWindowsWhenQuitting();
+    void recordBrowserUrl(const QUrl &url) { browserUrl_ = url; }
+
+private:
+    QUrl browserUrl_;
 };
 
 void OverlayTest::retainsNewestHistory()
@@ -123,6 +154,531 @@ void OverlayTest::retainsNewestHistory()
              QStringLiteral("訳文 %1").arg(cact::ChatHistory::MaxEntries + 4));
 }
 
+void OverlayTest::learnsDungeonAliasesFromMatchingRecruitment()
+{
+    using enum cact::ChatChannel;
+    using enum cact::MessageOrigin;
+    using enum cact::TranslationLanguage;
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    const auto path = profile.filePath(QStringLiteral("learned-dungeon-aliases.json"));
+    cact::TermDictionary dictionary;
+    dictionary.loadLearnedDungeonAliases(path);
+    cact::ChatHistory history;
+    ControlledTranslationBackend backend;
+    cact::ChatTranslation translation(history, backend, &dictionary);
+    const auto first = QStringLiteral("푸른탑 아무나 한분 // VG any 1 5/6");
+    const auto append = [&](const QString &text, cact::MessageOrigin origin = Server, cact::ChatChannel channel = World) {
+        return translation.appendReceivedChat({QStringLiteral("Synthetic sender"), text, channel, cact::MessageKind::Chat, origin});
+    };
+    const auto currentTranslation = [&] {
+        return history.index(history.rowCount() - 1, 0).data(cact::ChatHistory::TranslationRole).toString();
+    };
+    QVERIFY(append(QStringLiteral("푸른탑 아무나 한분 45 dun any 1 5/6")));
+    QVERIFY(append(QStringLiteral("푸른탑 아무나 한분 VG any 2 3/6")));
+    QVERIFY(append(first, Unverified));
+    QVERIFY(append(first, Server, Whisper));
+    QVERIFY(history.index(history.rowCount() - 1, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
+    QVERIFY(append(first, Server, Party));
+    QCOMPARE(currentTranslation(), QStringLiteral("猛毒、職不問であと1人募集（5/6人）"));
+    QCOMPARE(backend.jobs.size(), 2);
+    QVERIFY(!QFile::exists(path));
+
+    QVERIFY(append(first));
+    QCOMPARE(currentTranslation(), QStringLiteral("猛毒、職不問であと1人募集（5/6人）"));
+    QVERIFY(QFile::exists(path));
+    QVERIFY(dictionary.lookup(u"푸른탑", Korean, Japanese).isEmpty());
+    QVERIFY(append(QStringLiteral("푸른탑 아무나 한 분 vg ANY 1 (5/6)")));
+    QVERIFY(dictionary.lookup(u"푸른탑", Korean, Japanese).isEmpty());
+    QVERIFY(append(QStringLiteral("푸른탑 아무나 두 분 VG any 2 4/6")));
+    QCOMPARE(dictionary.lookup(u"푸른탑", Korean, Japanese), QStringLiteral("猛毒"));
+    const auto hints = dictionary.hints(u"푸른탑에서 기다려요.", Korean, Japanese);
+    QCOMPARE(hints.size(), 1);
+    QCOMPARE(hints.first().target, QStringLiteral("猛毒"));
+    QVERIFY(append(QStringLiteral("푸른탑 아무나 두 분 4/6")));
+    QCOMPARE(currentTranslation(), QStringLiteral("猛毒、誰でも参加可、あと2人募集（4/6人）"));
+    QCOMPARE(backend.jobs.size(), 2);
+
+    cact::TermDictionary reopened;
+    reopened.loadLearnedDungeonAliases(path);
+    QCOMPARE(reopened.lookup(u"푸른탑", Korean, Japanese), QStringLiteral("猛毒"));
+    QVERIFY(append(QStringLiteral("푸른탑 아무나 한분 IC any 1 5/6")));
+    QVERIFY(dictionary.lookup(u"푸른탑", Korean, Japanese).isEmpty());
+    reopened.loadLearnedDungeonAliases(path);
+    QVERIFY(reopened.lookup(u"푸른탑", Korean, Japanese).isEmpty());
+
+    QFile stored(path);
+    QVERIFY(stored.open(QIODevice::ReadOnly));
+    QVERIFY(!(stored.permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+    const auto contents = stored.readAll();
+    QVERIFY(!contents.contains(first.toUtf8()));
+    QVERIFY(!contents.contains("Synthetic sender"));
+}
+
+void OverlayTest::restoresPublicChatWithoutRewritingHistory()
+{
+    using enum cact::ChatChannel;
+    using enum cact::MessageOrigin;
+    using cact::MessageKind;
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    const auto path = profile.filePath(QStringLiteral("chat-history"));
+    const cact::ChatEvent world{QStringLiteral("Synthetic"), QStringLiteral("The west gate is open."),
+                                World, MessageKind::Chat, Server};
+    const auto notice = QStringLiteral("+38 VM hard +42 VG hard boss run healer come on4/6");
+    const auto bilingual = QStringLiteral("어맹 가실 분 오세요 (1/6) VG HARD 47+");
+    const auto mentor = QStringLiteral("스승님 모십니다!");
+    const auto dungeonTour = QStringLiteral("영던 배덕 갈 딜러 분 오세요 40, 35 duns add me DPS 2/6__");
+    const auto reservation = QStringLiteral("/ALL　Crystal Cave [56+] 2/6 (1 spot reserved so 3/6)");
+    {
+        cact::ChatLog log(path);
+        QVERIFY(log.isOpen());
+        cact::ChatHistory history;
+        history.restoreChatLog(log);
+        const auto pending = history.appendPending(world);
+        QVERIFY(pending.isValid());
+        history.finishTranslation(pending, QStringLiteral("西門が開いています。"), true);
+        // Two arrivals with the same text are separate entries, including an unfinished translation.
+        QVERIFY(history.appendPending(world).isValid());
+        QVERIFY(history.appendOriginal({{}, QStringLiteral("Please wait here."), Normal, MessageKind::Chat, Unverified}));
+        QVERIFY(history.appendOriginal({{}, notice, World, MessageKind::Chat, Server}));
+        QVERIFY(history.append({{}, bilingual, World, MessageKind::Chat, Server},
+                               QStringLiteral("架空のカタカナ名に行く方募集（1/6人）")));
+        QVERIFY(history.append({{}, mentor, World, MessageKind::Chat, Server}, QStringLiteral("師匠に会います。")));
+        QVERIFY(history.appendOriginal({{}, dungeonTour, World, MessageKind::Chat, Server}));
+        QVERIFY(history.appendOriginal({{}, reservation, World, MessageKind::Chat, Server}));
+        for (const auto channel : {Party, Guild, Whisper, Private, Mail}) {
+            QVERIFY(history.appendOriginal(
+                {{}, QStringLiteral("CACT_SYNTHETIC_PRIVATE_HISTORY"), channel, MessageKind::Chat, Server}));
+        }
+        QVERIFY(history.appendOriginal({{}, QStringLiteral("Synthetic demo"), Shout, MessageKind::Chat, Synthetic}));
+        QVERIFY(history.appendOriginal({{}, QStringLiteral("Synthetic notice"), World, MessageKind::Notification, Server}));
+        QCOMPARE(history.rowCount(), 15);
+    }
+    {
+        cact::ChatLog log(path);
+        QVERIFY(log.isOpen());
+        cact::ChatHistory history;
+        history.restoreChatLog(log, [](QStringView original, QStringView saved) {
+            auto local = cact::translateGameChat(original, nullptr);
+            return local.isEmpty() ? cact::localizeDungeonAbbreviations(saved, original) : local;
+        });
+        QCOMPARE(history.rowCount(), 8);
+        const auto first = history.index(0, 0);
+        const auto second = history.index(1, 0);
+        const auto third = history.index(2, 0);
+        QCOMPARE(first.data(cact::ChatHistory::SenderRole).toString(), world.sender);
+        QCOMPARE(first.data(cact::ChatHistory::MessageRole).toString(), world.message);
+        QCOMPARE(first.data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("西門が開いています。"));
+        QCOMPARE(second.data(cact::ChatHistory::MessageRole).toString(), world.message);
+        QVERIFY(!second.data(cact::ChatHistory::TranslationPendingRole).toBool());
+        QVERIFY(second.data(cact::ChatHistory::OriginalOnlyRole).toBool());
+        QCOMPARE(third.data(cact::ChatHistory::ChannelRole).toInt(), static_cast<int>(Normal));
+        QCOMPARE(third.data(cact::ChatHistory::OriginRole).toInt(), static_cast<int>(Unverified));
+        const auto fourth = history.index(3, 0);
+        QCOMPARE(fourth.data(cact::ChatHistory::MessageRole).toString(), notice);
+        QCOMPARE(fourth.data(cact::ChatHistory::TranslationRole).toString(),
+                 QStringLiteral("ビシャス邸宅ハード（VM） Lv38以上・猛毒ハード Lv42以上のボス攻略、回復役募集（4/6人）"));
+        QCOMPARE(history.index(4, 0).data(cact::ChatHistory::TranslationRole).toString(),
+                 QStringLiteral("猛毒ハード Lv47以上に行く方募集（1/6人）"));
+        QCOMPARE(history.index(5, 0).data(cact::ChatHistory::MessageRole).toString(), mentor);
+        QCOMPARE(history.index(5, 0).data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("師匠募集"));
+        QCOMPARE(history.index(6, 0).data(cact::ChatHistory::MessageRole).toString(), dungeonTour);
+        QCOMPARE(history.index(6, 0).data(cact::ChatHistory::TranslationRole).toString(),
+                 QStringLiteral("英雄（Lv40）・背徳（Lv35）、火力役募集（2/6人）。参加希望なら連絡して __"));
+        QCOMPARE(history.index(7, 0).data(cact::ChatHistory::MessageRole).toString(), reservation);
+        QCOMPARE(history.index(7, 0).data(cact::ChatHistory::TranslationRole).toString(),
+                 QStringLiteral("クリスタル洞窟（CC）、Lv56以上の参加者募集（2/6人、予約1枠込みで3/6人）"));
+        QVERIFY(third.data(cact::ChatHistory::OriginalOnlyRole).toBool());
+        const auto stored = log.recent(10);
+        QCOMPARE(stored.size(), 8);
+        QVERIFY(stored.at(3).translation.isEmpty());
+        QCOMPARE(stored.at(4).translation, QStringLiteral("架空のカタカナ名に行く方募集（1/6人）"));
+        QCOMPARE(stored.at(5).translation, QStringLiteral("師匠に会います。"));
+        QVERIFY(stored.at(6).translation.isEmpty());
+        QCOMPARE(stored.back().event.message, reservation);
+        QVERIFY(stored.back().translation.isEmpty());
+    }
+    for (const auto &file : QDir(path).entryList(QDir::Files)) {
+        QFile stored(QDir(path).filePath(file));
+        QVERIFY(stored.open(QIODevice::ReadOnly));
+        QVERIFY(!stored.readAll().contains("CACT_SYNTHETIC_PRIVATE_HISTORY"));
+    }
+}
+
+void OverlayTest::archivesOptedInPartyGuildAndWhisper()
+{
+    using enum cact::ChatChannel;
+    using enum cact::MessageOrigin;
+    using cact::MessageKind;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("chat-history"));
+    const auto partyTranslation = QStringLiteral("合成のパーティーチャットの訳");
+    {
+        cact::ChatLog log(path, true);
+        QVERIFY(log.isOpen());
+        QVERIFY(log.append({{}, QStringLiteral("A synthetic public message."), World, MessageKind::Chat, Server}, {}).id > 0);
+        for (const auto channel : {Party, Guild, Whisper}) {
+            QVERIFY(log.append({QStringLiteral("Tester"), QStringLiteral("Synthetic private message"),
+                                channel, MessageKind::Chat, Server},
+                               channel == Party ? partyTranslation : QString{}).id > 0);
+            QCOMPARE(log.append({{}, QStringLiteral("Synthetic unverified message"),
+                                 channel, MessageKind::Chat, Unverified}, {}).id, 0);
+        }
+        for (const auto channel : {Private, Mail}) {
+            QCOMPARE(log.append({{}, QStringLiteral("Synthetic other private content"),
+                                 channel, MessageKind::Chat, Server}, {}).id, 0);
+        }
+        cact::ChatHistory restored;
+        restored.restoreChatLog(log, [](QStringView, QStringView saved) {
+            return saved.isEmpty() ? QStringLiteral("公開チャットの訳") : saved.toString();
+        });
+        QCOMPARE(restored.rowCount(), 4);
+        QCOMPARE(restored.index(0, 0).data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("公開チャットの訳"));
+        QCOMPARE(restored.index(1, 0).data(cact::ChatHistory::TranslationRole).toString(), partyTranslation);
+        for (int row = 1; row < 4; ++row) {
+            const auto index = restored.index(row, 0);
+            QCOMPARE(index.data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Synthetic private message"));
+            QCOMPARE(index.data(cact::ChatHistory::OriginalOnlyRole).toBool(), row != 1);
+        }
+    }
+    cact::ChatLog publicOnly(path);
+    QVERIFY(publicOnly.isOpen());
+    const auto history = publicOnly.recent(1);
+    QCOMPARE(history.size(), 1);
+    QCOMPARE(history.front().event.channel, World);
+}
+
+void OverlayTest::skipsArchivedPartyControlMessages()
+{
+    using cact::ChatLog;
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    ChatLog log(profile.path(), true);
+    QVERIFY(log.isOpen());
+    const auto now = QDateTime::currentDateTime();
+    const auto appendParty = [&](const QString &text) {
+        return log.append({QStringLiteral("Synthetic"), text, cact::ChatChannel::Party,
+                           cact::MessageKind::Chat, cact::MessageOrigin::Server}, {}, now);
+    };
+    const auto earlier = appendParty(QStringLiteral("Meet by the bridge."));
+    const auto legacyPlaceholder = QStringLiteral("Synthetic legacy row");
+    const auto command = QStringLiteral("SET PARTY CMD ZONE:17 X:-48 Z:82 TYPE:4 NAME:Synthetic");
+    QVERIFY(earlier.id > 0);
+    QVERIFY(appendParty(legacyPlaceholder).id > 0);
+    const auto later = appendParty(QStringLiteral("I'm on my way."));
+    QVERIFY(later.id > 0);
+    QVERIFY(appendParty(legacyPlaceholder).id > 0);
+    QVERIFY(appendParty(legacyPlaceholder).id > 0);
+
+    const auto connection = QStringLiteral("legacy-party-archive");
+    const auto removeConnection = qScopeGuard([&connection] { QSqlDatabase::removeDatabase(connection); });
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        db.setDatabaseName(profile.filePath(QStringLiteral("chat-%1.sqlite3").arg(now.date().toString(Qt::ISODate))));
+        QVERIFY(db.open());
+        QSqlQuery query(db);
+        QVERIFY(query.prepare(QStringLiteral("UPDATE messages SET message = ? WHERE message = ?")));
+        query.addBindValue(command);
+        query.addBindValue(legacyPlaceholder);
+        QVERIFY(query.exec());
+        QCOMPARE(query.numRowsAffected(), 3);
+    }
+
+    const auto recent = log.recent(2);
+    QCOMPARE(recent.size(), 2);
+    QVERIFY(recent.front().location == earlier);
+    QVERIFY(recent.back().location == later);
+    const auto newer = log.page(earlier, ChatLog::Direction::Newer, 1, ~quint32{0});
+    QCOMPARE(newer.size(), 1);
+    QVERIFY(newer.front().location == later);
+    QVERIFY(appendParty(command).id == 0);
+}
+
+void OverlayTest::rotatesDailyChatFilesAndRestoresTheNewestRows()
+{
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    const auto today = QDate::currentDate();
+    const auto expired = today.addDays(-cact::ChatLog::RetentionDays);
+    const auto expiredFile = profile.filePath(QStringLiteral("chat-%1.sqlite3").arg(expired.toString(Qt::ISODate)));
+    const auto unrelatedFile = profile.filePath(QStringLiteral("notes-%1.sqlite3").arg(expired.toString(Qt::ISODate)));
+    for (const auto &path : {expiredFile, expiredFile + QStringLiteral("-journal"), unrelatedFile}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("synthetic"), 9);
+    }
+    const cact::ChatEvent event{QStringLiteral("Synthetic"), QStringLiteral("The lamps are lit."),
+                                cact::ChatChannel::Shout, cact::MessageKind::Chat, cact::MessageOrigin::Server};
+    const auto oldest = expired.addDays(1);
+    const auto yesterday = today.addDays(-1);
+    {
+        cact::ChatLog log(profile.path());
+        QVERIFY(log.isOpen());
+        QVERIFY(!QFile::exists(expiredFile));
+        QVERIFY(!QFile::exists(expiredFile + QStringLiteral("-journal")));
+        QVERIFY(QFile::exists(unrelatedFile));
+        QVERIFY(log.append(event, {}, QDateTime(oldest, QTime(12, 0))).id > 0);
+        const auto beforeMidnight = log.append(event, {}, QDateTime(yesterday, QTime(23, 59)));
+        QVERIFY(beforeMidnight.id > 0);
+        QVERIFY(log.append(event, {}, QDateTime(today, QTime(0, 0))).id > 0);
+        log.saveTranslation(beforeMidnight, QStringLiteral("照明が点いています。"));
+        const auto latest = log.recent(2);
+        QCOMPARE(latest.size(), 2);
+        QCOMPARE(latest.front().translation, QStringLiteral("照明が点いています。"));
+        QVERIFY(latest.back().translation.isEmpty());
+
+        for (int i = 0; i < cact::ChatHistory::MaxEntries + 1; ++i) {
+            auto row = event;
+            row.message = QStringLiteral("Synthetic arrival %1").arg(i);
+            QVERIFY(log.append(row, {}, QDateTime(today, QTime(12, 0))).id > 0);
+        }
+    }
+    cact::ChatLog log(profile.path());
+    QVERIFY(log.isOpen());
+    const auto files = QDir(profile.path()).entryList({QStringLiteral("chat-*.sqlite3")}, QDir::Files);
+    QCOMPARE(files.size(), 3);
+    cact::ChatHistory history;
+    history.restoreChatLog(log);
+    QCOMPARE(history.rowCount(), cact::ChatHistory::MaxEntries);
+    QCOMPARE(history.index(0, 0).data(cact::ChatHistory::MessageRole).toString(),
+             QStringLiteral("Synthetic arrival 1"));
+    QCOMPARE(history.index(history.rowCount() - 1, 0).data(cact::ChatHistory::MessageRole).toString(),
+             QStringLiteral("Synthetic arrival %1").arg(cact::ChatHistory::MaxEntries));
+}
+
+void OverlayTest::displaysRepairedRecruitmentInLiveAndHistory_data()
+{
+    QTest::addColumn<QString>("original");
+    QTest::addColumn<QString>("cached");
+    QTest::addColumn<QString>("translated");
+    QTest::newRow("untranslated English") << QStringLiteral("IC Hard (53+) Boss Run // tank (4/6)") << QString{}
+        << QStringLiteral("背徳ハードのボス攻略、Lv53以上のタンク役募集（4/6人）");
+    QTest::newRow("bilingual recruitment with stale difficulty")
+        << QStringLiteral("TOH 42+ TOH 42 + dun 영던 가실 분 4/6 탱 힐 heal any")
+        << QStringLiteral("英雄ハードの参加者募集（4/6人）")
+        << QStringLiteral("英雄、Lv42以上のタンク役／回復役募集、他の職も可（4/6人）");
+    QTest::newRow("untranslated Korean recruitment with an alternative role")
+        << QStringLiteral("사던 탱커 없이 갈 세 분 아니면 탱커님 (2/6)") << QString{}
+        << QStringLiteral("邪悪な英雄の墓、タンク役なしで行ける方をあと3人、またはタンク役募集（2/6人）");
+    QTest::newRow("bilingual recruitment with a dungeon abbreviation and repeated role")
+        << QStringLiteral("TOH 42+ TOH 42 + dun dps 영던 딜러 오세요 ~~~")
+        << QStringLiteral("英雄ハード Lv42 デュン 火力役募集")
+        << QStringLiteral("英雄、Lv42以上の火力役募集");
+}
+
+void OverlayTest::displaysRepairedRecruitmentInLiveAndHistory()
+{
+    QFETCH(QString, original);
+    QFETCH(QString, cached);
+    QFETCH(QString, translated);
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    cact::ChatLog log(profile.filePath(QStringLiteral("chat-history")));
+    QVERIFY(log.isOpen());
+    QVERIFY(log.append({QStringLiteral("Synthetic sender"), original, cact::ChatChannel::World,
+                        cact::MessageKind::Chat, cact::MessageOrigin::Server}, cached).id > 0);
+
+    cact::ChatHistory history;
+    history.restoreChatLog(log, [](QStringView message, QStringView saved) {
+        const auto result = cact::translateGameChat(message, nullptr);
+        return result.isEmpty() ? cact::localizeDungeonAbbreviations(saved, message) : result;
+    });
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history);
+    auto *window = manager.openWindow();
+    QVERIFY(window);
+    auto *preferences = window->findChild<cact::OverlayPreferences *>();
+    auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    QVERIFY(preferences && view);
+    preferences->setShowOriginal(false);
+
+    for (const bool historyMode : {false, true}) {
+        preferences->setHistoryMode(historyMode);
+        QTRY_COMPARE(view->property("count").toInt(), 1);
+        QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
+        auto *entry = view->property("currentItem").value<QQuickItem *>();
+        auto *primary = entry->findChild<QQuickItem *>(QStringLiteral("primaryChatText"));
+        QVERIFY(primary);
+        QTRY_COMPARE(primary->property("text").toString(), translated);
+    }
+}
+
+void OverlayTest::browsesSavedChatWithTheOverlayChannelFilter()
+{
+    using enum cact::ChatChannel;
+    using enum cact::MessageOrigin;
+    using cact::MessageKind;
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    cact::ChatLog log(profile.path(), true);
+    QVERIFY(log.isOpen());
+    const auto today = QDate::currentDate();
+    for (int row = 0; row < 251; ++row) {
+        const QDateTime received(row < 130 ? today.addDays(-1) : today, QTime(10, 0));
+        QVERIFY(log.append({{}, QStringLiteral("Guild %1").arg(row), Guild, MessageKind::Chat, Server},
+                           {}, received).id > 0);
+    }
+    for (int row = 0; row < cact::ChatHistory::MaxEntries; ++row) {
+        QVERIFY(log.append({{}, QStringLiteral("Synthetic world chat"), World, MessageKind::Chat, Server},
+                           {}, QDateTime(today, QTime(11, 0))).id > 0);
+    }
+
+    cact::ChatHistory live;
+    live.restoreChatLog(log);
+    QQmlEngine engine;
+    cact::OverlaySettings guildSettings;
+    guildSettings.visibleChannels = quint32{1} << static_cast<int>(Guild);
+    const auto settingsPath = profile.filePath(QStringLiteral("overlays.json"));
+    QVERIFY(cact::writeOverlaySettings(settingsPath, {guildSettings}));
+    cact::OverlayManager manager(engine, live, settingsPath);
+    QVERIFY(manager.restoreWindows());
+    const auto overlays = directWindows(manager);
+    QCOMPARE(overlays.size(), 1);
+    auto *window = overlays.first();
+    auto *preferences = window->findChild<cact::OverlayPreferences *>();
+    auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    QVERIFY(preferences && view);
+    QVERIFY(!preferences->historyMode());
+    QCOMPARE(preferences->rowCount(), 100);
+    QCOMPARE(preferences->index(0, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 151"));
+    QCOMPARE(preferences->index(99, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 250"));
+    QTRY_COMPARE(view->property("count").toInt(), 100);
+    QTRY_VERIFY(view->property("atYEnd").toBool());
+    auto *settings = directWindows(*window).first();
+    showSettings(manager, window, settings);
+    auto *historyToggle = settings->findChild<QQuickItem *>(QStringLiteral("historyModeSetting"));
+    QVERIFY(historyToggle);
+    click(*settings, *historyToggle);
+    QVERIFY(preferences->historyMode());
+    QTRY_VERIFY(!window->flags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(preferences->rowCount(), 100);
+    QCOMPARE(preferences->index(0, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 151"));
+    QTRY_VERIFY(view->property("atYEnd").toBool());
+
+    QVERIFY(QMetaObject::invokeMethod(view, "positionViewAtBeginning"));
+    QTRY_VERIFY(view->property("atYBeginning").toBool());
+    wheel(*window, *view, 120);
+    QTRY_COMPARE(preferences->rowCount(), 200);
+    QCOMPARE(preferences->index(0, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 51"));
+    QTRY_VERIFY(!view->property("atYBeginning").toBool());
+
+    QVERIFY(QMetaObject::invokeMethod(view, "positionViewAtBeginning"));
+    QTRY_VERIFY(view->property("atYBeginning").toBool());
+    wheel(*window, *view, 120);
+    QTRY_COMPARE(preferences->index(0, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 0"));
+    QCOMPARE(preferences->rowCount(), 200);
+
+    QVERIFY(QMetaObject::invokeMethod(view, "positionViewAtEnd"));
+    QTRY_VERIFY(view->property("atYEnd").toBool());
+    wheel(*window, *view, -120);
+    QTRY_COMPARE(preferences->index(199, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 250"));
+    QCOMPARE(preferences->rowCount(), 200);
+
+    QVERIFY(live.appendOriginal({{}, QStringLiteral("Guild live message"), Guild, MessageKind::Chat, Server}));
+    QCOMPARE(preferences->index(199, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 250"));
+    click(*settings, *historyToggle);
+    QVERIFY(!preferences->historyMode());
+    for (int row = 0; row <= cact::ChatHistory::MaxEntries; ++row) {
+        QVERIFY(live.appendOriginal({{}, QStringLiteral("Synthetic world arrival"), World, MessageKind::Chat, Server}));
+    }
+    QCOMPARE(live.rowCount(), 2 * cact::ChatHistory::MaxEntries);
+    QCOMPARE(preferences->rowCount(), 100);
+    QCOMPARE(preferences->index(0, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 152"));
+    QCOMPARE(preferences->index(99, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild live message"));
+    QTRY_VERIFY(view->property("atYEnd").toBool());
+    QTRY_COMPARE(window->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
+}
+
+void OverlayTest::translatesEarlierArchiveRowsAcrossOverlays()
+{
+    using enum cact::ChatChannel;
+    using enum cact::MessageOrigin;
+    using cact::MessageKind;
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    cact::ChatLog log(profile.path(), true);
+    QVERIFY(log.isOpen());
+    const auto original = QStringLiteral("북쪽 입구에서 깃발 두 개를 들고 기다려 주세요.");
+    const auto translated = QStringLiteral("北口で旗を2本持って待っていてください。");
+    const auto partyOriginal = QStringLiteral("請在東門集合。");
+    const auto partyTranslated = QStringLiteral("東門に集合してください。");
+    const auto worldOriginal = QStringLiteral("還有人要去南門嗎？");
+    const auto worldTranslated = QStringLiteral("ほかに南門へ行く人はいますか？");
+    const auto today = QDate::currentDate();
+    const auto earlier = QDateTime(today.addDays(-1), QTime(12, 0));
+    const auto entry = log.append({{}, original, World, MessageKind::Chat, Server}, {}, earlier);
+    QVERIFY(entry.id > 0);
+    QVERIFY(log.append({{}, QStringLiteral("합성 길드 모임입니다."), Guild, MessageKind::Chat, Server}, {}, earlier).id > 0);
+    QVERIFY(log.append({{}, partyOriginal, Party, MessageKind::Chat, Server}, {}, earlier).id > 0);
+    QVERIFY(log.append({{}, worldOriginal, World, MessageKind::Chat, Server}, {}, earlier).id > 0);
+    for (int row = 0; row < cact::ChatHistory::MaxEntries + 5; ++row) {
+        QVERIFY(log.append({{}, QStringLiteral("Synthetic chat %1").arg(row), World, MessageKind::Chat, Server},
+                           QStringLiteral("合成チャット %1").arg(row), QDateTime(today, QTime(11, 0))).id > 0);
+    }
+
+    cact::ChatHistory live;
+    live.restoreChatLog(log);
+    ControlledTranslationBackend backend;
+    cact::ChatTranslation translation(live, backend);
+    QQmlEngine engine;
+    cact::OverlayManager windows(engine, live);
+    connect(&windows, &cact::OverlayManager::archiveRowsChanged, &translation, [&] {
+        translation.retryViewedChat(windows.viewedArchiveRows());
+    });
+    auto *first = windows.openWindow();
+    auto *second = windows.openWindow();
+    QVERIFY(first && second);
+    auto *firstPreferences = first->findChild<cact::OverlayPreferences *>();
+    auto *secondPreferences = second->findChild<cact::OverlayPreferences *>();
+    QVERIFY(firstPreferences && secondPreferences);
+    for (const auto *window : {first, second}) {
+        auto *preferences = window->findChild<cact::OverlayPreferences *>();
+        preferences->setChannelVisible(static_cast<int>(World), true);
+        preferences->setChannelVisible(static_cast<int>(Guild), true);
+        preferences->setHistoryMode(true);
+    }
+    QCOMPARE(firstPreferences->rowCount(), cact::ChatHistory::MaxEntries);
+    QVERIFY(windows.loadAdjacentHistory(first, true) >= 0);
+    QVERIFY(windows.loadAdjacentHistory(second, true) >= 0);
+    const auto firstRow = firstPreferences->index(0, 0);
+    const auto secondRow = secondPreferences->index(0, 0);
+    QCOMPARE(firstRow.data(cact::ChatHistory::MessageRole).toString(), original);
+    QCOMPARE(secondRow.data(cact::ChatHistory::MessageRole).toString(), original);
+    const QSignalSpy firstReset(firstPreferences, &QAbstractItemModel::modelReset);
+    QTRY_COMPARE(backend.jobs.size(), 1);
+    QCOMPARE(backend.jobs.first().request.text, worldOriginal);
+    QCOMPARE(backend.jobs.first().request.source, cact::TranslationLanguage::Chinese);
+    backend.complete(0, worldTranslated, true);
+    QCOMPARE(firstPreferences->index(3, 0).data(cact::ChatHistory::TranslationRole).toString(), worldTranslated);
+    QCOMPARE(secondPreferences->index(3, 0).data(cact::ChatHistory::TranslationRole).toString(), worldTranslated);
+    QTRY_COMPARE(backend.jobs.size(), 2);
+    QCOMPARE(backend.jobs.last().request.text, partyOriginal);
+    QCOMPARE(backend.jobs.last().request.source, cact::TranslationLanguage::Chinese);
+    backend.complete(1, partyTranslated, true);
+    QCOMPARE(firstPreferences->index(2, 0).data(cact::ChatHistory::TranslationRole).toString(), partyTranslated);
+    QCOMPARE(secondPreferences->index(2, 0).data(cact::ChatHistory::TranslationRole).toString(), partyTranslated);
+    QTRY_COMPARE(backend.jobs.size(), 3);
+    QCOMPARE(backend.jobs.last().request.text, original);
+    backend.complete(2, QStringLiteral("北口で旗を1本持って待っていてください。"), true);
+    QTRY_COMPARE(backend.jobs.size(), 4);
+    QCOMPARE(backend.jobs.last().request.kind, cact::TranslationRequest::Kind::KoreanChatRetry);
+    backend.complete(3, translated, true);
+    QCOMPARE(firstRow.data(cact::ChatHistory::TranslationRole).toString(), translated);
+    QCOMPARE(secondRow.data(cact::ChatHistory::TranslationRole).toString(), translated);
+    QVERIFY(firstPreferences->index(1, 0).data(cact::ChatHistory::TranslationRole).toString().isEmpty());
+    QCOMPARE(firstReset.size(), 0);
+    const auto stored = log.page({today, 1}, cact::ChatLog::Direction::Older, 5, ~quint32{0});
+    QCOMPARE(stored.size(), 4);
+    QVERIFY(stored.first().location == entry);
+    QCOMPARE(stored.first().translation, translated);
+    QVERIFY(stored.at(1).translation.isEmpty());
+    QCOMPARE(stored.at(2).translation, partyTranslated);
+    QCOMPARE(stored.last().translation, worldTranslated);
+    QCOMPARE(live.rowCount(), cact::ChatHistory::MaxEntries + 2);
+}
+
 void OverlayTest::showsAndScrollsSyntheticChat()
 {
     SyntheticReception demo;
@@ -139,7 +695,7 @@ void OverlayTest::showsAndScrollsSyntheticChat()
     QTRY_VERIFY(window->isExposed());
     QVERIFY(window->flags().testFlag(Qt::WindowStaysOnTopHint));
     QVERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
-    QVERIFY(window->flags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(window->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
     QVERIFY(window->flags().testFlag(Qt::WindowDoesNotAcceptFocus));
     QCOMPARE(window->color().alpha(), 0);
 
@@ -367,17 +923,87 @@ void OverlayTest::followsNewMessagesUnlessBrowsingHistory()
     preferences->setAutoFollow(true);
     QTRY_VERIFY(left->property("atYEnd").toBool());
 
-    for (int row = history.rowCount(); row < cact::ChatHistory::MaxEntries; ++row) {
-        QVERIFY(cact::appendSyntheticSample(demo.translation, static_cast<unsigned int>(row)));
+    for (int row = 0; row < cact::ChatHistory::MaxEntries; ++row) {
+        QVERIFY(cact::appendSyntheticSample(demo.translation, 2));
     }
+    const int atCapacity = history.rowCount();
+    const QPersistentModelIndex oldest(history.index(atCapacity - cact::ChatHistory::MaxEntries, 0));
     QTRY_VERIFY(left->property("atYEnd").toBool());
     QTRY_VERIFY(right->property("atYEnd").toBool());
     wheel(*first, *left, 120);
     QVERIFY(cact::appendSyntheticSample(demo.translation, 2));
-    QCOMPARE(history.rowCount(), cact::ChatHistory::MaxEntries);
+    QCOMPARE(history.rowCount(), atCapacity);
+    QVERIFY(!oldest.isValid());
     QTRY_VERIFY(right->property("atYEnd").toBool());
     QVERIFY(!left->property("atYEnd").toBool());
     QVERIFY(left->property("browsingHistory").toBool());
+}
+
+void OverlayTest::followsGuildChatInNormalDisplayAtCapacity()
+{
+    using cact::ChatChannel;
+    using cact::ChatHistory;
+    using cact::MessageKind;
+    using cact::MessageOrigin;
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    cact::ChatLog log(profile.filePath(QStringLiteral("chat-history")), true);
+    QVERIFY(log.isOpen());
+    const auto guildChat = [](QString body) {
+        return cact::ChatEvent{QStringLiteral("Synthetic"), std::move(body), ChatChannel::Guild,
+                               MessageKind::Chat, MessageOrigin::Server};
+    };
+    for (int i = 0; i < ChatHistory::MaxEntries; ++i) {
+        QVERIFY(log.append(guildChat(QStringLiteral("合成のギルドチャット %1").arg(i)), {}).id > 0);
+    }
+
+    cact::OverlaySettings settings;
+    settings.visibleChannels = quint32{1} << static_cast<int>(ChatChannel::Guild);
+    settings.showOriginal = false;
+    settings.geometry.setSize(QSize(381, 419));
+    const auto settingsPath = profile.filePath(QStringLiteral("overlays.json"));
+    QVERIFY(cact::writeOverlaySettings(settingsPath, {settings}));
+    ChatHistory live;
+    live.restoreChatLog(log);
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, live, settingsPath);
+    QVERIFY(manager.restoreWindows());
+    const auto windows = directWindows(manager);
+    QCOMPARE(windows.size(), 1);
+    auto *window = windows.first();
+    auto *preferences = window->findChild<cact::OverlayPreferences *>();
+    auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    QVERIFY(preferences && view);
+    QTRY_VERIFY(window->isExposed());
+    QTRY_COMPARE(view->property("count").toInt(), ChatHistory::MaxEntries);
+
+    const auto tailIsVisible = [&](const QString &message) {
+        QQuickItem *item = nullptr;
+        if (!QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item),
+                                      Q_ARG(int, ChatHistory::MaxEntries - 1)) || !item) {
+            return false;
+        }
+        const auto *text = item->findChild<QQuickItem *>(QStringLiteral("primaryChatText"));
+        const auto top = item->mapToItem(view, QPointF(0, 0)).y();
+        return text && text->property("text").toString() == message &&
+               top >= -1 && top + item->height() <= view->height() + 1;
+    };
+    const auto restoredTail = QStringLiteral("合成のギルドチャット %1").arg(ChatHistory::MaxEntries - 1);
+    QTRY_VERIFY(tailIsVisible(restoredTail));
+    const auto first = QStringLiteral("こんばんは。よろしくお願いします。");
+    QVERIFY(live.appendOriginal(guildChat(first)));
+    QCOMPARE(preferences->rowCount(), ChatHistory::MaxEntries);
+    QTRY_VERIFY_WITH_TIMEOUT(tailIsVisible(first), 1000);
+
+    preferences->setEditing(true);
+    wheel(*window, *view, 120);
+    QTRY_VERIFY(view->property("browsingHistory").toBool());
+    QTRY_VERIFY(!tailIsVisible(first));
+    preferences->setEditing(false);
+    const auto second = QStringLiteral("案内ありがとうございます。");
+    QVERIFY(live.appendOriginal(guildChat(second)));
+    QCOMPARE(preferences->rowCount(), ChatHistory::MaxEntries);
+    QTRY_VERIFY_WITH_TIMEOUT(tailIsVisible(second), 1000);
 }
 
 void OverlayTest::sharesTranslationAcrossWindows()
@@ -541,11 +1167,20 @@ void OverlayTest::displaysPipeChatInSharedHistory()
         QVERIFY(view);
         QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
         auto *item = view->property("currentItem").value<QQuickItem *>();
-        auto *original = item->findChild<QQuickItem *>(QStringLiteral("originalChatText"));
+        auto *original = item->findChild<QQuickItem *>(QStringLiteral("primaryChatText"));
+        auto *channel = item->findChild<QQuickItem *>(QStringLiteral("chatChannelText"));
+        auto *sender = item->findChild<QQuickItem *>(QStringLiteral("chatSenderText"));
         QVERIFY(original);
+        QVERIFY(channel);
+        QVERIFY(sender);
         QVERIFY(original->isVisible());
         QCOMPARE(original->property("textFormat").toInt(), static_cast<int>(Qt::PlainText));
-        QVERIFY(original->property("text").toString() == QString::fromUtf8(message));
+        QCOMPARE(original->property("text").toString(), QString::fromUtf8(message));
+        QCOMPARE(channel->property("text").toString(), QStringLiteral("[未識別]"));
+        QCOMPARE(sender->property("text").toString(), QStringLiteral("[Synthetic pipe sender]"));
+        auto *translated = item->findChild<QQuickItem *>(QStringLiteral("translatedChatText"));
+        QVERIFY(translated);
+        QVERIFY(!translated->isVisible());
     }
 
     manager.saveSettings();
@@ -554,7 +1189,7 @@ void OverlayTest::displaysPipeChatInSharedHistory()
     QVERIFY(!settings.readAll().contains("CACT_SYNTHETIC_PRIVATE_"));
 }
 
-void OverlayTest::translatesOnlyPublicChat()
+void OverlayTest::translatesVerifiedIncomingChat()
 {
     const QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -580,7 +1215,7 @@ void OverlayTest::translatesOnlyPublicChat()
         }
     });
     cact::ReceivePipe input([&translation](cact::ChatEvent event) {
-        QVERIFY(translation.appendPublicChat(std::move(event)));
+        QVERIFY(translation.appendReceivedChat(std::move(event)));
     }, cact::ReceivePipe::Mode::PublicChatLines);
     QVERIFY(input.start(descriptors[0]));
     const int reader = std::exchange(descriptors[0], -1);
@@ -594,7 +1229,7 @@ void OverlayTest::translatesOnlyPublicChat()
         "{\"channel\":\"normal\",\"sender\":\"\",\"message\":\"bad UTF-8 \xff\"}\n"
         "{\"channel\":\"normal\",\"sender\":\"\",\"message\":\"Bad \\u0001 body\"}\n"
         "{\"channel\":\"normal\",\"sender\":\"合成例\",\"message\":\"広場へ\"}\n"
-        "{\"channel\":\"normal\",\"sender\":\"Synthetic\",\"message\":\"깃발 두 개를 가져오세요.\"}\n";
+        "{\"channel\":\"normal\",\"sender\":\"Synthetic\",\"message\":\"銀鈴広場에 깃발 두 개를 가져오세요.\"}\n";
     QCOMPARE(::write(descriptors[1], rows.constData(), rows.size()), rows.size());
     QTRY_COMPARE(history.rowCount(), 3);
     QCOMPARE(backend.jobs.size(), 2);
@@ -605,9 +1240,27 @@ void OverlayTest::translatesOnlyPublicChat()
     QVERIFY(firstRow.data(cact::ChatHistory::SenderRole).toString().isEmpty());
     QCOMPARE(firstRow.data(cact::ChatHistory::ChannelRole).toInt(), static_cast<int>(cact::ChatChannel::Normal));
     QVERIFY(history.index(1, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
+    auto *secondPreferences = second->findChild<cact::OverlayPreferences *>();
+    QVERIFY(secondPreferences);
+    secondPreferences->setShowOriginal(false);
+    auto *secondView = second->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    QVERIFY(secondView);
+    QTRY_COMPARE(secondView->property("count").toInt(), 3);
+    QTRY_VERIFY(secondView->property("currentItem").value<QQuickItem *>());
+    auto *pendingText = secondView->property("currentItem").value<QQuickItem *>()->findChild<QQuickItem *>(
+        QStringLiteral("primaryChatText"));
+    QVERIFY(pendingText);
+    QVERIFY(firstRow.data(cact::ChatHistory::TranslationPendingRole).toBool());
+    QCOMPARE(pendingText->property("text").toString(), QStringLiteral("Bring two flags."));
+    secondPreferences->setShowOriginal(true);
     backend.complete(0, QStringLiteral("旗を2つ持ってきてください。"), true);
     backend.complete(1, QStringLiteral("旗を3つ持ってきてください。"), true);
     QCOMPARE(firstRow.data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("旗を2つ持ってきてください。"));
+    QCOMPARE(backend.jobs.size(), 3);
+    QCOMPARE(backend.jobs.last().request.kind, cact::TranslationRequest::Kind::KoreanChatRetry);
+    QCOMPARE(backend.jobs.last().request.text, backend.jobs.at(1).request.text);
+    QVERIFY(history.index(2, 0).data(cact::ChatHistory::TranslationPendingRole).toBool());
+    backend.complete(2, QStringLiteral("旗を3つ持ってきてください。"), true);
     QVERIFY(history.index(2, 0).data(cact::ChatHistory::TranslationFailedRole).toBool());
 
     for (auto *window : {first, second}) {
@@ -616,10 +1269,20 @@ void OverlayTest::translatesOnlyPublicChat()
         QTRY_COMPARE(view->property("count").toInt(), 3);
         QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
         auto *item = view->property("currentItem").value<QQuickItem *>();
-        auto *original = item->findChild<QQuickItem *>(QStringLiteral("originalChatText"));
+        auto *original = item->findChild<QQuickItem *>(QStringLiteral("primaryChatText"));
+        auto *channel = item->findChild<QQuickItem *>(QStringLiteral("chatChannelText"));
+        auto *sender = item->findChild<QQuickItem *>(QStringLiteral("chatSenderText"));
         auto *translated = item->findChild<QQuickItem *>(QStringLiteral("translatedChatText"));
         QVERIFY(original);
+        QVERIFY(channel);
+        QVERIFY(sender);
         QVERIFY(translated);
+        QCOMPARE(channel->property("text").toString(), QStringLiteral("[一般]"));
+        QCOMPARE(sender->property("text").toString(), QStringLiteral("[発言者不明]"));
+        QCOMPARE(original->property("text").toString(), QStringLiteral("Bring two flags."));
+        QTRY_VERIFY(channel->x() < sender->x() && sender->x() < original->x());
+        QVERIFY(qAbs(channel->y() + channel->baselineOffset() - original->y() - original->baselineOffset()) <= 1);
+        QVERIFY(qAbs(sender->y() + sender->baselineOffset() - original->y() - original->baselineOffset()) <= 1);
         QCOMPARE(original->property("font").value<QFont>().pixelSize(), 12);
         QCOMPARE(translated->property("font").value<QFont>().pixelSize(), 12);
         auto *background = item->findChild<QQuickItem *>(QStringLiteral("chatRowBackground"));
@@ -628,10 +1291,94 @@ void OverlayTest::translatesOnlyPublicChat()
         QCOMPARE(translated->property("text").toString(), QStringLiteral("訳 · 旗を2つ持ってきてください。"));
     }
 
+    auto *third = manager.openWindow();
+    QVERIFY(third);
+    auto *thirdPreferences = third->findChild<cact::OverlayPreferences *>();
+    QVERIFY(thirdPreferences);
+    const int guild = static_cast<int>(cact::ChatChannel::Guild);
+    for (int channel = 0; channel < cact::OverlayChannelCount; ++channel) {
+        thirdPreferences->setChannelVisible(channel, channel == guild);
+    }
+    thirdPreferences->setShowOriginal(false);
+    auto *thirdView = third->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    QVERIFY(thirdView);
+    QTRY_COMPARE(thirdView->property("count").toInt(), 0);
+    const QByteArray additional =
+        "{\"channel\":\"world\",\"sender\":\"합성\",\"message\":\"The gate is open.\",\"source\":\"packet\"}\n"
+        "{\"channel\":\"guild\",\"sender\":\"Synthetic\",\"message\":\"CACT_SYNTHETIC_PRIVATE_GUILD\"}\n"
+        "{\"channel\":\"party\",\"sender\":\"Synthetic\",\"message\":\"CACT_SYNTHETIC_PRIVATE_PARTY\"}\n"
+        "{\"channel\":\"whisper\",\"sender\":\"Synthetic\",\"message\":\"CACT_SYNTHETIC_PRIVATE_PACKET\",\"source\":\"packet\"}\n"
+        "{\"channel\":\"shout\",\"sender\":\"Shout tester\",\"message\":\"Wait at the bridge.\"}\n"
+        "{\"channel\":\"guild\",\"sender\":\"합성길드\",\"message\":\"CACT_SYNTHETIC_PRIVATE_GUILD_PACKET\",\"source\":\"packet\"}\n"
+        "{\"channel\":\"party\",\"sender\":\"Synthetic\",\"message\":\"SET PARTY CMD ZONE:17 X:-48 Z:82 TYPE:4 NAME:Synthetic\",\"source\":\"packet\"}\n"
+        "{\"channel\":\"party\",\"sender\":\"合成メンバー\",\"message\":\"SET PARTY CMD appeared again. CACT_SYNTHETIC_PRIVATE_PARTY_PACKET\",\"source\":\"packet\"}\n";
+    QCOMPARE(::write(descriptors[1], additional.constData(), additional.size()), additional.size());
+    QTRY_VERIFY(history.rowCount() >= 8);
+    QCOMPARE(history.rowCount(), 8);
+    QCOMPARE(backend.jobs.size(), 6);
+    QCOMPARE(backend.jobs.at(3).request.text, QStringLiteral("The gate is open."));
+    QCOMPARE(backend.jobs.at(4).request.text, QStringLiteral("Wait at the bridge."));
+    QCOMPARE(backend.jobs.at(5).request.text, QStringLiteral("SET PARTY CMD appeared again. CACT_SYNTHETIC_PRIVATE_PARTY_PACKET"));
+    QCOMPARE(backend.jobs.at(5).request.source, cact::TranslationLanguage::English);
+    const auto partyRow = history.index(7, 0);
+    QVERIFY(partyRow.data(cact::ChatHistory::TranslationPendingRole).toBool());
+    const auto partyTranslation = QStringLiteral("合成のパーティーチャットの訳");
+    backend.complete(5, partyTranslation, true);
+    QCOMPARE(partyRow.data(cact::ChatHistory::TranslationRole).toString(), partyTranslation);
+    QCOMPARE(history.index(3, 0).data(cact::ChatHistory::ChannelRole).toInt(),
+             static_cast<int>(cact::ChatChannel::World));
+    QCOMPARE(history.index(4, 0).data(cact::ChatHistory::ChannelRole).toInt(),
+             static_cast<int>(cact::ChatChannel::Whisper));
+    QVERIFY(history.index(4, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
+    QCOMPARE(history.index(4, 0).data(cact::ChatHistory::MessageRole).toString(),
+             QStringLiteral("CACT_SYNTHETIC_PRIVATE_PACKET"));
+    QCOMPARE(history.index(5, 0).data(cact::ChatHistory::ChannelRole).toInt(),
+             static_cast<int>(cact::ChatChannel::Shout));
+    QCOMPARE(history.index(3, 0).data(cact::ChatHistory::SenderRole).toString(), QStringLiteral("합성"));
+    struct DisplayedChannel {
+        cact::ChatChannel channel;
+        int row;
+        QString label;
+        QString senderLabel;
+        QString text;
+        bool translated = false;
+    };
+    const DisplayedChannel displayedChannels[] = {
+        {cact::ChatChannel::Guild, 6, QStringLiteral("[ギルド]"), QStringLiteral("[합성길드]"),
+         QStringLiteral("CACT_SYNTHETIC_PRIVATE_GUILD_PACKET")},
+        {cact::ChatChannel::Party, 7, QStringLiteral("[パーティー]"), QStringLiteral("[合成メンバー]"),
+         partyTranslation, true},
+        {cact::ChatChannel::Whisper, 4, QStringLiteral("[ささやき]"), QStringLiteral("[Synthetic]"),
+         QStringLiteral("CACT_SYNTHETIC_PRIVATE_PACKET")},
+    };
+    for (const auto &displayed : displayedChannels) {
+        const auto row = history.index(displayed.row, 0);
+        QCOMPARE(row.data(cact::ChatHistory::OriginalOnlyRole).toBool(), !displayed.translated);
+        QCOMPARE(row.data(cact::ChatHistory::ChannelRole).toInt(), static_cast<int>(displayed.channel));
+        for (int channel = 0; channel < cact::OverlayChannelCount; ++channel) {
+            thirdPreferences->setChannelVisible(channel, channel == static_cast<int>(displayed.channel));
+        }
+        QTRY_COMPARE(thirdView->property("count").toInt(), 1);
+        const auto currentChannelLabel = [thirdView] {
+            const auto *entry = thirdView->property("currentItem").value<QQuickItem *>();
+            const auto *label = entry ? entry->findChild<QQuickItem *>(QStringLiteral("chatChannelText")) : nullptr;
+            return label ? label->property("text").toString() : QString{};
+        };
+        QTRY_COMPARE(currentChannelLabel(), displayed.label);
+        auto *entry = thirdView->property("currentItem").value<QQuickItem *>();
+        auto *sender = entry->findChild<QQuickItem *>(QStringLiteral("chatSenderText"));
+        QVERIFY(sender);
+        QCOMPARE(sender->property("text").toString(), displayed.senderLabel);
+        auto *body = entry->findChild<QQuickItem *>(QStringLiteral("primaryChatText"));
+        QVERIFY(body);
+        QCOMPARE(body->property("text").toString(), displayed.text);
+        QVERIFY(body->isVisible());
+    }
+
     const QByteArray oversized(4097, ' ');
     QCOMPARE(::write(descriptors[1], oversized.constData(), oversized.size()), oversized.size());
     QTRY_COMPARE(::fcntl(reader, F_GETFD), -1);
-    QCOMPARE(history.rowCount(), 3);
+    QCOMPARE(history.rowCount(), 8);
     manager.saveSettings();
     QFile settings(path);
     QVERIFY(settings.open(QIODevice::ReadOnly));
@@ -693,11 +1440,11 @@ void OverlayTest::startsAndEndsOneMove()
     QVERIFY(!preferences->editing());
     QVERIFY(handle->isVisible());
     QVERIFY(!first->flags().testFlag(Qt::WindowTransparentForInput));
-    QVERIFY(second->flags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(second->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
 
     click(*first, *finish);
     QTRY_VERIFY(!handle->isVisible());
-    QVERIFY(first->flags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(first->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
 
     auto *settings = directWindows(*first).first();
     showSettings(manager, first, settings);
@@ -707,7 +1454,403 @@ void OverlayTest::startsAndEndsOneMove()
     QTRY_COMPARE(settings->visibility(), QWindow::Minimized);
     QVERIFY(preferences->moving());
     QVERIFY(handle->isVisible());
-    QVERIFY(second->flags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(second->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
+}
+
+void OverlayTest::movesFromTheForegroundGrip()
+{
+    cact::ChatHistory history;
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history);
+    if (!manager.hasInputRegions()) {
+        QSKIP("The foreground grip uses X11 input regions.");
+    }
+    auto *overlay = manager.openWindow();
+    QVERIFY(overlay);
+    auto *grip = overlay->findChild<QQuickItem *>(QStringLiteral("directOverlayDrag"));
+    QVERIFY(grip);
+    QTRY_VERIFY(overlay->isExposed());
+    QVERIFY(overlay->flags().testFlag(Qt::WindowDoesNotAcceptFocus));
+    QVERIFY(!overlay->property("controlsInputRect").toRectF().isEmpty());
+    const auto position = overlay->position();
+    const auto start = grip->mapToScene(QPointF(14, 7)).toPoint();
+    const QPoint offset(34, 13);
+    QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(overlay, start + offset);
+    QTRY_COMPARE(overlay->position(), position + offset);
+    QTest::mouseRelease(overlay, Qt::LeftButton, Qt::NoModifier, start);
+    QVERIFY(!overlay->findChild<cact::OverlayPreferences *>()->moving());
+}
+
+void OverlayTest::previewsAndCopiesAnOutgoingDraft()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("overlays.json"));
+    cact::ChatHistory history;
+    ControlledTranslationBackend backend;
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history, path, false, &backend);
+    auto *overlay = manager.openWindow();
+    QVERIFY(overlay);
+    QTRY_VERIFY(overlay->isExposed());
+    auto *toggle = overlay->findChild<QQuickItem *>(QStringLiteral("openOutgoingComposer"));
+    QVERIFY(toggle);
+    const auto toggleComposer = [&] {
+        if (manager.hasInputRegions()) {
+            click(*overlay, *toggle);
+        } else {
+            manager.toggleComposer(1);
+        }
+    };
+    if (manager.hasInputRegions()) {
+        toggleComposer();
+    } else {
+        const auto settings = directWindows(*overlay);
+        QCOMPARE(settings.size(), 1);
+        showSettings(manager, overlay, settings.first());
+        auto *openComposer = settings.first()->findChild<QQuickItem *>(QStringLiteral("openOutgoingFromSettings"));
+        QVERIFY(openComposer && openComposer->isVisible());
+        click(*settings.first(), *openComposer);
+    }
+    QTRY_VERIFY(overlay->property("composerOpen").toBool());
+    QCOMPARE(directWindows(manager).size(), 1);
+    auto *draft = overlay->findChild<QQuickItem *>(QStringLiteral("outgoingDraft"));
+    auto *preview = overlay->findChild<QQuickItem *>(QStringLiteral("outgoingPreview"));
+    auto *translate = overlay->findChild<QQuickItem *>(QStringLiteral("translateOutgoing"));
+    auto *copy = overlay->findChild<QQuickItem *>(QStringLiteral("copyOutgoingTranslation"));
+    QVERIFY(draft);
+    QVERIFY(preview);
+    QVERIFY(translate);
+    QVERIFY(copy);
+    QVERIFY(!translate->isEnabled());
+    QVERIFY(!copy->isEnabled());
+
+    const auto japanese = QStringLiteral("「橋」の前で待ってください。");
+    const auto english = QStringLiteral("Please wait in front of “the bridge”.");
+    QVERIFY(draft->setProperty("text", japanese));
+    if (!manager.hasInputRegions()) {
+        manager.showFirstComposer();
+        QVERIFY(overlay->property("composerOpen").toBool());
+        QCOMPARE(draft->property("text").toString(), japanese);
+    }
+    QVERIFY(backend.jobs.isEmpty());
+    draft->forceActiveFocus();
+    QTest::keyClick(overlay, Qt::Key_Return, Qt::ControlModifier);
+    QCOMPARE(backend.jobs.size(), 1);
+    QCOMPARE(backend.jobs.first().request.text, japanese);
+    QCOMPARE(backend.jobs.first().request.source, cact::TranslationLanguage::Japanese);
+    QCOMPARE(backend.jobs.first().request.target, cact::TranslationLanguage::English);
+    QCOMPARE(backend.jobs.first().request.kind, cact::TranslationRequest::Kind::Outgoing);
+    QVERIFY(!copy->isEnabled());
+    backend.complete(0, english, true);
+    QTRY_COMPARE(preview->property("text").toString(), english);
+    if (manager.hasInputRegions()) {
+        auto *grip = overlay->findChild<QQuickItem *>(QStringLiteral("directOverlayDrag"));
+        QVERIFY(grip);
+        const auto position = overlay->position();
+        const QPoint start = grip->mapToScene(QPointF(14, 7)).toPoint();
+        const QPoint offset(34, 13);
+        QTest::mousePress(overlay, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(overlay, start + offset);
+        QTRY_COMPARE(overlay->position(), position + offset);
+        QTest::mouseRelease(overlay, Qt::LeftButton, Qt::NoModifier, start);
+        QCOMPARE(preview->property("text").toString(), english);
+    }
+    const auto selected = QStringLiteral("“the bridge”");
+    const int selectionStart = english.indexOf(selected);
+    auto *clipboard = QGuiApplication::clipboard();
+    preview->forceActiveFocus();
+    QVERIFY(QMetaObject::invokeMethod(preview, "select", Q_ARG(int, selectionStart),
+                                      Q_ARG(int, selectionStart + static_cast<int>(selected.size()))));
+    QCOMPARE(preview->property("selectedText").toString(), selected);
+    QTest::keyClick(overlay, Qt::Key_C, Qt::ControlModifier);
+    QTRY_COMPARE(clipboard->text(), selected);
+    QCOMPARE(clipboard->mimeData()->formats(), QStringList{QStringLiteral("text/plain")});
+    QVERIFY(overlay->property("composerOpen").toBool());
+    QVERIFY(copy->isEnabled());
+    QTest::keyClick(overlay, Qt::Key_Return, Qt::ControlModifier);
+    QTRY_VERIFY(!overlay->property("composerOpen").toBool());
+    QVERIFY(overlay->isVisible());
+    QCOMPARE(clipboard->text(), english);
+    QCOMPARE(clipboard->mimeData()->formats(), QStringList{QStringLiteral("text/plain")});
+    QCOMPARE(history.rowCount(), 0);
+
+    toggleComposer();
+    QTRY_VERIFY(overlay->property("composerOpen").toBool());
+    draft = overlay->findChild<QQuickItem *>(QStringLiteral("outgoingDraft"));
+    preview = overlay->findChild<QQuickItem *>(QStringLiteral("outgoingPreview"));
+    translate = overlay->findChild<QQuickItem *>(QStringLiteral("translateOutgoing"));
+    copy = overlay->findChild<QQuickItem *>(QStringLiteral("copyOutgoingTranslation"));
+    QVERIFY(draft);
+    QVERIFY(preview);
+    QVERIFY(translate);
+    QVERIFY(copy);
+    QVERIFY(draft->property("text").toString().isEmpty());
+    QVERIFY(preview->property("text").toString().isEmpty());
+    QVERIFY(draft->setProperty("text", japanese));
+    click(*overlay, *translate);
+    QCOMPARE(backend.jobs.size(), 2);
+    backend.complete(1, english, true);
+    QTRY_VERIFY(copy->isEnabled());
+    clipboard->setText(QStringLiteral("Previous clipboard text"));
+    click(*overlay, *copy);
+    QTRY_VERIFY(!overlay->property("composerOpen").toBool());
+    QCOMPARE(clipboard->text(), english);
+    QCOMPARE(clipboard->mimeData()->formats(), QStringList{QStringLiteral("text/plain")});
+
+    toggleComposer();
+    QTRY_VERIFY(overlay->property("composerOpen").toBool());
+    draft = overlay->findChild<QQuickItem *>(QStringLiteral("outgoingDraft"));
+    translate = overlay->findChild<QQuickItem *>(QStringLiteral("translateOutgoing"));
+    QVERIFY(draft && translate);
+    QVERIFY(draft->setProperty("text", japanese));
+    click(*overlay, *translate);
+    QCOMPARE(backend.jobs.size(), 3);
+    toggleComposer();
+    QTRY_VERIFY(!overlay->property("composerOpen").toBool());
+    backend.complete(2, english, true);
+    toggleComposer();
+    QTRY_VERIFY(overlay->property("composerOpen").toBool());
+    copy = overlay->findChild<QQuickItem *>(QStringLiteral("copyOutgoingTranslation"));
+    QVERIFY(copy);
+    QVERIFY(!copy->isEnabled());
+
+    manager.saveSettings();
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto settings = file.readAll();
+    QVERIFY(!settings.contains(japanese.toUtf8()));
+    QVERIFY(!settings.contains(english.toUtf8()));
+}
+
+void OverlayTest::previewsWindowsGameDraftBeforePasting()
+{
+    cact::ChatHistory history;
+    ControlledTranslationBackend backend;
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history, {}, false, &backend);
+    if (manager.hasInputRegions()) {
+        QSKIP("The Windows composer uses the layout without X11 input regions.");
+    }
+    auto *overlay = manager.openWindow();
+    QVERIFY(overlay);
+    QTRY_VERIFY(overlay->isExposed());
+    manager.showFirstComposer();
+    QVERIFY(overlay->setProperty("composerGameDraft", true));
+    auto *composer = overlay->findChild<QQuickItem *>(QStringLiteral("outgoingComposer"));
+    auto *draft = overlay->findChild<QQuickItem *>(QStringLiteral("outgoingDraft"));
+    auto *preview = overlay->findChild<QQuickItem *>(QStringLiteral("outgoingPreview"));
+    QVERIFY(composer && draft && preview);
+    QSignalSpy insert(composer, SIGNAL(insertRequested()));
+    QVERIFY(insert.isValid());
+    const auto clipboardSentinel = QStringLiteral("Previous clipboard text");
+    QGuiApplication::clipboard()->setText(clipboardSentinel);
+
+    QVERIFY(draft->setProperty("text", QStringLiteral("門の前で待ってください。")));
+    draft->forceActiveFocus();
+    QTest::keyClick(overlay, Qt::Key_Return, Qt::ControlModifier);
+    QCOMPARE(backend.jobs.size(), 1);
+    const auto english = QStringLiteral("Please wait at the gate.");
+    backend.complete(0, english, true);
+    QTRY_COMPARE(preview->property("text").toString(), english);
+    QVERIFY(insert.isEmpty());
+
+    QTest::keyClick(overlay, Qt::Key_Return, Qt::ControlModifier);
+    QCOMPARE(insert.size(), 1);
+    QTest::keyClick(overlay, Qt::Key_Escape);
+    QTRY_VERIFY(!overlay->property("composerOpen").toBool());
+    QCOMPARE(insert.size(), 1);
+    QCOMPARE(QGuiApplication::clipboard()->text(), clipboardSentinel);
+}
+
+void OverlayTest::removesOverlayBackgroundAtMinimumOpacity()
+{
+    cact::ChatHistory history;
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history);
+    auto *overlay = manager.openWindow();
+    QVERIFY(overlay);
+    QTRY_VERIFY(overlay->isExposed());
+    auto *background = overlay->findChild<QQuickItem *>(QStringLiteral("overlayBackground"));
+    QVERIFY(background);
+    const auto settings = directWindows(*overlay);
+    QCOMPARE(settings.size(), 1);
+    showSettings(manager, overlay, settings.first());
+    auto *slider = settings.first()->findChild<QQuickItem *>(QStringLiteral("overlayBackgroundOpacity"));
+    QVERIFY(slider);
+    QCOMPARE(overlay->color().alpha(), 0);
+
+    QVERIFY(slider->setProperty("value", 0.65));
+    QVERIFY(QMetaObject::invokeMethod(slider, "moved"));
+    QTRY_VERIFY(background->isVisible());
+    QVERIFY(qAbs(background->opacity() - 0.65) < 0.0001);
+    QCOMPARE(overlay->color().alpha(), 0);
+
+    QVERIFY(slider->setProperty("value", 0.0));
+    QVERIFY(QMetaObject::invokeMethod(slider, "moved"));
+    QTRY_VERIFY(!background->isVisible());
+    QCOMPARE(background->opacity(), 0.0);
+    QCOMPARE(overlay->color().alpha(), 0);
+}
+
+void OverlayTest::opensChatGptConnectionFromOverlaySettings()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto logPath = directory.filePath(QStringLiteral("cact.log"));
+    cact::DiagnosticLog diagnostics(logPath);
+    QVERIFY(diagnostics.isEnabled());
+    const auto path = directory.filePath(QStringLiteral("cact-openai-test.py"));
+    QFile helper(path);
+    QVERIFY(helper.open(QIODevice::WriteOnly));
+    const auto script = QByteArrayLiteral(R"PY(import json
+from pathlib import Path
+import sys
+import time
+
+if sys.argv[1] == 'sign-in':
+    print(json.dumps({'browser': 'https://example.invalid/api/accounts/authorize?state=synthetic'}), flush=True)
+    print(json.dumps({'browser': 'https://auth.openai.com/api/accounts/authorize?state=synthetic'}), flush=True)
+    approved = Path(sys.argv[2]) / 'approved'
+    deadline = time.monotonic() + 8
+    while not approved.exists():
+        if time.monotonic() >= deadline:
+            sys.exit(1)
+        time.sleep(0.02)
+    print(json.dumps({'progress': 'callback_received'}), flush=True)
+    if (Path(sys.argv[2]) / 'reject-models').exists():
+        print(json.dumps({'error': 'http_error', 'stage': 'model_catalog', 'http_status': 403,
+                          'diagnostic': {'error_code': 'access_denied', 'request_id': 'req_synthetic',
+                                         'response_body': 'x' * 800 + ' end-of-response'}}), flush=True)
+        sys.exit(1)
+print(json.dumps({'provider': 'chatgpt', 'token': 'synthetic-plan-token',
+                  'expires_at': int(time.time()) + 3600,
+                  'models': [{'slug': 'gpt-6-luna', 'display_name': 'GPT-6 Luna'},
+                             {'slug': 'gpt-6.2-sol', 'display_name': 'GPT-6.2 Sol'}]}), flush=True)
+)PY");
+    QCOMPARE(helper.write(script), script.size());
+    helper.close();
+    QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "recordBrowserUrl");
+    const auto unset = qScopeGuard([] { QDesktopServices::unsetUrlHandler(QStringLiteral("https")); });
+    browserUrl_.clear();
+
+    cact::ChatHistory history;
+    cact::OpenAiConnection connection(directory.path(), path);
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history, {}, false, nullptr, 0, &connection);
+    auto *overlay = manager.openWindow();
+    QVERIFY(overlay);
+    const auto settings = directWindows(*overlay);
+    QCOMPARE(settings.size(), 1);
+    showSettings(manager, overlay, settings.first());
+    auto *configure = settings.first()->findChild<QQuickItem *>(QStringLiteral("openAiConnectionSettings"));
+    QVERIFY(configure && configure->isVisible());
+    click(*settings.first(), *configure);
+
+    auto *dialog = manager.findChild<QQuickWindow *>(QStringLiteral("openAiConnectionWindow"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->isExposed());
+    auto *signIn = dialog->findChild<QQuickItem *>(QStringLiteral("continueWithChatGpt"));
+    auto *apiKey = dialog->findChild<QQuickItem *>(QStringLiteral("openAiApiKey"));
+    auto *copyLink = dialog->findChild<QQuickItem *>(QStringLiteral("copyChatGptSignInLink"));
+    auto *openLink = dialog->findChild<QQuickItem *>(QStringLiteral("openChatGptSignInLink"));
+    QVERIFY(signIn && apiKey && copyLink && openLink);
+    QVERIFY(apiKey->property("echoMode").toInt() != 0);
+    if (!connection.canRemember()) {
+        QVERIFY(!signIn->isEnabled());
+        return;
+    }
+    QVERIFY(signIn->isEnabled());
+    click(*dialog, *signIn);
+    QTRY_VERIFY(copyLink->isVisible() && copyLink->isEnabled());
+    QVERIFY(browserUrl_.isEmpty());
+    QVERIFY(!connection.connected());
+    const auto expectedUrl = QStringLiteral("https://auth.openai.com/api/accounts/authorize?state=synthetic");
+    click(*dialog, *copyLink);
+    QCOMPARE(QGuiApplication::clipboard()->text(), expectedUrl);
+    QVERIFY(browserUrl_.isEmpty());
+    click(*dialog, *openLink);
+    QCOMPARE(browserUrl_, QUrl(expectedUrl));
+
+    QFile approval(directory.filePath(QStringLiteral("approved")));
+    QVERIFY(approval.open(QIODevice::WriteOnly));
+    approval.close();
+    QTRY_VERIFY(connection.connected());
+    QVERIFY(!connection.signInLinkReady());
+    QVERIFY(!copyLink->isVisible());
+    QCOMPARE(connection.modelNames(), (QStringList{QStringLiteral("GPT-6 Luna"), QStringLiteral("GPT-6.2 Sol")}));
+    QCOMPARE(connection.selectedModelIndex(), 0);
+    auto *testConnection = dialog->findChild<QQuickItem *>(QStringLiteral("testChatGptTranslation"));
+    QVERIFY(testConnection && testConnection->isVisible() && testConnection->isEnabled());
+    connection.selectModel(1);
+    QCOMPARE(connection.selectedModelIndex(), 1);
+    QVERIFY(connection.status().contains(QStringLiteral("GPT-6.2 Sol")));
+    const auto settingsPath = directory.filePath(QStringLiteral("openai.ini"));
+    const QSettings openAiSettings(settingsPath, QSettings::IniFormat);
+    QCOMPARE(openAiSettings.value(QStringLiteral("openai/provider")).toString(), QStringLiteral("chatgpt"));
+    QVERIFY(openAiSettings.value(QStringLiteral("openai/enabled")).toBool());
+    QFile preferences(settingsPath);
+    QVERIFY(preferences.open(QIODevice::ReadOnly));
+    QVERIFY(!preferences.readAll().contains("synthetic-plan-token"));
+
+    browserUrl_.clear();
+    cact::OpenAiConnection restored(directory.path(), path);
+    restored.restore(false, {});
+    QTRY_VERIFY(restored.connected());
+    QCOMPARE(restored.selectedModelIndex(), 1);
+    QCOMPARE(restored.status(), connection.status());
+    QVERIFY(browserUrl_.isEmpty());
+
+    QFile rejection(directory.filePath(QStringLiteral("reject-models")));
+    QVERIFY(rejection.open(QIODevice::WriteOnly));
+    rejection.close();
+    connection.signIn();
+    QTRY_VERIFY(!connection.busy());
+    QVERIFY(connection.status().contains(QStringLiteral("モデル一覧")));
+    QVERIFY(connection.status().contains(QStringLiteral("HTTP 403")));
+    QVERIFY(!connection.signInLinkReady());
+    QVERIFY(connection.connected());
+    QVERIFY(browserUrl_.isEmpty());
+
+    QFile log(logPath);
+    QVERIFY(log.open(QIODevice::ReadOnly));
+    const auto contents = log.readAll();
+    QVERIFY(!contents.contains("synthetic-plan-token"));
+    const auto lines = contents.split('\n');
+    const auto record = std::ranges::find_if(lines, [](const QByteArray &line) {
+        return line.contains("\"request_id\":\"req_synthetic\"");
+    });
+    QVERIFY(record != lines.cend());
+    QVERIFY(QDateTime::fromString(QString::fromUtf8(record->first(record->indexOf(' '))), Qt::ISODateWithMs).isValid());
+    QVERIFY(record->contains("\"error_code\":\"access_denied\""));
+    QVERIFY(record->contains("\"http_status\":403"));
+    QVERIFY(record->contains("end-of-response"));
+}
+
+void OverlayTest::savesPrivateChatTranslationPreference()
+{
+    const QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    cact::ChatHistory history;
+    cact::OpenAiConnection connection(directory.path(), {}, nullptr, true);
+    QQmlEngine engine;
+    cact::OverlayManager manager(engine, history, {}, false, nullptr, 0, &connection);
+    manager.showOpenAiConnection();
+    auto *dialog = manager.findChild<QQuickWindow *>(QStringLiteral("openAiConnectionWindow"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->isExposed());
+    auto *allowPrivate = dialog->findChild<QQuickItem *>(QStringLiteral("privateChatTranslationSetting"));
+    QVERIFY(allowPrivate && allowPrivate->isVisible());
+    QVERIFY(!allowPrivate->property("checked").toBool());
+    click(*dialog, *allowPrivate);
+    QVERIFY(connection.privateChatTranslationEnabled());
+    cact::OpenAiConnection restored(directory.path(), {}, nullptr, true);
+    QVERIFY(restored.privateChatTranslationEnabled());
+    click(*dialog, *allowPrivate);
+    QVERIFY(!connection.privateChatTranslationEnabled());
+    cact::OpenAiConnection afterDisabling(directory.path(), {}, nullptr, true);
+    QVERIFY(!afterDisabling.privateChatTranslationEnabled());
 }
 
 void OverlayTest::restoresWindowPreferences()
@@ -787,7 +1930,7 @@ void OverlayTest::restoresWindowPreferences()
     QVERIFY(!left->editing());
     QVERIFY(!first->flags().testFlag(Qt::WindowStaysOnTopHint));
     QVERIFY(first->flags().testFlag(Qt::FramelessWindowHint));
-    QVERIFY(first->flags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(first->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
     QVERIFY(second->flags().testFlag(Qt::WindowStaysOnTopHint));
     QTRY_COMPARE(first->size(), QSize(392, 346));
     QTRY_COMPARE(second->size(), QSize(500, 450));
@@ -805,10 +1948,10 @@ void OverlayTest::restoresWindowPreferences()
     QVERIFY(edit);
     click(*settings, *edit);
     QTRY_VERIFY(!first->flags().testFlag(Qt::WindowTransparentForInput));
-    QVERIFY(second->flags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(second->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
     QVERIFY(!settings->close());
     QTRY_COMPARE(settings->visibility(), QWindow::Minimized);
-    QTRY_VERIFY(first->flags().testFlag(Qt::WindowTransparentForInput));
+    QTRY_COMPARE(first->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
     QCOMPARE(directWindows(*second).size(), 1);
 }
 
@@ -867,7 +2010,7 @@ void OverlayTest::keepsPrivateContentInMemory()
     QVERIFY(content);
     QTRY_VERIFY(!content->childItems().isEmpty());
     auto *textItem = content->childItems().first()->findChild<QQuickItem *>(
-        QStringLiteral("originalChatText"));
+        QStringLiteral("primaryChatText"));
     QVERIFY(textItem);
     // Verify markup-shaped content reaches a plain-text delegate unchanged.
     QCOMPARE(textItem->property("textFormat").toInt(), static_cast<int>(Qt::PlainText));

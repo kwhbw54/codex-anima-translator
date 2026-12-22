@@ -1,8 +1,11 @@
 #include "chat_stream.h"
+#include "packet_chat.h"
 #include "receive_adapter.h"
 #include "receive_records.h"
 #include "synthetic_chat.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtTest/QTest>
 
 #include <limits>
@@ -70,6 +73,8 @@ private slots:
     void boundsWindowAndInputSize();
     void expiresStalledGapsAndIdleStreams();
     void decodesFragmentedAndCombinedFrames();
+    void emitsOnlyVerifiedPublicPacketChat();
+    void synchronizesAnEstablishedPacketFlow();
     void dropsPartialFrameOnEndAndTimeout();
     void requiresNewConnectionAfterOversizedFrame();
     void readsSplitRecordsAndDeduplicatesSegments();
@@ -223,6 +228,90 @@ void ReceiveTest::decodesFragmentedAndCombinedFrames()
         QCOMPARE(input.messages, QStringList(2, QStringLiteral("こんにちは 🌿")));
         QCOMPARE(input.issues, QList<cact::ReceiveIssue>{DecodeIssue::UnknownOpcode});
     }
+}
+
+void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
+{
+    QVERIFY(!cact::isValidPublicChatText({}, QStringLiteral("line\u2028break")));
+    QVERIFY(!cact::isValidPublicChatText(QStringLiteral("paragraph\u2029break"), QStringLiteral("chat")));
+    constexpr quint16 fixturePublic = 0x1001;
+    constexpr quint16 fixturePrivate = 0x1002;
+    constexpr quint16 fixtureUnverified = 0x1003;
+    cact::OpcodeRegistry registry;
+    QVERIFY(registry.registerDecoder(fixturePublic, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
+        return cact::ChatEvent{QStringLiteral("Synthetic"), QString::fromUtf8(body), cact::ChatChannel::Normal,
+                               cact::MessageKind::Chat, cact::MessageOrigin::Server};
+    }));
+    QVERIFY(registry.registerDecoder(fixturePrivate, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
+        return cact::ChatEvent{{}, QString::fromUtf8(body), cact::ChatChannel::Private,
+                               cact::MessageKind::Chat, cact::MessageOrigin::Server};
+    }));
+    QVERIFY(registry.registerDecoder(fixtureUnverified, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
+        return cact::ChatEvent{{}, QString::fromUtf8(body), cact::ChatChannel::Normal,
+                               cact::MessageKind::Chat, cact::MessageOrigin::Unverified};
+    }));
+    cact::PacketChatStream stream({std::move(registry), nullptr});
+    QList<QByteArray> records;
+    const auto collect = [&records](QByteArrayView line) { records.append(line.toByteArray()); };
+    constexpr quint32 first = 42;
+    const auto frame = cact::fixture::frame(fixturePublic, "A public line");
+    const auto bytes = frame + cact::fixture::frame(fixturePrivate, "private fixture content") +
+        cact::fixture::frame(fixtureUnverified, "unverified fixture content") + frame;
+    const QByteArrayView view(bytes);
+    stream.feed({first - 20, frame, false, false, false}, Start, collect);
+    QVERIFY(records.isEmpty());
+    stream.feed({first, {}, true, false, false}, Start, collect);
+    stream.feed({first + 3, view.sliced(3), false, false, false}, Start + 60s, collect);
+    QVERIFY(records.isEmpty());
+    stream.feed({first, view.first(3), false, false, false}, Start + 61s, collect);
+    stream.feed({first, view, false, false, false}, Start + 62s, collect);
+    QCOMPARE(records.size(), 2);
+    for (const auto &record : records) {
+        QVERIFY(record.endsWith('\n'));
+        const auto json = QJsonDocument::fromJson(record).object();
+        QCOMPARE(json.value("channel").toString(), QStringLiteral("normal"));
+        QCOMPARE(json.value("sender").toString(), QStringLiteral("Synthetic"));
+        QCOMPARE(json.value("message").toString(), QStringLiteral("A public line"));
+        QCOMPARE(json.value("source").toString(), QStringLiteral("packet"));
+    }
+    const auto after = first + static_cast<quint32>(bytes.size());
+    stream.feed({after, {}, false, true, false}, Start + 63s, collect);
+    stream.feed({after, frame, false, false, false}, Start + 64s, collect);
+    QCOMPARE(records.size(), 2);
+}
+
+void ReceiveTest::synchronizesAnEstablishedPacketFlow()
+{
+    constexpr quint16 fixtureOpcode = 0x1004;
+    cact::OpcodeRegistry registry;
+    QVERIFY(registry.registerDecoder(fixtureOpcode, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
+        if (!body.startsWith("sync")) {
+            return DecodeIssue::InvalidMessageLength;
+        }
+        return cact::ChatEvent{{}, QString::fromUtf8(body.sliced(4)), cact::ChatChannel::World,
+                               cact::MessageKind::Chat, cact::MessageOrigin::Server};
+    }));
+    cact::PacketChatProtocol protocol{std::move(registry), [](QByteArrayView bytes) -> std::optional<qsizetype> {
+        static const auto prefix = cact::fixture::header(fixtureOpcode, 12) + "sync";
+        const auto first = bytes.indexOf(prefix);
+        return first < 0 ? std::nullopt : std::optional(first);
+    }};
+    QVERIFY(protocol.isReady());
+    cact::PacketChatStream stream(std::move(protocol));
+    QStringList messages;
+    const auto collect = [&messages](QByteArrayView line) {
+        messages.append(QJsonDocument::fromJson(line.toByteArray()).object().value("message").toString());
+    };
+    const auto frame = cact::fixture::frame(fixtureOpcode, "syncfirstone");
+    const auto bytes = QByteArray("middle of another packet") + frame + frame;
+    const QByteArrayView view(bytes);
+    const auto split = bytes.size() - 2 * frame.size() + 5;
+    constexpr quint32 first = 123;
+    stream.feed({first, view.first(split), false, false, false}, Start, collect);
+    QVERIFY(messages.isEmpty());
+    stream.feed({first + static_cast<quint32>(split), view.sliced(split), false, true, false}, Start + 1s, collect);
+    stream.feed({first + static_cast<quint32>(bytes.size()), frame, false, false, false}, Start + 2s, collect);
+    QCOMPARE(messages, QStringList(2, QStringLiteral("firstone")));
 }
 
 void ReceiveTest::dropsPartialFrameOnEndAndTimeout()

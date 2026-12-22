@@ -8,12 +8,14 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network Quick Sql)
+configure_file(tools/openai_connection.py cact-openai-connection.py COPYONLY)
 
 add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
 target_include_directories(cact_decoder PUBLIC src)
 target_link_libraries(cact_decoder PUBLIC Qt6::Core)
 
-add_library(cact_receive STATIC src/chat_stream.cpp src/receive_adapter.cpp src/tcp_reassembler.cpp)
+add_library(cact_receive STATIC src/chat_stream.cpp src/ipv4_chat_packet.cpp src/packet_chat.cpp
+    src/receive_adapter.cpp src/tcp_reassembler.cpp)
 target_link_libraries(cact_receive PUBLIC cact_decoder)
 
 add_library(cact_fixtures STATIC fixtures/synthetic_chat.cpp)
@@ -21,31 +23,71 @@ target_include_directories(cact_fixtures PUBLIC fixtures src)
 target_link_libraries(cact_fixtures PUBLIC Qt6::Core)
 
 add_library(cact_translation STATIC
+    data/cact_chat_rules.qrc
+    src/chat_rules.cpp
+    src/diagnostic_log.cpp
+    src/openai_translation.cpp
     src/translation_backend.h
+    src/translation_http.cpp
     src/translation_quantity.cpp
     src/term_dictionary.cpp
-    src/ui/ollama_translation.cpp
 )
+if(NOT WIN32)
+    target_sources(cact_translation PRIVATE src/ui/ollama_translation.cpp)
+endif()
 target_include_directories(cact_translation PUBLIC src src/ui)
 target_link_libraries(cact_translation PUBLIC Qt6::Core Qt6::Network PRIVATE Qt6::Sql)
 
 add_library(cact_overlay_ui OBJECT
     src/ui/chat_history.cpp
     src/ui/chat_history.h
+    src/ui/chat_log.cpp
     src/ui/chat_translation.cpp
+    src/ui/openai_connection.cpp
+    src/ui/outgoing_translation.cpp
+    src/ui/outgoing_translation.h
     src/ui/overlay.cpp
     src/ui/overlay.h
+    src/ui/overlay_x11.cpp
+    src/ui/overlay_x11.h
     src/ui/overlay.qrc
     src/ui/overlay_preferences.cpp
     src/ui/overlay_preferences.h
     src/ui/receive_pipe.cpp
+    src/ui/region_translation.cpp
+    src/ui/region_translation.h
     src/ui/synthetic_replay.cpp
 )
 target_include_directories(cact_overlay_ui PUBLIC src/ui)
-target_link_libraries(cact_overlay_ui PUBLIC cact_receive cact_translation Qt6::Quick PRIVATE cact_fixtures)
+target_link_libraries(cact_overlay_ui PUBLIC cact_receive cact_translation Qt6::Quick Qt6::Sql PRIVATE cact_fixtures)
 
-add_executable(cact-overlay src/main.cpp)
-target_link_libraries(cact-overlay PRIVATE cact_overlay_ui)
+if(WIN32)
+    target_sources(cact_overlay_ui PRIVATE src/ui/windows_game_focus.cpp src/ui/windows_game_focus.h)
+endif()
+
+if(NOT WIN32)
+    find_package(X11 QUIET COMPONENTS Xext xcb)
+    if(X11_FOUND)
+        target_compile_definitions(cact_overlay_ui PRIVATE CACT_HAS_X11_SHAPE)
+        target_link_libraries(cact_overlay_ui PRIVATE X11::X11 X11::Xext X11::xcb)
+    endif()
+    add_executable(cact-overlay src/main.cpp)
+    target_link_libraries(cact-overlay PRIVATE cact_overlay_ui)
+endif()
+
+option(CACT_BUILD_CHATGPT_PROTOTYPE "Build the ChatGPT-only Windows overlay prototype" ${WIN32})
+if(CACT_BUILD_CHATGPT_PROTOTYPE)
+    add_executable(cact-chatgpt-prototype WIN32 src/chatgpt_prototype.cpp)
+    target_link_libraries(cact-chatgpt-prototype PRIVATE cact_overlay_ui)
+    if(WIN32)
+        find_path(CACT_NPCAP_INCLUDE_DIR NAMES pcap/pcap.h REQUIRED)
+        add_executable(cact-windows-chat-capture tools/windows_chat_capture.cpp)
+        target_include_directories(cact-windows-chat-capture PRIVATE "${CACT_NPCAP_INCLUDE_DIR}")
+        target_link_libraries(cact-windows-chat-capture PRIVATE cact_receive Qt6::Network iphlpapi ws2_32)
+        set_target_properties(cact-chatgpt-prototype PROPERTIES OUTPUT_NAME CACT-Windows-Prototype)
+        configure_file(tools/CACT-ChatGPT-Test.cmd CACT-ChatGPT-Test.cmd COPYONLY)
+    endif()
+endif()
 
 option(CACT_BUILD_SCREEN_OCR "Build the X11/XWayland window reader for local screen OCR" OFF)
 if(CACT_BUILD_SCREEN_OCR)
@@ -56,24 +98,17 @@ endif()
 
 option(CACT_BUILD_PACKET_PROBE "Build the bounded, read-only game packet probe" OFF)
 if(CACT_BUILD_PACKET_PROBE)
+    find_package(Threads REQUIRED)
     find_path(PCAP_INCLUDE_DIR NAMES pcap/pcap.h REQUIRED)
     find_library(PCAP_LIBRARY NAMES pcap REQUIRED)
     add_executable(cact-packet-probe tools/packet_probe.cpp)
     target_include_directories(cact-packet-probe PRIVATE "${PCAP_INCLUDE_DIR}")
-    target_link_libraries(cact-packet-probe PRIVATE cact_receive Qt6::Network "${PCAP_LIBRARY}")
+    target_link_libraries(cact-packet-probe PRIVATE cact_receive Qt6::Network Threads::Threads "${PCAP_LIBRARY}")
 endif()
 
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
-
-    add_executable(cact-translation-quality tools/translation_quality.cpp fixtures/translation_quality.qrc)
-    target_link_libraries(cact-translation-quality PRIVATE cact_translation)
-    add_test(NAME cact-translation-fixtures COMMAND cact-translation-quality)
-    add_test(NAME cact-translation-semantics-fixtures COMMAND cact-translation-quality
-        --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_semantics.json")
-    add_test(NAME cact-translation-holdout-fixtures COMMAND cact-translation-quality
-        --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_holdout.json")
 
     add_executable(cact-decoder-test tests/decoder_test.cpp)
     target_link_libraries(cact-decoder-test PRIVATE cact_decoder cact_fixtures Qt6::Test)
@@ -82,11 +117,34 @@ if(BUILD_TESTING)
     add_executable(cact-receive-test tests/receive_test.cpp)
     target_link_libraries(cact-receive-test PRIVATE cact_receive cact_fixtures Qt6::Test)
     add_test(NAME cact-receive COMMAND cact-receive-test)
+    set_tests_properties(cact-decoder cact-receive PROPERTIES TIMEOUT 25)
+
+    find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME cact-openai-connection COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/openai_connection_test.py")
+        set_tests_properties(cact-openai-connection PROPERTIES TIMEOUT 25)
+    endif()
+
+    if(CACT_BUILD_CHATGPT_PROTOTYPE)
+        add_test(NAME cact-chatgpt-startup COMMAND cact-chatgpt-prototype --self-test)
+        set_tests_properties(cact-chatgpt-startup PROPERTIES TIMEOUT 25
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    endif()
+endif()
+
+if(BUILD_TESTING AND NOT WIN32)
+    add_executable(cact-translation-quality tools/translation_quality.cpp fixtures/translation_quality.qrc)
+    target_link_libraries(cact-translation-quality PRIVATE cact_translation)
+    add_test(NAME cact-translation-fixtures COMMAND cact-translation-quality)
+    add_test(NAME cact-translation-semantics-fixtures COMMAND cact-translation-quality
+        --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_semantics.json")
+    add_test(NAME cact-translation-holdout-fixtures COMMAND cact-translation-quality
+        --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_holdout.json")
 
     add_executable(cact-dictionary-test tests/term_dictionary_test.cpp)
     target_link_libraries(cact-dictionary-test PRIVATE cact_translation Qt6::Sql Qt6::Test)
     add_test(NAME cact-dictionary COMMAND cact-dictionary-test)
-    find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         target_compile_definitions(cact-dictionary-test PRIVATE
             CACT_TERM_EXPORT_PYTHON="${Python3_EXECUTABLE}"
@@ -96,9 +154,12 @@ if(BUILD_TESTING)
         add_test(NAME cact-translation-summary COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/translation_summary_test.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/summarize_translation_quality.py")
-        set_tests_properties(cact-translation-evaluation cact-translation-summary PROPERTIES TIMEOUT 25)
+        add_test(NAME cact-external-chat-rules COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/chat_rules_test.py" $<TARGET_FILE:cact-overlay>)
+        set_tests_properties(cact-translation-evaluation cact-translation-summary
+            cact-external-chat-rules PROPERTIES TIMEOUT 25)
         if(CACT_BUILD_PACKET_PROBE)
-            add_test(NAME cact-packet-probe COMMAND "${Python3_EXECUTABLE}"
+            add_test(NAME cact-packet-probe COMMAND "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/packet_probe_test.py" $<TARGET_FILE:cact-packet-probe>)
             set_tests_properties(cact-packet-probe PROPERTIES TIMEOUT 20)
         endif()
@@ -119,7 +180,7 @@ if(BUILD_TESTING)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/privacy.cmake")
     set_tests_properties(cact-translation-fixtures cact-translation-semantics-fixtures cact-translation-holdout-fixtures
         cact-translation-quantity
-        cact-decoder cact-receive cact-dictionary cact-overlay-offscreen cact-ollama-offscreen cact-privacy
+        cact-dictionary cact-overlay-offscreen cact-ollama-offscreen cact-privacy
         PROPERTIES TIMEOUT 25)
     set_tests_properties(cact-overlay-offscreen cact-ollama-offscreen cact-privacy PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"

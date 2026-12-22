@@ -1,36 +1,22 @@
 #include "receive_pipe.h"
+#include "diagnostic_log.h"
+#include "packet_chat.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QtLogging>
 
-#include <algorithm>
 #include <array>
 #include <cerrno>
+#ifdef Q_OS_UNIX
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <type_traits>
 #include <unistd.h>
+#endif
+#include <type_traits>
 #include <utility>
 
 namespace cact {
-namespace {
-
-constexpr qsizetype MaxPublicChatLineBytes = 4096;
-constexpr qsizetype MaxPublicChatMessageBytes = 2048;
-constexpr qsizetype MaxPublicChatSenderBytes = 256;
-
-bool hasControlCharacters(const QString &text)
-{
-    return std::any_of(text.cbegin(), text.cend(), [](auto character) {
-        const auto value = character.unicode();
-        return QChar::category(value) == QChar::Other_Control || value == QChar::LineSeparator ||
-               value == QChar::ParagraphSeparator;
-    });
-}
-
-} // namespace
-
 ReceivePipe::ReceivePipe(StreamDecoder::EventSink events, Mode mode)
     : notifier_(QSocketNotifier::Read)
 {
@@ -52,6 +38,7 @@ ReceivePipe::~ReceivePipe()
 
 bool ReceivePipe::start(int readFd)
 {
+#ifdef Q_OS_UNIX
     if (fd_ >= 0 || (adapter_ && !adapter_->isOpen())) {
         return false;
     }
@@ -73,10 +60,15 @@ bool ReceivePipe::start(int readFd)
         expiryTimer_.start();
     }
     return true;
+#else
+    Q_UNUSED(readFd);
+    return false;
+#endif
 }
 
 void ReceivePipe::readReady()
 {
+#ifdef Q_OS_UNIX
     if (fd_ < 0) {
         return;
     }
@@ -100,10 +92,12 @@ void ReceivePipe::readReady()
         qInfo("Receive pipe reached end of input.");
     }
     stop();
+#endif
 }
 
 void ReceivePipe::stop()
 {
+#ifdef Q_OS_UNIX
     if (fd_ >= 0) {
         notifier_.setEnabled(false);
         expiryTimer_.stop();
@@ -113,10 +107,14 @@ void ReceivePipe::stop()
         }
         publicChatLine_.clear();
     }
+#endif
 }
 
 bool ReceivePipe::feedPublicChatLines(QByteArrayView bytes)
 {
+    if (!publicChatEvents_) {
+        return false;
+    }
     for (const char byte : bytes) {
         if (byte == '\n') {
             deliverPublicChatLine();
@@ -137,7 +135,10 @@ void ReceivePipe::deliverPublicChatLine()
         return;
     }
     const auto record = document.object();
-    if (record.size() != 3 || record.value(QStringLiteral("channel")).toString() != QLatin1StringView("normal")) {
+    const auto channel = packetChatChannel(record.value(QStringLiteral("channel")).toString());
+    const bool fromPacket = record.size() == 4 &&
+        record.value(QStringLiteral("source")).toString() == QLatin1StringView("packet");
+    if (channel == ChatChannel::Unknown || (!fromPacket && (record.size() != 3 || !isPublicChatChannel(channel)))) {
         return;
     }
     const auto messageValue = record.value(QStringLiteral("message"));
@@ -147,11 +148,20 @@ void ReceivePipe::deliverPublicChatLine()
     }
     auto message = messageValue.toString();
     auto sender = senderValue.toString();
-    if (message.trimmed().isEmpty() || message.toUtf8().size() > MaxPublicChatMessageBytes ||
-        sender.toUtf8().size() > MaxPublicChatSenderBytes || hasControlCharacters(message) || hasControlCharacters(sender)) {
+    if ((fromPacket && channel == ChatChannel::World && sender.trimmed().isEmpty()) ||
+        !isValidPublicChatText(sender, message)) {
         return;
     }
-    publicChatEvents_({sender.trimmed(), message.trimmed(), ChatChannel::Normal, MessageKind::Chat});
+    ChatEvent event{fromPacket ? std::move(sender) : sender.trimmed(), message.trimmed(), channel, MessageKind::Chat,
+                    fromPacket ? MessageOrigin::Server : MessageOrigin::Unverified};
+    if (isPartyControlMessage(event)) {
+        return;
+    }
+    if (fromPacket) {
+        const auto name = packetChatChannelName(channel).toLatin1();
+        qCInfo(activityLog, "Verified packet chat received (%s) sender_present=%d", name.constData(), !event.sender.isEmpty());
+    }
+    publicChatEvents_(std::move(event));
 }
 
 void ReceivePipe::report(ReceiveDiagnostic issue)

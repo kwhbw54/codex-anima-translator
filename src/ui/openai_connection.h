@@ -1,0 +1,99 @@
+#pragma once
+
+#include "openai_translation.h"
+
+#include <QJsonObject>
+#include <QProcess>
+#include <QStringList>
+#include <QTimer>
+#include <QUrl>
+
+namespace cact {
+
+class OpenAiConnection final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool signingIn READ signingIn NOTIFY changed)
+    Q_PROPERTY(bool signInLinkReady READ signInLinkReady NOTIFY changed)
+    Q_PROPERTY(bool connected READ connected NOTIFY changed)
+    Q_PROPERTY(bool canRemember READ canRemember CONSTANT)
+    Q_PROPERTY(bool chatGptOnly READ chatGptOnly CONSTANT)
+    Q_PROPERTY(bool privateChatTranslationEnabled READ privateChatTranslationEnabled WRITE setPrivateChatTranslationEnabled
+               NOTIFY privateChatTranslationChanged)
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QStringList modelNames READ modelNames NOTIFY changed)
+    Q_PROPERTY(int selectedModelIndex READ selectedModelIndex NOTIFY changed)
+    Q_PROPERTY(bool testingTranslation READ testingTranslation NOTIFY changed)
+
+public:
+    OpenAiConnection(QString profileDirectory, QString helperScript, QObject *parent = nullptr,
+                     bool chatGptOnly = false);
+    ~OpenAiConnection() override;
+
+    [[nodiscard]] OpenAiTranslationBackend *backend() { return &backend_; }
+    [[nodiscard]] bool busy() const;
+    [[nodiscard]] bool signingIn() const;
+    [[nodiscard]] bool signInLinkReady() const { return signingIn() && !canceled_ && !signInUrl_.isEmpty(); }
+    [[nodiscard]] bool connected() const { return backend_.isAvailable(); }
+    [[nodiscard]] bool canRemember() const { return canRemember_; }
+    [[nodiscard]] bool chatGptOnly() const { return chatGptOnly_; }
+    [[nodiscard]] bool privateChatTranslationEnabled() const { return privateChatTranslationEnabled_; }
+    void setPrivateChatTranslationEnabled(bool enabled);
+    [[nodiscard]] QString status() const { return status_; }
+    [[nodiscard]] QStringList modelNames() const;
+    [[nodiscard]] int selectedModelIndex() const { return connected() ? selectedModelIndex_ : -1; }
+    [[nodiscard]] bool testingTranslation() const { return testRequestId_ != 0; }
+    void restore(bool requested, const QByteArray &environmentKey);
+
+    Q_INVOKABLE void signIn();
+    Q_INVOKABLE void cancelSignIn();
+    Q_INVOKABLE void copySignInLink();
+    Q_INVOKABLE void openSignInLink();
+    Q_INVOKABLE void openKeyPage();
+    Q_INVOKABLE void openUsagePage();
+    Q_INVOKABLE void selectModel(int index);
+    Q_INVOKABLE void testTranslation();
+    Q_INVOKABLE void useApiKey(const QString &key, bool remember);
+
+signals:
+    void changed();
+    void connectionRequested();
+    void privateChatTranslationChanged(bool enabled);
+
+private:
+    enum class Operation { Idle, SignIn, RestorePlan, RestoreKey, SaveKey, RefreshPlan };
+    struct ModelChoice { QString slug; QString name; };
+
+    void start(Operation operation, const QString &command, const QByteArray &input = {});
+    void openBrowser(const QUrl &url);
+    void readHelperOutput();
+    void finish(bool succeeded);
+    bool applyResult(Operation operation);
+    void updatePlanStatus();
+    [[nodiscard]] bool saveProvider(const QString &provider) const;
+    [[nodiscard]] QString helperError() const;
+
+    const QString profileDirectory_;
+    const QString helperScript_;
+    const bool chatGptOnly_;
+    const bool canRemember_;
+    OpenAiTranslationBackend backend_{QByteArray{}};
+    QProcess helper_;
+    QTimer timeout_;
+    QTimer refresh_;
+    Operation operation_ = Operation::Idle;
+    QByteArray unread_;
+    QByteArray input_;
+    QJsonObject result_;
+    QUrl signInUrl_;
+    QString status_;
+    QString signedInEmail_;
+    QList<ModelChoice> models_;
+    int selectedModelIndex_ = -1;
+    quint64 testRequestId_ = 0;
+    qint64 expiresAt_ = 0;
+    bool canceled_ = false;
+    bool privateChatTranslationEnabled_ = false;
+};
+
+} // namespace cact

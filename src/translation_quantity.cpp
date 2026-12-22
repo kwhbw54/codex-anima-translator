@@ -1,18 +1,22 @@
 #include "translation_quantity.h"
 
+#include "dungeon_terms.h"
+
 #include <QList>
 #include <QRegularExpression>
+#include <QStringList>
 
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <utility>
 
 namespace cact {
 namespace {
 
 constexpr qsizetype MaxTextUnits = 16 * 1024;
 
-enum class Unit { Items, Types, People, Animals, Boxes, Times };
+enum class Unit { Items, Types, People, Slots, Animals, Boxes, Times };
 
 struct Quantity {
     int value;
@@ -20,9 +24,25 @@ struct Quantity {
     bool operator==(const Quantity &) const = default;
 };
 
+struct LocatedQuantity {
+    qsizetype position;
+    Quantity quantity;
+};
+
 const auto arabicNumerals = QStringLiteral("[\\p{Nd}]");
 const auto koreanNumerals = QStringLiteral("[\\p{Nd}영공일이삼사오육륙칠팔구십백천만억조경]");
+const auto chineseNumerals = QStringLiteral("[\\p{Nd}〇零一二兩两三四五六七八九十百千萬万億亿兆]");
 const auto japaneseNumerals = QStringLiteral("[\\p{Nd}〇零一二三四五六七八九十百千万億兆京壱弐参肆伍陸漆柒捌玖拾佰仟萬廿卅卌]");
+const auto localizedPeople = QStringLiteral(
+    R"((?:jugador(?:a|es|as)?|personas?|sanador(?:a|es|as)?|tanques?|joueur(?:s|se|ses)?|personnes?|soigneu(?:r|rs|se|ses)|)"
+    R"(игрок(?:а|ов|и)?|человек(?:а)?|лекар(?:ь|я|ей)|хил(?:а|ов)?|танк(?:а|ов)?|spieler(?:in|innen)?|heiler(?:in|innen)?))");
+const auto localizedItems = QStringLiteral(R"((?:poci[oó]n(?:es)?|potions?|зель(?:е|я|ий)|trank|tränke))");
+constexpr auto localizedNumberWords = std::to_array<QStringView>({
+    u"cero|zéro|ноль|null", u"uno|una|un|une|один|одна|ein|eine", u"dos|deux|два|две|zwei",
+    u"tres|trois|три|drei", u"cuatro|quatre|четыре|vier", u"cinco|cinq|пять|fünf",
+    u"seis|six|шесть|sechs", u"siete|sept|семь|sieben", u"ocho|huit|восемь|acht",
+    u"nueve|neuf|девять|neun", u"diez|dix|десять|zehn",
+});
 
 QString numberToken(const QString &numerals)
 {
@@ -30,16 +50,35 @@ QString numberToken(const QString &numerals)
     return QStringLiteral(R"([-+−]?%1+(?:\h*[.,/~〜～–−-]\h*%1+)*)").arg(numerals);
 }
 
-const QRegularExpression &englishQuantities()
+const QRegularExpression &englishQuantities(bool withKorean)
 {
+    static const auto digits = numberToken(arabicNumerals);
     static const auto words = QStringLiteral(
         R"((?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\h]+(?:one|two|three|four|five|six|seven|eight|nine))?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|half|dozen))");
-    static const QRegularExpression expression(QStringLiteral(
-        R"rx((?<![\p{L}\p{M}\p{N}_])(?<amount>%1|%2)(?![\p{L}\p{M}\p{N}_]))rx"
+    static const auto units = QStringLiteral(
+        R"rx((?:(?:different\h+)?(?:types?|kinds?|sorts?|people|persons?|players?))rx"
+        R"rx(|members?|healers?|tanks?|dps|slots?|spots?(?=\h+(?:(?:is|are)\h+)?reserved\b)|animals?|boxes|box|times?|runs?|%1|%2))rx")
+        .arg(localizedPeople, localizedItems);
+    static const auto localizedWords = [] {
+        QStringList alternatives;
+        for (const auto words : localizedNumberWords) {
+            alternatives.append(words.toString());
+        }
+        return QStringLiteral("(?:(?:%1)(?=\\h+(?:%2|%3)\\b))")
+            .arg(alternatives.join(u'|'), localizedPeople, localizedItems);
+    }();
+    // A numeral can adjoin a known counter without making digits inside a name into a quantity.
+    static const auto pattern = QStringLiteral(
+        R"rx((?<![\p{L}\p{M}\p{N}_])(?<amount>%1(?:(?=%4\b)|%3(?![\p{L}\p{M}\p{N}_]))|%2(?![\p{L}\p{M}\p{N}_])|%5))rx"
         R"rx((?<unsupported>\h+(?:hundred|thousand|million|billion|dozen|and\h+a\h+half|(?:to|or)\h+(?:%1|%2))\b)?)rx"
-        R"rx((?:\h+(?<unit>(?:different\h+)?(?:types?|kinds?|sorts?|people|persons?|players?|members?|healers?|animals?|boxes|box|times?))\b)?)rx")
-        .arg(numberToken(arabicNumerals), words));
-    return expression;
+        R"rx((?:\h*(?:of\h+(?:the\h+)?)?(?<unit>%4)\b)?)rx");
+    static const QRegularExpression expression(pattern.arg(digits, words, QString{}, units, localizedWords),
+                                                QRegularExpression::UseUnicodePropertiesOption);
+    // A digit token without an English word after it may belong to a Korean counter or party status.
+    static const QRegularExpression mixedExpression(
+        pattern.arg(digits, words, QStringLiteral(R"((?=\h+\p{sc=Latin}))"), units, localizedWords),
+        QRegularExpression::UseUnicodePropertiesOption);
+    return withKorean ? mixedExpression : expression;
 }
 
 const QRegularExpression &koreanQuantities()
@@ -48,40 +87,83 @@ const QRegularExpression &koreanQuantities()
         R"((?:(?:열|스물|서른|마흔|쉰|예순|일흔|여든|아흔)(?:\h*(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉))?|스무|한\h*두|두\h*세|서\h*너|너\h*댓|두어|하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉|몇|여러|반))");
     static const QRegularExpression expression(QStringLiteral(
         R"rx((?<amount>(?<![\p{N}])(?=[-+−]?\p{Nd})%1|(?<![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])(?:%1|%2(?:\h*[-~〜～–−]\h*(?:%1|%2))?))\h*)rx"
-        R"rx((?<unit>종류|가지|상자|개|병|종|명|마리|번)(?<unsupported>\h*반|째)?)rx"
-        R"rx((?=$|[^\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_]|(?:에서|으로|부터|까지|에게|보다|만큼|밖에|입니다|이에요|예요|이라도|이나|[은는이가을를도만와과에씩로의랑면])(?![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])))rx")
+        R"rx((?<unit>종류|가지|상자|자리|개|병|종|명|마리|번|칸|판|바퀴|클리어|클)(?<unsupported>\h*반|째)?)rx"
+        R"rx((?=$|[^\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_]|(?:에서|으로|부터|까지|에게|보다|만큼|밖에|입니다|이에요|예요|이라도|이나|더(?:요)?|[은는이가을를도만와과에씩로의랑면])(?![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])))rx")
         .arg(numberToken(koreanNumerals), native));
     return expression;
 }
 
-const QRegularExpression &japaneseQuantities()
+const QRegularExpression &koreanRecruitmentQuantities()
+{
+    // An invitation or an alternative role can disambiguate 분 as a person counter.
+    static const QRegularExpression expression(QStringLiteral(
+        R"rx((?:(?:가실|갈)\h*(?:분)?|(?<![\p{sc=Hangul}\p{sc=Latin}\p{N}_])(?:아무나|%1\h*(?:포함\h*(?:외\h*)?)?)))rx"
+        R"rx(\h*(?<amount>%2)\h*(?<unit>분))rx"
+        R"rx((?=\h*(?:%3|%5\h+%1(?:\h+님)?)(?![\p{sc=Hangul}\p{sc=Latin}\p{N}_])|[\h.!?~〜()\[\]]*%4\z))rx")
+        .arg(koreanRecruitmentRolePattern(), KoreanRecruitmentHeadcount, KoreanRecruitmentInvitation,
+             PartySizeDecoration, KoreanRecruitmentAlternative));
+    return expression;
+}
+
+const QRegularExpression &koreanGroupedPeople()
+{
+    // A standalone numeral with 이 or 이서 can count people, as in 둘이 기다려요 or 셋이서 가요.
+    static const QRegularExpression expression(QStringLiteral(
+        R"((?<![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])(?<amount>둘|셋|넷|다섯|여섯|일곱|여덟|아홉))"
+        R"((?<unit>이)(?:서)?(?:라도|도|만|는)?(?![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_]))"));
+    return expression;
+}
+
+const QRegularExpression &chineseQuantities()
 {
     static const QRegularExpression expression(QStringLiteral(
-        R"rx((?:(?<amount>(?<!%2)%1)\h*(?<unit>種類|個|本|つ|瓶|種|人|匹|箱|回)|)rx"
-        R"rx((?<native>ひとつ|ふたつ|みっつ|よっつ|いつつ|むっつ|ななつ|やっつ|ここのつ|ひとり|ふたり)))rx"
-        R"rx((?<unsupported>\h*[半目])?)rx").arg(numberToken(japaneseNumerals), japaneseNumerals));
+        R"((?<amount>(?<!%2)%1)\h*(?<unit>種類|种类|個|个|瓶|罐|張|张|件|杯|種|种|人|名|位|格|隻|只|箱|盒|次))")
+        .arg(numberToken(chineseNumerals), chineseNumerals));
     return expression;
+}
+
+const QRegularExpression &japaneseQuantities(TranslationLanguage source)
+{
+    static const auto digits = numberToken(japaneseNumerals);
+    static const auto pattern = QStringLiteral(
+        R"rx((?:(?<amount>(?<!%2)%1)\h*(?<unit>種類|個|本|つ|瓶|枚|件|杯|種|人|名|枠|席|匹|箱|回%3)|)rx"
+        R"rx((?<native>ひとつ|ふたつ|みっつ|よっつ|いつつ|むっつ|ななつ|やっつ|ここのつ|ひとり|ふたり)))rx"
+        R"rx((?<unsupported>\h*[半目])?)rx");
+    static const QRegularExpression expression(pattern.arg(digits, japaneseNumerals, QString{}));
+    static const QRegularExpression gameCounters(
+        pattern.arg(digits, japaneseNumerals, QStringLiteral("|周|戦|試合|クリア")));
+    return source == TranslationLanguage::Korean || source == TranslationLanguage::English ? gameCounters : expression;
 }
 
 Unit quantityUnit(QStringView text)
 {
-    if (text == u"種" || text == u"種類" || text == u"종" || text == u"종류" || text == u"가지" ||
+    static const QRegularExpression multilingualPeople(QRegularExpression::anchoredPattern(localizedPeople));
+    if (text == u"種" || text == u"種類" || text == u"种" || text == u"种类" ||
+        text == u"종" || text == u"종류" || text == u"가지" ||
         text.endsWith(u"type") || text.endsWith(u"types") || text.endsWith(u"kind") || text.endsWith(u"kinds") ||
         text.endsWith(u"sort") || text.endsWith(u"sorts")) {
         return Unit::Types;
     }
-    if (text == u"人" || text == u"명" || text == u"ひとり" || text == u"ふたり" || text == u"people" ||
+    if (text == u"人" || text == u"名" || text == u"位" || text == u"명" || text == u"분" || text == u"이" ||
+        text == u"ひとり" || text == u"ふたり" || text == u"people" ||
         text == u"person" || text == u"persons" || text == u"player" || text == u"players" ||
-        text == u"member" || text == u"members" || text == u"healer" || text == u"healers") {
+        text == u"member" || text == u"members" || text == u"healer" || text == u"healers" ||
+        text == u"tank" || text == u"tanks" || text == u"dps" || multilingualPeople.match(text.toString()).hasMatch()) {
         return Unit::People;
     }
-    if (text == u"匹" || text == u"마리" || text == u"animal" || text == u"animals") {
+    if (text == u"枠" || text == u"席" || text == u"格" ||
+        text == u"자리" || text == u"칸" || text == u"slot" || text == u"slots" || text == u"spot" || text == u"spots") {
+        return Unit::Slots;
+    }
+    if (text == u"匹" || text == u"隻" || text == u"只" || text == u"마리" || text == u"animal" || text == u"animals") {
         return Unit::Animals;
     }
-    if (text == u"箱" || text == u"상자" || text == u"box" || text == u"boxes") {
+    if (text == u"箱" || text == u"盒" || text == u"상자" || text == u"box" || text == u"boxes") {
         return Unit::Boxes;
     }
-    if (text == u"回" || text == u"번" || text == u"time" || text == u"times") {
+    if (text == u"回" || text == u"次" || text == u"周" || text == u"戦" || text == u"試合" || text == u"クリア" ||
+        text == u"번" || text == u"판" || text == u"바퀴" || text == u"클리어" || text == u"클" ||
+        text == u"time" || text == u"times" || text == u"run" || text == u"runs") {
         return Unit::Times;
     }
     return Unit::Items;
@@ -151,6 +233,18 @@ std::optional<int> englishValue(QStringView text)
             }
         }
     }
+    static const auto localizedNumbers = [] {
+        QHash<QString, int> values;
+        for (std::size_t number = 0; number < localizedNumberWords.size(); ++number) {
+            for (const auto spelling : localizedNumberWords[number].split(u'|')) {
+                values.insert(spelling.toString(), static_cast<int>(number));
+            }
+        }
+        return values;
+    }();
+    if (const auto value = localizedNumbers.constFind(text.toString()); value != localizedNumbers.cend()) {
+        return value.value();
+    }
     return std::nullopt;
 }
 
@@ -212,13 +306,99 @@ std::optional<int> japaneseValue(QStringView text)
     return eastAsianValue(text, u"〇一二三四五六七八九", u"十百千");
 }
 
-std::optional<QList<Quantity>> collectQuantities(const QString &text, const QRegularExpression &pattern,
-                                               std::optional<int> (*wordValue)(QStringView))
+std::optional<int> chineseValue(QStringView text)
+{
+    auto digits = text.toString();
+    digits.replace(u'兩', u'二').replace(u'两', u'二');
+    return japaneseValue(digits);
+}
+
+QList<std::pair<int, int>> takePartyOccupancies(QString &text)
+{
+    static const QRegularExpression roster(QStringLiteral(
+        R"rx((?:(?<partyLabel>(?:팟|파티|パーティー)\h*|(?<![\p{L}\p{M}])(?<invitation>%4)[\h.!?~〜]*\h+))?)rx"
+        R"rx((?<![\p{N}/])(?<present>0|[1-9][0-9]?)\h*/\h*(?<capacity>[1-9][0-9]?)(?![\p{N}/]))rx"
+        R"rx((?(partyLabel)(?:\h*[人名명])?(?(invitation)(?![\p{L}\p{M}_%]))|(?:\h*[人名명]|(?=\h*(?:[)\]]|%1\z|[,;(]\h*(?:)rx"
+        R"rx((?:[0-9]{1,2}|one|two|three|four|five|six)\h+%2|予約\h*[0-9]{1,2}\h*(?:枠|席))rx"
+        R"rx(|[0-9]{1,2}\h*(?:枠|席)\h*(?:[はをが]\h*)?予約)|[,;]?\h*(?:%3|%5%6|%7\h+(?:[1-9][0-9]?\h+)?%6|%6|%8)(?![\p{L}\p{M}\p{N}_]))))))rx")
+        .arg(PartySizeDecoration, EnglishSlotReservation, RecruitmentContact, KoreanRecruitmentInvitation,
+             EnglishOwnRole, englishRecruitmentRolePattern(), EnglishRecruitmentRequest, koreanRecruitmentRolePattern()));
+    QList<std::pair<int, int>> occupancies;
+    auto matches = roster.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        const int present = match.capturedView(u"present").toInt();
+        const int capacity = match.capturedView(u"capacity").toInt();
+        if (present <= capacity) {
+            occupancies.append({present, capacity});
+            // Keep the surrounding offsets stable and avoid treating 3/6人 as a fractional item count.
+            const auto start = match.capturedStart(u"present");
+            const auto length = match.capturedEnd() - start;
+            text.replace(start, length, QString(length, u' '));
+        }
+    }
+    return occupancies;
+}
+
+QStringList takeTimestamps(QString &text)
+{
+    static const QRegularExpression pattern(QStringLiteral(
+        R"((?<![\p{Nd}:])(?:(?:[0-9]{4}[-/])?[0-9]{1,2}[-/][0-9]{1,2}\h+)?)"
+        R"((?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?(?![\p{Nd}:]))"));
+    QStringList timestamps;
+    auto matches = pattern.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        timestamps.append(match.captured().simplified());
+        text.replace(match.capturedStart(), match.capturedLength(), QString(match.capturedLength(), u' '));
+    }
+    return timestamps;
+}
+
+enum class DungeonLevelKind { Listed, Minimum };
+
+QList<int> takeDungeonLevels(QString &text, TranslationLanguage source, DungeonLevelKind kind, bool translated)
+{
+    static const QRegularExpression sourceList(QStringLiteral(
+        R"((?<![\p{sc=Latin}\p{N}_.,/+\-])[1-9][0-9]{1,2})"
+        R"((?:(?:\h*,\h*[1-9][0-9]{1,2})+\h*dun(?:geon)?s?|\h*dun)(?![\p{sc=Latin}\p{N}_]))"));
+    static const QRegularExpression sourceBracketedList(BracketedDungeonLevels.toString());
+    static const QRegularExpression targetLevel(QStringLiteral(
+        R"((?<![\p{sc=Latin}\p{N}_])(?:lv\.?|レベル)\h*[0-9]+(?![\p{sc=Latin}\p{N}_]|[.,][0-9]))"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression sourceMinimum(QStringLiteral(
+        R"rx((?:(?<open>\[\h*)(?:(?:lv\.?|level)\h*)?|(?<![\p{L}\p{N}_])(?:lv\.?|level)\h*))rx"
+        R"rx([1-9][0-9]{0,2}\h*\+(?(open)\h*\]|(?![\p{N}+])))rx"
+        R"rx(|(?<![\p{L}\p{N}_./+\-])%2(?=\h+%1(?![\p{L}\p{N}_])))rx"
+        R"rx(|(?<![\p{L}\p{N}_])%1(?<afterDungeon>\h*%2))rx"
+        R"rx((?![\p{L}\p{N}_+]|[.,][0-9]))rx")
+        .arg(englishDungeonPattern(), dungeonMinimumLevelPattern()), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression targetMinimum(QStringLiteral(
+        R"rx((?:(?<open>\[\h*)|(?<![\p{sc=Latin}\p{N}_])(?:lv\.?|レベル)\h*))rx"
+        "[1-9][0-9]{0,2}\\h*(?:\\+|以上)(?(open)\\h*\\]|(?![\\p{N}+]))"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression digits(QStringLiteral("[0-9]+"));
+    const auto &sourceLevels = source == TranslationLanguage::Korean ? sourceList : sourceBracketedList;
+    const auto &pattern = kind == DungeonLevelKind::Minimum ? (translated ? targetMinimum : sourceMinimum)
+                                                            : (translated ? targetLevel : sourceLevels);
+    QList<int> levels;
+    for (const auto &match : pattern.globalMatch(text)) {
+        const auto numericText = match.capturedStart(u"afterDungeon") >= 0 ? match.captured(u"afterDungeon") : match.captured();
+        for (const auto &number : digits.globalMatch(numericText)) {
+            levels.append(number.capturedView().toInt());
+        }
+        text.replace(match.capturedStart(), match.capturedLength(), QString(match.capturedLength(), u' '));
+    }
+    return levels;
+}
+
+std::optional<QList<LocatedQuantity>> collectQuantities(const QString &text, const QRegularExpression &pattern,
+                                                       std::optional<int> (*wordValue)(QStringView))
 {
     if (!pattern.isValid()) {
         return std::nullopt;
     }
-    QList<Quantity> amounts;
+    QList<LocatedQuantity> amounts;
     auto matches = pattern.globalMatch(text);
     while (matches.hasNext()) {
         const auto match = matches.next();
@@ -236,7 +416,7 @@ std::optional<QList<Quantity>> collectQuantities(const QString &text, const QReg
             return std::nullopt;
         }
         const auto unit = native.isEmpty() ? match.capturedView(QStringLiteral("unit")) : native;
-        amounts.append({*value, quantityUnit(unit)});
+        amounts.append({start, {*value, quantityUnit(unit)}});
     }
     if (!matches.isValid()) {
         return std::nullopt;
@@ -246,6 +426,14 @@ std::optional<QList<Quantity>> collectQuantities(const QString &text, const QReg
 
 } // namespace
 
+std::optional<int> koreanCount(QStringView text)
+{
+    if (const auto digits = decimalValue(text)) {
+        return digits;
+    }
+    return koreanValue(text);
+}
+
 QuantityCheck checkTranslationQuantities(QStringView original, TranslationLanguage source, QStringView translated)
 {
     if (source == TranslationLanguage::Japanese) {
@@ -254,24 +442,95 @@ QuantityCheck checkTranslationQuantities(QStringView original, TranslationLangua
     if (original.size() > MaxTextUnits || translated.size() > MaxTextUnits) {
         return QuantityCheck::Unverifiable;
     }
-    const auto input = original.toString().normalized(QString::NormalizationForm_KC).toCaseFolded();
-    const auto output = translated.toString().normalized(QString::NormalizationForm_KC);
+    auto input = original.toString().normalized(QString::NormalizationForm_KC).toCaseFolded();
+    auto output = translated.toString().normalized(QString::NormalizationForm_KC);
     if (input.size() > MaxTextUnits || output.size() > MaxTextUnits) {
         return QuantityCheck::Unverifiable;
     }
-    const auto expected = source == TranslationLanguage::Korean
-        ? collectQuantities(input, koreanQuantities(), koreanValue)
-        : collectQuantities(input, englishQuantities(), englishValue);
-    const auto actual = collectQuantities(output, japaneseQuantities(), japaneseValue);
+    const auto originalTimestamps = takeTimestamps(input);
+    const auto translatedTimestamps = takeTimestamps(output);
+    if (originalTimestamps != translatedTimestamps) {
+        return QuantityCheck::Mismatch;
+    }
+    const auto originalOccupancy = takePartyOccupancies(input);
+    const auto translatedOccupancy = takePartyOccupancies(output);
+    if (originalOccupancy != translatedOccupancy) {
+        return QuantityCheck::Mismatch;
+    }
+    if (source == TranslationLanguage::English) {
+        const auto minimums = takeDungeonLevels(input, source, DungeonLevelKind::Minimum, false);
+        if (!minimums.isEmpty() && minimums != takeDungeonLevels(output, source, DungeonLevelKind::Minimum, true)) {
+            return QuantityCheck::Mismatch;
+        }
+    }
+    if (source == TranslationLanguage::Korean || source == TranslationLanguage::English) {
+        const auto levels = takeDungeonLevels(input, source, DungeonLevelKind::Listed, false);
+        if (!levels.isEmpty() && levels != takeDungeonLevels(output, source, DungeonLevelKind::Listed, true)) {
+            return QuantityCheck::Mismatch;
+        }
+    }
+    const bool hasEastAsianCounters = source == TranslationLanguage::Korean || source == TranslationLanguage::Chinese ||
+        source == TranslationLanguage::TraditionalChinese;
+    auto expected = collectQuantities(input, englishQuantities(hasEastAsianCounters), englishValue);
+    if (hasEastAsianCounters && expected) {
+        const auto counters = source == TranslationLanguage::Korean
+            ? collectQuantities(input, koreanQuantities(), koreanValue)
+            : collectQuantities(input, chineseQuantities(), chineseValue);
+        if (!counters) {
+            return QuantityCheck::Unverifiable;
+        }
+        expected->append(*counters);
+        if (source == TranslationLanguage::Korean) {
+            const auto headcounts = collectQuantities(input, koreanRecruitmentQuantities(), koreanValue);
+            const auto groupedPeople = collectQuantities(input, koreanGroupedPeople(), koreanValue);
+            if (!headcounts || !groupedPeople) {
+                return QuantityCheck::Unverifiable;
+            }
+            expected->append(*headcounts);
+            expected->append(*groupedPeople);
+        }
+        std::ranges::sort(*expected, {}, &LocatedQuantity::position);
+    }
+    auto actual = collectQuantities(output, japaneseQuantities(source), japaneseValue);
     if (!expected || !actual || (!expected->isEmpty() && actual->isEmpty())) {
         return QuantityCheck::Unverifiable;
     }
     // A Korean counter remaining in the Japanese text is unverified even if another quantity matches.
     const auto untranslated = koreanQuantities().match(output);
-    if (!untranslated.isValid() || untranslated.hasMatch()) {
+    if (!untranslated.isValid() || untranslated.hasMatch() || koreanRecruitmentQuantities().match(output).hasMatch() ||
+        koreanGroupedPeople().match(output).hasMatch()) {
         return QuantityCheck::Unverifiable;
     }
-    return *expected == *actual ? QuantityCheck::Preserved : QuantityCheck::Mismatch;
+    const auto quantitiesMatch = [&] {
+        return std::ranges::equal(*expected, *actual, {}, &LocatedQuantity::quantity, &LocatedQuantity::quantity);
+    };
+    if (quantitiesMatch()) {
+        return QuantityCheck::Preserved;
+    }
+    if (source != TranslationLanguage::Korean || actual->size() <= expected->size()) {
+        return QuantityCheck::Mismatch;
+    }
+
+    // 혼자 can become 一人で without adding a headcount to the message.
+    static const QRegularExpression koreanAlone(QStringLiteral(
+        R"((?<![\p{L}\p{M}\p{N}_])혼자(?:서)?(?:라도|도|만|는)?(?![\p{L}\p{M}\p{N}_]))"));
+    auto soloExpressions = koreanAlone.globalMatch(input);
+    qsizetype soloCount = 0;
+    while (soloExpressions.hasNext()) {
+        soloExpressions.next();
+        ++soloCount;
+    }
+    if (soloCount == 0) {
+        return QuantityCheck::Mismatch;
+    }
+    static const QRegularExpression japaneseAlone(QStringLiteral(
+        R"((?:[1一]\h*人|ひとり)(?=(?:きり|だけ)?で(?!す|し[たょ]|あ[るり])|きり))"));
+    const auto ignored = actual->removeIf([&output](const LocatedQuantity &entry) {
+        return entry.quantity == Quantity{1, Unit::People} &&
+            japaneseAlone.match(output, entry.position, QRegularExpression::NormalMatch,
+                                QRegularExpression::AnchorAtOffsetMatchOption).hasMatch();
+    });
+    return ignored <= soloCount && quantitiesMatch() ? QuantityCheck::Preserved : QuantityCheck::Mismatch;
 }
 
 } // namespace cact
