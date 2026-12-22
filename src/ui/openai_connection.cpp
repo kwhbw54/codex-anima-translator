@@ -75,6 +75,7 @@ OpenAiConnection::OpenAiConnection(QString profileDirectory, QString helperScrip
     , canRemember_(!profileDirectory_.isEmpty() && QFileInfo(helperScript_).isFile() &&
                    !helperProgram().isEmpty())
     , gemini_(std::move(geminiTestEndpoint))
+    , localModel_(profileDirectory_)
 {
     if (!profileDirectory_.isEmpty()) {
         const QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
@@ -205,6 +206,17 @@ OpenAiConnection::OpenAiConnection(QString profileDirectory, QString helperScrip
                failure ? "failed" : "succeeded");
         emit changed();
     });
+    connect(&localModel_, &LocalModel::backendChanged, this, [this] {
+        if (localModel_.active()) {
+            if (refresh_.isActive()) {
+                refresh_.stop();
+                recoveryAttempts_ = 0;
+                deferredRestore_ = true;
+            }
+        } else if (std::exchange(deferredRestore_, false)) {
+            restore(true, {});
+        }
+    });
     connect(&refresh_, &QTimer::timeout, this, [this] {
         if (busy()) {
             refresh_.start(1000);
@@ -233,6 +245,7 @@ void OpenAiConnection::setDictionary(const TermDictionary &dictionary)
 {
     backend_.setDictionary(dictionary);
     gemini_.setDictionary(dictionary);
+    localModel_.setDictionary(dictionary);
 }
 
 OpenAiConnection::~OpenAiConnection()
@@ -259,6 +272,9 @@ bool OpenAiConnection::restoring() const
 
 void OpenAiConnection::bindTranslation(ChatTranslation &translation)
 {
+    const auto selectLocal = [this, &translation] { translation.setLiveLocalBackend(localModel_.backend()); };
+    selectLocal();
+    connect(&localModel_, &LocalModel::backendChanged, &translation, selectLocal);
     translation.setDirectCloudTranslation(geminiSelected_);
     connect(this, &OpenAiConnection::geminiSelectedChanged, &translation, &ChatTranslation::setDirectCloudTranslation);
     translation.setCloudRestoring(restoring());
@@ -351,6 +367,10 @@ void OpenAiConnection::restore(bool requested, const QByteArray &environmentKey)
     }
     if (!requested) {
         qCInfo(activityLog, "OpenAI fallback disabled");
+        return;
+    }
+    if (localModel_.active()) {
+        deferredRestore_ = true;
         return;
     }
     if (geminiSelected_) {
