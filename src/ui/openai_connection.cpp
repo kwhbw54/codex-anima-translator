@@ -528,9 +528,16 @@ void OpenAiConnection::useGeminiKey(const QString &key, bool remember)
     emit changed();
 }
 
+void OpenAiConnection::useSavedGeminiKey()
+{
+    if (!busy() && !testingTranslation() && canRemember_ && geminiStored_) {
+        start(Operation::SelectSavedGemini, QStringLiteral("load-gemini-key"));
+    }
+}
+
 void OpenAiConnection::disconnectGemini()
 {
-    if (!geminiSelected_ || busy() || testingTranslation()) {
+    if ((!geminiSelected_ && !(geminiStored_ && canRemember_)) || busy() || testingTranslation()) {
         return;
     }
     if (canRemember_ && geminiStored_) {
@@ -543,10 +550,14 @@ void OpenAiConnection::disconnectGemini()
 
 void OpenAiConnection::finishGeminiRemoval()
 {
-    models_.clear();
-    selectedModelIndex_ = -1;
-    selectGemini(false);
-    status_ = tr("Geminiの使用を終了しました。");
+    if (geminiSelected_) {
+        models_.clear();
+        selectedModelIndex_ = -1;
+        selectGemini(false);
+        status_ = tr("Geminiの使用を終了しました。");
+    } else {
+        status_ = tr("保存したGemini APIキーを削除しました。");
+    }
     if (!profileDirectory_.isEmpty()) {
         QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
         if (canRemember_) {
@@ -556,10 +567,10 @@ void OpenAiConnection::finishGeminiRemoval()
         if (settings.value(QStringLiteral("openai/provider")).toString() == u"gemini") {
             settings.remove(QStringLiteral("openai/provider"));
             settings.setValue(QStringLiteral("openai/enabled"), false);
-            settings.sync();
-            if (!canRemember_ || settings.status() != QSettings::NoError) {
-                status_ += tr(" 保存済みのキーまたは設定の削除を確認できませんでした。");
-            }
+        }
+        settings.sync();
+        if ((!canRemember_ && geminiStored_) || settings.status() != QSettings::NoError) {
+            status_ += tr(" 保存済みのキーまたは設定の削除を確認できませんでした。");
         }
     }
 }
@@ -705,12 +716,13 @@ bool OpenAiConnection::applyResult(Operation operation)
         finishGeminiRemoval();
         return true;
     }
-    if (operation == Operation::RestoreGemini || operation == Operation::SaveGemini) {
+    if (operation == Operation::RestoreGemini || operation == Operation::SaveGemini ||
+        operation == Operation::SelectSavedGemini) {
         if (provider != u"gemini" || !activateGemini(token)) {
             return false;
         }
         geminiStored_ = true;
-        if (operation == Operation::SaveGemini && !saveProvider(provider)) {
+        if (operation != Operation::RestoreGemini && !saveProvider(provider)) {
             status_ += tr(" 次回起動用の設定は保存できませんでした。");
         }
         return true;
@@ -889,7 +901,7 @@ void OpenAiConnection::finish(bool succeeded)
     }
     status_ = helperError();
     if (operation == Operation::RestoreGemini || operation == Operation::SaveGemini ||
-        operation == Operation::RemoveGemini) {
+        operation == Operation::RemoveGemini || operation == Operation::SelectSavedGemini) {
         status_ = operation == Operation::RemoveGemini ? tr("保存したGemini APIキーを削除できませんでした。")
                     : operation == Operation::SaveGemini ? tr("Gemini APIキーを保存できませんでした。保存をオフにして再度お試しください。")
                     : tr("Gemini APIキーを復元できません。キーを再入力してください。");

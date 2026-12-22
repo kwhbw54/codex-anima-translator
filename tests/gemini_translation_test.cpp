@@ -173,8 +173,21 @@ print(json.dumps({"provider":"gemini", "token":token}))
         server.respond(0, reply(QStringLiteral("門のそばで待ってください。")));
         QTRY_COMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(),
                      QStringLiteral("門のそばで待ってください。"));
+        restored.useApiKey(QStringLiteral("sk-synthetic-key"), false);
+        QVERIFY(restored.connected() && !restored.geminiSelected() && restored.geminiStored());
+        restored.useSavedGeminiKey();
+        QVERIFY(!restored.restoring());
+        QTRY_VERIFY(!restored.busy() && restored.connected() && restored.geminiSelected());
         restored.disconnectGemini();
         QTRY_VERIFY(!restored.busy() && !restored.connected());
+        QVERIFY(!restored.geminiStored());
+        restored.useGeminiKey(QStringLiteral("synthetic-saved-key"), true);
+        QTRY_VERIFY(!restored.busy() && restored.geminiStored());
+        restored.useApiKey(QStringLiteral("sk-synthetic-key"), false);
+        restored.disconnectGemini();
+        QTRY_VERIFY(!restored.busy() && !restored.geminiStored());
+        QVERIFY(restored.connected() && !restored.geminiSelected());
+        QCOMPARE(server.requests.size(), 1);
         QVERIFY(!QFile::exists(profile.filePath(QStringLiteral("stored"))));
         OpenAiConnection after(profile.path(), helper.fileName());
         after.restore(false, {});

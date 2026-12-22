@@ -51,7 +51,7 @@ Linux・Windows共通の手順です。Ollamaの起動やChatGPTへのログイ�
 
 選択中は定型ルールで訳せない新着の公開チャットと、翻訳を依頼した送信用の下書きにGeminiを使います。送信者欄、過去ログ、PT・ギルド・ささやきはGeminiに送りません。翻訳失敗時も別のクラウドには転送しません。
 
-「OSの保護機能で保存し、次回も使う」を選ぶと、LinuxではSecret Service（`secret-tool`）、WindowsではDPAPIでキーを保護します。「連携解除・キー削除」でこのプロファイルから削除できます。Google側でキーを無効にする場合はGoogle AI Studioで操作してください。
+「OSの保護機能で保存し、次回も使う」を選ぶと、LinuxではSecret Service（`secret-tool`）、WindowsではDPAPIでキーを保護します。別のサービスに切り替えた後も、Geminiのタブで「保存したキーを使用」を押すと再入力せずに戻せます。「連携解除・キー削除」または「保存キーを削除」でこのプロファイルから削除できます。Google側でキーを無効にする場合はGoogle AI Studioで操作してください。
 
 ## 継続的インテグレーション
 

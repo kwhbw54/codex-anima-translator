@@ -227,8 +227,9 @@ ApplicationWindow {
 
             Button {
                 objectName: "removeGeminiKey"
-                text: qsTr("連携解除・キー削除")
-                visible: root.geminiForm && root.connection.geminiSelected
+                text: root.connection.geminiSelected ? qsTr("連携解除・キー削除") : qsTr("保存キーを削除")
+                visible: root.geminiForm && (root.connection.geminiSelected ||
+                                              (root.connection.geminiStored && root.connection.canRemember))
                 enabled: !root.connection.busy && !root.connection.testingTranslation
                 onClicked: {
                     apiKey.clear()
@@ -237,12 +238,16 @@ ApplicationWindow {
             }
             Button {
                 id: applyKey
+                readonly property bool useSaved: root.geminiForm && root.connection.geminiStored &&
+                    root.connection.canRemember && !root.connection.geminiSelected && apiKey.text.trim().length === 0
                 objectName: root.geminiForm ? "applyGeminiKey" : "applyOpenAiApiKey"
-                text: root.geminiForm ? qsTr("Geminiを使用") : qsTr("APIキーで連携")
+                text: useSaved ? qsTr("保存したキーを使用") : root.geminiForm ? qsTr("Geminiを使用") : qsTr("APIキーで連携")
                 visible: root.showKey
-                enabled: !root.connection.busy && !root.connection.testingTranslation && apiKey.text.trim().length > 0
+                enabled: !root.connection.busy && !root.connection.testingTranslation && (useSaved || apiKey.text.trim().length > 0)
                 onClicked: {
-                    if (root.geminiForm)
+                    if (useSaved)
+                        root.connection.useSavedGeminiKey()
+                    else if (root.geminiForm)
                         root.connection.useGeminiKey(apiKey.text, remember.checked)
                     else
                         root.connection.useApiKey(apiKey.text, remember.checked)

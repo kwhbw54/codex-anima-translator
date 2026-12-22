@@ -24,6 +24,7 @@ class OpenAiConnection final : public TranslationBackend {
     Q_PROPERTY(bool canRemember READ canRemember CONSTANT)
     Q_PROPERTY(bool chatGptOnly READ chatGptOnly CONSTANT)
     Q_PROPERTY(bool geminiSelected READ geminiSelected NOTIFY changed)
+    Q_PROPERTY(bool geminiStored READ geminiStored NOTIFY changed)
     Q_PROPERTY(QStringList accountNames READ accountNames NOTIFY changed)
     Q_PROPERTY(int activeAccountIndex READ activeAccountIndex NOTIFY changed)
     Q_PROPERTY(bool privateChatTranslationEnabled READ privateChatTranslationEnabled WRITE setPrivateChatTranslationEnabled
@@ -49,6 +50,7 @@ public:
     [[nodiscard]] bool signInLinkReady() const { return signingIn() && !canceled_ && !signInUrl_.isEmpty(); }
     [[nodiscard]] bool connected() const { return geminiSelected_ ? gemini_.isAvailable() : backend_.isAvailable(); }
     [[nodiscard]] bool geminiSelected() const { return geminiSelected_; }
+    [[nodiscard]] bool geminiStored() const { return geminiStored_; }
     [[nodiscard]] bool canRemember() const { return canRemember_; }
     [[nodiscard]] bool chatGptOnly() const { return chatGptOnly_; }
     [[nodiscard]] QStringList accountNames() const;
@@ -74,6 +76,7 @@ public:
     Q_INVOKABLE void testTranslation();
     Q_INVOKABLE void useApiKey(const QString &key, bool remember);
     Q_INVOKABLE void useGeminiKey(const QString &key, bool remember);
+    Q_INVOKABLE void useSavedGeminiKey();
     Q_INVOKABLE void openGeminiKeyPage();
     Q_INVOKABLE void disconnectGemini();
 
@@ -85,7 +88,7 @@ signals:
 
 private:
     enum class Operation { Idle, SignIn, RestorePlan, RestoreKey, SaveKey, RefreshPlan,
-                           RestoreGemini, SaveGemini, RemoveGemini };
+                           RestoreGemini, SelectSavedGemini, SaveGemini, RemoveGemini };
     struct ModelChoice { QString slug; QString name; };
 
     void start(Operation operation, const QString &command, const QByteArray &input = {}, const QString &account = {});
