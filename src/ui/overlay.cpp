@@ -292,12 +292,13 @@ void OverlayManager::showFirstSettings()
     }
 }
 
-void OverlayManager::showFirstComposer(WId foregroundGame)
+void OverlayManager::showFirstComposer(WId foregroundGame, bool gameDraft)
 {
 #ifdef Q_OS_WIN
     const auto game = WindowsGameFocus::capture(foregroundGame);
 #else
     Q_UNUSED(foregroundGame);
+    Q_UNUSED(gameDraft);
 #endif
     if (composerWindow_) {
         composerWindow_->raise();
@@ -308,8 +309,8 @@ void OverlayManager::showFirstComposer(WId foregroundGame)
 #ifdef Q_OS_WIN
     if (game && composerWindow_) {
         windowsComposerFocus_ = game;
-        composerGameDraft_ = true;
-        composerWindow_->setProperty("composerGameDraft", true);
+        composerGameDraft_ = gameDraft;
+        composerWindow_->setProperty("composerGameDraft", gameDraft);
     }
 #endif
 }
@@ -777,7 +778,7 @@ bool OverlayManager::moveWindow(QQuickWindow *window)
 
 void OverlayManager::setWindowPosition(QQuickWindow *window, int x, int y)
 {
-    if (!x11() || !findWindow(window)) {
+    if (!canPositionWindows() || !findWindow(window)) {
         return;
     }
     const QPoint position(x, y);

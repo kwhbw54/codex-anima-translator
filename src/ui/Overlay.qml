@@ -17,6 +17,8 @@ Window {
     property bool composerGameDraft: false
     property string composerStatus: ""
     readonly property bool canDrag: preferences.editing || preferences.moving
+    readonly property bool separateControls: Qt.platform.os === "windows"
+    readonly property bool hasControls: windowManager.hasInputRegions || separateControls
     readonly property OutgoingComposer composerContent: composer.item as OutgoingComposer
     readonly property rect controlsInputRect: controls.visible
         ? Qt.rect(controls.x, controls.y, controls.width, controls.height) : Qt.rect(0, 0, 0, 0)
@@ -53,12 +55,32 @@ Window {
         visible: opacity > 0
     }
 
+    // Keep the game clickable through the chat surface on Windows. Only the
+    // control strip has its own non-activating input window in normal mode.
+    Loader {
+        id: strip
+        active: root.separateControls
+        sourceComponent: Window {
+            objectName: "overlayControlWindow"
+            transientParent: root
+            x: root.x + 4
+            y: root.y + 2
+            width: controls.width
+            height: controls.height
+            color: "transparent"
+            flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+                   | (root.preferences.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
+            visible: root.visible && root.visibility !== Window.Minimized && !root.canDrag
+        }
+    }
+
     OverlayControls {
         id: controls
 
-        x: 4
-        y: 2
-        visible: root.windowManager.hasInputRegions && !root.canDrag
+        parent: strip.item ? strip.item.contentItem : root.contentItem
+        x: strip.item ? 0 : 4
+        y: strip.item ? 0 : 2
+        visible: root.hasControls && !root.canDrag
         overlay: root
         windowManager: root.windowManager
         windowNumber: root.windowNumber
@@ -155,10 +177,10 @@ Window {
 
             outgoing: root.outgoing
             inputReady: root.composerInputReady
-            canMoveOverlay: root.windowManager.hasInputRegions && root.composerInputReady
+            canMoveOverlay: root.hasControls && root.composerInputReady
             canSelectRegion: root.windowManager.canSelectRegion
             gameDraft: root.composerGameDraft
-            pasteAfterTranslation: root.windowManager.hasInputRegions
+            pasteAfterTranslation: root.hasControls
             statusMessage: root.composerStatus
             onDismissed: root.windowManager.closeComposer()
             onInsertRequested: root.windowManager.insertGameDraft()
@@ -194,7 +216,7 @@ Window {
 
             Button {
                 text: qsTr("通常表示")
-                visible: root.preferences.historyMode && !root.windowManager.hasInputRegions
+                visible: root.preferences.historyMode && !root.hasControls
                 onClicked: root.preferences.historyMode = false
             }
 

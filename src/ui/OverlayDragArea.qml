@@ -10,6 +10,7 @@ MouseArea {
     property point pressedAt
     property point initialPosition
     property bool moved: false
+    readonly property bool manualDrag: Qt.platform.os === "windows" || (windowManager && windowManager.x11)
 
     signal dragFinished(bool moved)
 
@@ -17,7 +18,7 @@ MouseArea {
 
     onPressed: function(mouse) {
         moved = false
-        if (windowManager.x11) {
+        if (manualDrag) {
             pressedAt = mapToGlobal(mouse.x, mouse.y)
             initialPosition = Qt.point(overlay.x, overlay.y)
         } else {
@@ -25,7 +26,7 @@ MouseArea {
         }
     }
     onPositionChanged: function(mouse) {
-        if (pressed && windowManager.x11) {
+        if (pressed && manualDrag) {
             const position = mapToGlobal(mouse.x, mouse.y)
             const nextX = initialPosition.x + Math.round(position.x - pressedAt.x)
             const nextY = initialPosition.y + Math.round(position.y - pressedAt.y)

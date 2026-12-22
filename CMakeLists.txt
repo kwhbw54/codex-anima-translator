@@ -119,6 +119,22 @@ if(BUILD_TESTING)
     add_test(NAME cact-receive COMMAND cact-receive-test)
     set_tests_properties(cact-decoder cact-receive PROPERTIES TIMEOUT 25)
 
+    if(NOT WIN32 AND X11_FOUND)
+        find_program(CACT_XVFB_RUN xvfb-run)
+    endif()
+    if(WIN32 OR CACT_XVFB_RUN)
+        add_executable(cact-overlay-controls-test tests/overlay_controls_test.cpp)
+        target_link_libraries(cact-overlay-controls-test PRIVATE cact_overlay_ui Qt6::Test)
+        if(WIN32)
+            add_test(NAME cact-overlay-controls COMMAND cact-overlay-controls-test -platform offscreen)
+        else()
+            add_test(NAME cact-overlay-controls COMMAND "${CACT_XVFB_RUN}" -a -s "-screen 0 1280x900x24"
+                $<TARGET_FILE:cact-overlay-controls-test> -platform xcb)
+        endif()
+        set_tests_properties(cact-overlay-controls PROPERTIES TIMEOUT 35
+            ENVIRONMENT "QT_QUICK_BACKEND=software")
+    endif()
+
     find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME cact-openai-connection COMMAND "${Python3_EXECUTABLE}" -B
@@ -185,4 +201,5 @@ if(BUILD_TESTING AND NOT WIN32)
     set_tests_properties(cact-overlay-offscreen cact-ollama-offscreen cact-privacy PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     )
+    set_tests_properties(cact-ollama-offscreen PROPERTIES TIMEOUT 60)
 endif()

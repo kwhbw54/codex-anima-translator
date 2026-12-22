@@ -24,6 +24,7 @@
 #include <QAbstractNativeEventFilter>
 #endif
 
+#include <array>
 #include <optional>
 
 namespace {
@@ -41,7 +42,7 @@ public:
             QCoreApplication::instance()->installNativeEventFilter(this);
             updateRegistration();
         } else {
-            qCWarning(cact::activityLog, "Could not watch the foreground window for the CACT shortcut");
+            qCWarning(cact::activityLog, "Could not watch the foreground window for CACT shortcuts (%lu)", GetLastError());
         }
     }
 
@@ -50,7 +51,8 @@ public:
         if (focusHook_) {
             UnhookWinEvent(focusHook_);
         }
-        unregisterShortcut();
+        QCoreApplication::instance()->removeNativeEventFilter(this);
+        unregisterShortcuts();
         active_ = nullptr;
     }
 
@@ -65,21 +67,28 @@ private:
     void updateRegistration()
     {
         if (!cact::isCodexAnimaWindow(GetForegroundWindow())) {
-            unregisterShortcut();
-        } else if (!registered_) {
-            registered_ = RegisterHotKey(nullptr, HotKeyId, MOD_CONTROL | MOD_NOREPEAT, VK_RETURN);
-            if (!registered_) {
-                qCWarning(cact::activityLog, "Could not register the CACT Windows Ctrl+Enter shortcut (%lu)",
-                          GetLastError());
+            unregisterShortcuts();
+            return;
+        }
+        for (auto &key : shortcuts_) {
+            if (!key.registered) {
+                key.registered = RegisterHotKey(nullptr, key.id, key.modifiers | MOD_NOREPEAT, key.virtualKey);
+                if (!key.registered) {
+                    qCWarning(cact::activityLog, "Could not register Windows %s (%lu)", key.name, GetLastError());
+                }
             }
         }
     }
 
-    void unregisterShortcut()
+    void unregisterShortcuts()
     {
-        if (registered_) {
-            UnregisterHotKey(nullptr, HotKeyId);
-            registered_ = false;
+        for (auto &key : shortcuts_) {
+            if (key.registered) {
+                if (!UnregisterHotKey(nullptr, key.id)) {
+                    qCWarning(cact::activityLog, "Could not unregister Windows %s (%lu)", key.name, GetLastError());
+                }
+                key.registered = false;
+            }
         }
     }
 
@@ -90,26 +99,42 @@ private:
             return false;
         }
         const auto &event = *static_cast<const MSG *>(message);
-        if (!registered_ || event.hwnd || event.message != WM_HOTKEY || event.wParam != HotKeyId) {
+        if (event.hwnd || event.message != WM_HOTKEY) {
             return false;
         }
-        unregisterShortcut();
-        if (const auto game = GetForegroundWindow(); cact::isCodexAnimaWindow(game)) {
-            qCInfo(cact::activityLog, "Windows Ctrl+Enter opened the outgoing composer");
-            windows_.showFirstComposer(reinterpret_cast<WId>(game));
+        for (const auto &key : shortcuts_) {
+            if (!key.registered || event.wParam != static_cast<WPARAM>(key.id)) {
+                continue;
+            }
+            unregisterShortcuts();
+            if (const auto game = GetForegroundWindow(); cact::isCodexAnimaWindow(game)) {
+                qCInfo(cact::activityLog, "Windows %s opened the outgoing composer", key.name);
+                windows_.showFirstComposer(reinterpret_cast<WId>(game), key.gameDraft);
+            }
+            updateRegistration();
+            if (result) {
+                *result = 0;
+            }
+            return true;
         }
-        updateRegistration();
-        if (result) {
-            *result = 0;
-        }
-        return true;
+        return false;
     }
 
-    static constexpr int HotKeyId = 1;
+    struct Shortcut {
+        int id;
+        UINT modifiers;
+        UINT virtualKey;
+        const char *name;
+        bool gameDraft;
+        bool registered = false;
+    };
+    std::array<Shortcut, 2> shortcuts_{{
+        {1, MOD_CONTROL, VK_RETURN, "Ctrl+Enter", true},
+        {2, MOD_CONTROL | MOD_SHIFT, VK_F8, "Ctrl+Shift+F8", false},
+    }};
     static inline WindowsComposerShortcut *active_ = nullptr;
     cact::OverlayManager &windows_;
     HWINEVENTHOOK focusHook_ = nullptr;
-    bool registered_ = false;
 };
 #endif
 

@@ -46,7 +46,7 @@ public:
     [[nodiscard]] QString receiveStatus() const { return receiveStatus_; }
     void setReceiveStatus(const QString &status);
     void showFirstSettings();
-    void showFirstComposer(WId foregroundGame = 0);
+    void showFirstComposer(WId foregroundGame = 0, bool gameDraft = true);
     [[nodiscard]] QList<ChatLog::Message> viewedArchiveRows() const;
     void saveSettings();
     Q_INVOKABLE QQuickWindow *openWindow();
