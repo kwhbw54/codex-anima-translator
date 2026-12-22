@@ -19,6 +19,7 @@ class RegionTranslation final : public QObject {
 public:
     explicit RegionTranslation(TranslationBackend &backend, QObject *parent = nullptr);
     ~RegionTranslation() override;
+    void setBackend(TranslationBackend &backend);
 
     [[nodiscard]] bool available() const;
     [[nodiscard]] QString original() const { return original_; }
@@ -36,7 +37,7 @@ private:
     void stopCapture(const QString &status);
     void killCapture();
 
-    TranslationBackend &backend_;
+    TranslationBackend *backend_ = nullptr;
     const QString helperPath_;
     const QString pythonPath_;
     QProcess capture_;
