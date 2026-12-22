@@ -30,6 +30,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build python3 python3-pil libpcap-dev libsecret-tools \
+            dbus-daemon gnome-keyring libglib2.0-bin \
             qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-qpa-plugins \
             libqt6sql6-sqlite qml6-module-qtqml qml6-module-qtqml-models \
             qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-window \
@@ -38,7 +39,7 @@ jobs:
             libx11-dev libxext-dev libxcb1-dev libxcomposite-dev libxcb-cursor0 \
             fonts-noto-cjk xvfb xauth
 
-      - name: Build CACT and the ChatGPT-only UI
+      - name: Build CACT and the cloud translation UI
         run: |
           cmake -S . -B build/linux -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
@@ -51,3 +52,6 @@ jobs:
 
       - name: Test translation, history, receive and authentication
         run: ctest --test-dir build/linux -E '^cact-overlay-controls$' --parallel 4 --output-on-failure --no-tests=error
+
+      - name: Test Gemini key storage in an isolated Secret Service session
+        run: /usr/bin/python3 -IB tests/linux_auth_runtime_test.py build/linux/cact-openai-connection.py
