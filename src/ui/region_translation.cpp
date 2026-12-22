@@ -22,7 +22,6 @@ namespace cact {
 
 RegionTranslation::RegionTranslation(TranslationBackend &backend, QObject *parent)
     : QObject(parent)
-    , backend_(backend)
     , helperPath_(QCoreApplication::applicationDirPath() + QStringLiteral("/cact-window-region"))
     , pythonPath_(QStandardPaths::findExecutable(QStringLiteral("python3")))
 {
@@ -39,7 +38,20 @@ RegionTranslation::RegionTranslation(TranslationBackend &backend, QObject *paren
             stopCapture(tr("OCRを起動できませんでした。"));
         }
     });
-    connect(&backend_, &TranslationBackend::finished, this, [this](quint64 id, const QString &text, bool succeeded) {
+    setBackend(backend);
+}
+
+void RegionTranslation::setBackend(TranslationBackend &backend)
+{
+    if (backend_ == &backend) {
+        return;
+    }
+    if (backend_) {
+        clear();
+        disconnect(backend_, nullptr, this, nullptr);
+    }
+    backend_ = &backend;
+    connect(backend_, &TranslationBackend::finished, this, [this](quint64 id, const QString &text, bool succeeded) {
         if (pending_ != id) {
             return;
         }
@@ -142,11 +154,11 @@ void RegionTranslation::finishCapture(int exitCode, QProcess::ExitStatus exitSta
     }
     source_ = *source;
     status_ = tr("翻訳中…");
-    const auto id = backend_.reserveRequestId();
+    const auto id = backend_->reserveRequestId();
     pending_ = id;
     emit changed();
     if (pending_ == id) {
-        backend_.submit(id, {original_, source_, TranslationLanguage::Japanese, kind});
+        backend_->submit(id, {original_, source_, TranslationLanguage::Japanese, kind});
     }
 }
 
@@ -178,7 +190,7 @@ void RegionTranslation::killCapture()
 void RegionTranslation::clear()
 {
     if (const auto request = std::exchange(pending_, std::nullopt)) {
-        backend_.cancel(*request);
+        backend_->cancel(*request);
     }
     original_.clear();
     translation_.clear();
