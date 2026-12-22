@@ -38,11 +38,17 @@ xdotool search --onlyvisible --name '^Codex Anima$' getwindowgeometry %@
 set -o pipefail
 python3 -B tools/screen_chat_ocr.py --capture ./build-ocr/cact-window-region \
   --window "$game_window_id" --region 3 1970 332 177 |
-  QT_QPA_PLATFORM=xcb ./build-ocr/cact-overlay --receive-ocr-stdin \
+  QT_QPA_PLATFORM=xcb ./build-ocr/cact-overlay --receive-ocr-stdin --game-window "$game_window_id" \
     --ollama-model qwen2.5:3b --dictionary "$local_dictionary"
 ~~~
 
 Ollamaの既定以外のポートを使う場合は `--ollama-port` を指定する。停止は設定画面の「アプリを終了」、または起動した端末で `Ctrl+C`。ゲームを再起動した場合は窓IDを取り直す。ゲーム窓の切り出しとOCR結果はパイプとメモリで処理する。
+
+### 範囲を選んで翻訳する
+
+ゲームを前面にしたまま `Ctrl+Enter` で送信用翻訳を開き、「範囲選択」を押して読みたい部分をドラッグする。選択した範囲は1回だけ読み取り、原文と日本語訳を別窓に表示する。選択できる大きさは最大4096×2304ピクセル。認識した文字がUTF-8で2048バイトを超えたら、範囲を分けて読み取る。一般チャットの連続読み取りは従来どおり最大1280×512ピクセル。
+
+独自のTesseractを使う場合は、起動前に `CACT_OCR_TESSERACT` に実行ファイル、`CACT_OCR_TESSDATA` に言語データのディレクトリを指定する。繁体字中国語の言語データ（`chi_tra`）があれば範囲選択にも使う。
 
 一般のラベルを2回の読み取りで同じように認識した行を受け付ける。発言者を読めなければ「発言者不明」と表示する。一般と確認できない行は取り込まない。画面から同じ文字列しか見えない場合、再送や完全に同じ行の追加を識別できないことがある。英字主体とハングル主体をそれぞれ英語・韓国語としてローカル翻訳し、その他は原文を表示する。数量と訳文の文字種は既存の検証を通す。
 

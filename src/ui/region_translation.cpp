@@ -130,6 +130,7 @@ void RegionTranslation::finishCapture(int exitCode, QProcess::ExitStatus exitSta
         return;
     }
     if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+        qCInfo(activityLog, "Region OCR failed (exit code %d)", exitCode);
         stopCapture(exitCode == 3 ? tr("文字が多すぎます。範囲を狭めてください。")
                     : tr("範囲を読み取れませんでした。ゲーム画面とOCRの設定を確認してください。"));
         return;
@@ -140,6 +141,7 @@ void RegionTranslation::finishCapture(int exitCode, QProcess::ExitStatus exitSta
     original_ = QString(decoder(text_)).trimmed();
     text_.clear();
     if (decoder.hasError() || original_.isEmpty()) {
+        qCInfo(activityLog, "Region OCR returned no readable text");
         original_.clear();
         status_ = tr("範囲内に読み取れる文字がありませんでした。");
         emit changed();
@@ -148,6 +150,7 @@ void RegionTranslation::finishCapture(int exitCode, QProcess::ExitStatus exitSta
     constexpr auto kind = TranslationRequest::Kind::Region;
     const auto source = inferSourceLanguage(original_, kind);
     if (!source) {
+        qCInfo(activityLog, "Region OCR returned text without a supported source language");
         status_ = tr("読み取った原文を表示しています。");
         emit changed();
         return;

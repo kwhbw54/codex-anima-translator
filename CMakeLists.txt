@@ -120,6 +120,7 @@ if(CACT_BUILD_SCREEN_OCR)
     find_package(X11 REQUIRED COMPONENTS Xcomposite)
     add_executable(cact-window-region tools/window_region.cpp)
     target_link_libraries(cact-window-region PRIVATE X11::X11 X11::Xcomposite)
+    add_dependencies(cact-overlay cact-window-region)
 endif()
 
 option(CACT_BUILD_PACKET_PROBE "Build the bounded, read-only game packet probe" OFF)
@@ -159,6 +160,20 @@ if(BUILD_TESTING)
     target_link_libraries(cact-local-chat-test PRIVATE cact_overlay_ui Qt6::Test)
     add_test(NAME cact-local-chat COMMAND cact-local-chat-test)
     set_tests_properties(cact-local-chat PROPERTIES TIMEOUT 30)
+
+    if(CACT_BUILD_SCREEN_OCR)
+        # Keep synthetic window tools separate from the real capture helper.
+        add_executable(cact-region-translation-test tests/region_translation_test.cpp)
+        set_target_properties(cact-region-translation-test PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ocr-test")
+        target_link_libraries(cact-region-translation-test PRIVATE cact_overlay_ui Qt6::Test)
+        foreach(tool IN ITEMS xdotool cact-window-region synthetic-tesseract)
+            file(GENERATE OUTPUT "$<TARGET_FILE_DIR:cact-region-translation-test>/${tool}"
+                INPUT tests/ocr_fixture.py FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+        endforeach()
+        add_test(NAME cact-region-translation COMMAND cact-region-translation-test)
+        set_tests_properties(cact-region-translation PROPERTIES TIMEOUT 30)
+    endif()
 
     if(NOT WIN32 AND X11_FOUND)
         find_program(CACT_XVFB_RUN xvfb-run)

@@ -13,6 +13,9 @@
 
 namespace {
 
+constexpr int MaxWidth = 4096;
+constexpr int MaxHeight = 2304;
+
 bool displayError = false;
 
 int recordDisplayError(Display *, XErrorEvent *)
@@ -83,9 +86,9 @@ int capture(Display *display, Window window, unsigned long pid, const std::array
         return 2;
     }
     const auto [x, y, width, height] = region;
-    if (width < 1 || height < 1 || width > 1280 || height > 512 ||
+    if (width < 1 || height < 1 || width > MaxWidth || height > MaxHeight ||
         x + width > attributes.width || y + height > attributes.height) {
-        return fail("Select a region no larger than 1280 by 512 inside the game window.");
+        return fail("Select a region no larger than 4096 by 2304 inside the game window.");
     }
 
     const Pixmap pixmap = XCompositeNameWindowPixmap(display, window);
@@ -107,7 +110,7 @@ int capture(Display *display, Window window, unsigned long pid, const std::array
 
     const auto *visual = attributes.visual;
     std::printf("P5\n%d %d\n255\n", width, height);
-    std::array<unsigned char, 1280> row = {};
+    std::array<unsigned char, MaxWidth> row = {};
     int result = 0;
     for (int i = 0; i < height; ++i) {
         for (int j = 0; j < width; ++j) {
