@@ -1032,6 +1032,35 @@ QString translateKoreanHardDungeonInvitation(const QString &message, const TermD
 
 QString translateKoreanLevelRecruitment(const QString &message, const TermDictionary *dictionary)
 {
+    // The two minimum levels follow the named wings in order. The English
+    // suffix repeats the same recruitment, including the roster when present.
+    static const QRegularExpression wings(QStringLiteral(
+        R"(\A수정(?:\h*동굴)?\h+(?<first>[동서])(?:쪽)?\h*[,/·]\h*(?<second>[동서])(?:쪽)?\h+)"
+        R"((?:가실|갈)\h+(?<role>%1)%2\h*//\h*(?<firstLevel>%3)\h*&\h*(?<secondLevel>%3))"
+        R"(\h+(?<dungeon>cc|crystal\h+cave)\h+(?<repeatRole>%4)%5[.!?~〜]*\z)")
+        .arg(koreanRecruitmentRolePattern(), optionalPartySize, dungeonMinimumLevelPattern(),
+             englishRecruitmentRolePattern(), optionalPartySizePattern.arg(QStringLiteral("repeat"))),
+        QRegularExpression::CaseInsensitiveOption);
+    if (const auto notice = wings.match(message); notice.hasMatch()) {
+        const auto dungeon = englishDungeonName(notice.capturedView(u"dungeon"));
+        const auto role = recruitmentRoleLabel(notice.capturedView(u"role"));
+        const auto first = notice.capturedView(u"first");
+        const auto second = notice.capturedView(u"second");
+        const auto present = notice.capturedView(u"present");
+        const auto capacity = notice.capturedView(u"capacity");
+        const auto repeat = notice.capturedView(u"repeatpresent");
+        if (!dungeon.term || dungeon != englishDungeonName(u"Crystal Cave") || first == second ||
+            role != recruitmentRoleLabel(notice.capturedView(u"repeatRole")) || present.isEmpty() ||
+            (!repeat.isEmpty() && (repeat != present || notice.capturedView(u"repeatcapacity") != capacity))) {
+            return {};
+        }
+        const auto wing = [](QStringView side) -> QStringView { return side == u"동" ? u"東" : u"西"; };
+        const auto text = QStringLiteral("%1、%2（Lv%3以上）・%4（Lv%5以上）、%6募集")
+            .arg(recruitmentDungeonLabel(dictionary, dungeon), wing(first), firstNumber(notice.captured(u"firstLevel")),
+                 wing(second), firstNumber(notice.captured(u"secondLevel")), role);
+        return addRecruitmentPartySize(text, present, capacity);
+    }
+
     static const QRegularExpression hard(QStringLiteral(
         R"(\A어려운\h*던전\h+(?<level>[1-9][0-9]{0,2})\h*\+\h*(?:가실|갈)\h*(?<role>%1)\h*분%2[.!?]?\z)")
         .arg(koreanRecruitmentRolePattern(), optionalPartySize));
