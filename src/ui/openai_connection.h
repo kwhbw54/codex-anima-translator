@@ -52,6 +52,7 @@ public:
     [[nodiscard]] bool signInLinkReady() const { return signingIn() && !canceled_ && !signInUrl_.isEmpty(); }
     [[nodiscard]] bool connected() const { return geminiSelected_ ? gemini_.isAvailable() : backend_.isAvailable(); }
     [[nodiscard]] bool geminiSelected() const { return geminiSelected_; }
+    [[nodiscard]] bool usesOpenAiApiKey() const { return backend_.usesApiKey(); }
     [[nodiscard]] bool geminiStored() const { return geminiStored_; }
     [[nodiscard]] bool canRemember() const { return canRemember_; }
     [[nodiscard]] bool chatGptOnly() const { return chatGptOnly_; }

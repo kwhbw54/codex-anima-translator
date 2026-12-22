@@ -88,11 +88,17 @@ void OllamaTest::requestsSelectedOutgoingLanguages()
     QCOMPARE(outgoing.targetLanguages().size(), languages.size());
     QCOMPARE(outgoing.targetIndex(), 0);
     for (int index = 0; index < languages.size(); ++index) {
+        if (index == 1) {
+            QVERIFY(outgoing.style().save(2, 0, QStringLiteral("No emoji")).isEmpty());
+        }
         outgoing.setTargetIndex(index);
         QVERIFY(outgoing.translation().isEmpty());
         outgoing.translate(draft);
         QTRY_COMPARE(ollama.requests.size(), index + 1);
         const auto messages = ollama.requests.at(index).body.value("messages").toArray();
+        const auto instructions = messages.at(0).toObject().value("content").toString();
+        QCOMPARE(instructions.contains(cact::DefaultOutgoingTone), index == 0);
+        QCOMPARE(instructions.contains(u"No emoji"), index != 0);
         QVERIFY(messages.at(0).toObject().value("content").toString().contains(
             QStringLiteral("Japanese to %1.").arg(languages.at(index))));
         QCOMPARE(messages.at(1).toObject().value("content").toString(), draft);

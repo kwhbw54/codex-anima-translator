@@ -1,6 +1,7 @@
 #pragma once
 
 #include "translation_backend.h"
+#include "outgoing_style.h"
 
 #include <QStringList>
 
@@ -20,6 +21,7 @@ class OutgoingTranslation final : public QObject {
 public:
     explicit OutgoingTranslation(TranslationBackend &backend, QObject *parent = nullptr);
     void setBackend(TranslationBackend &backend);
+    OutgoingStyle &style() { return style_; }
 
     [[nodiscard]] bool busy() const { return pending_.has_value(); }
     [[nodiscard]] QString translation() const { return translation_; }
@@ -37,6 +39,7 @@ signals:
     void targetChanged();
 
 private:
+    OutgoingStyle style_;
     TranslationBackend *backend_ = nullptr;
     std::optional<quint64> pending_;
     QString pendingDraft_;

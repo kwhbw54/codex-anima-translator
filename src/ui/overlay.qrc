@@ -12,6 +12,7 @@
         <file>OpenAiConnectionWindow.qml</file>
         <file>LocalModelPanel.qml</file>
         <file>OutgoingComposer.qml</file>
+        <file>OutgoingStylePanel.qml</file>
         <file>RegionSelector.qml</file>
         <file>RegionResult.qml</file>
         <file alias="screen_chat_ocr.py">../../tools/screen_chat_ocr.py</file>

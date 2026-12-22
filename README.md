@@ -55,6 +55,25 @@ WindowsとLinuxのX11・XWayland環境では、チャットの上に「移動」
 
 設定の「背景の不透明度」を左端の **0%（透明）** にすると、チャット全体の背景と各メッセージの背景が消えます。範囲翻訳を使える環境では、翻訳結果の背景も消えます。文字や操作ボタンは残ります。「メッセージごとの背景を表示」の設定は保持され、不透明度を戻すと再び反映されます。
 
+### 自分のチャットの話し方
+
+設定の「送信用の話し方」で現在の送信用 AI を確認し、雰囲気・話し方・追加の指定を選び「保存して適用」を押します。初期値は「ラフなゲーマー」「指定なし」です。受信・履歴・範囲翻訳には適用しません。話し方を保存すると、前の設定で作ったプレビューや処理中の依頼は破棄されます。
+
+保存時に設定フォルダーの `outgoing-styles/` にサービス別の Markdown を作成します。画面下部に保存先を表示します。同じサービス内では複数のモデルやアカウントが同じ設定を使います。保存先は `chatgpt.md`、`openai-api.md`、`gemini.md`、`ollama.md`、`llama-cpp.md`、`strata.md` です。Linux の通常の Ollama とローカル専用の Ollama は同じ設定を使います。Linux の `--no-ollama` 起動時には、連携済みのクラウドを送信用に利用できます。ローカル専用を選ぶとその設定が優先されます。
+
+ファイルを直接編集する場合は UTF-8 で保存し、「ファイルを再読込」を押します。次は `gemini.md` の例です。
+
+~~~markdown
+---
+tone: gamer
+voice: personal
+---
+
+英語では they/them を使う。ゲームの略語はそのまま。絵文字は使わない。
+~~~
+
+`tone` は `gamer`・`natural`・`polite`・`cheerful`・`bro`、`voice` は `auto`・`masculine`・`feminine`・`neutral`・`personal` です。本文には追加の話し方を240文字以内で記入します。指定内容は平文で保存され、送信用翻訳を依頼するたびに対象 AI に伝わります。秘密や会話履歴は書かないでください。個人の属性名を自動で AI に渡すことはありません。
+
 ## ゲーム中にローカルLLMで翻訳する
 
 ゲーム用のGPUを空けたい場合は、[llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md) と翻訳用の [Hy-MT3 1.8B Q4_K_M](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/tree/main) から試す構成です。サーバーとモデルは別途必要です。StrataやOllamaがすでに動いているなら、そのまま手順2へ進めます。

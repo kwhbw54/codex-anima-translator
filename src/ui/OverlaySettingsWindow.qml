@@ -10,6 +10,7 @@ ApplicationWindow {
 
     required property var preferences
     required property var windowManager
+    required property var outgoingStyle
     required property int windowNumber
     required property bool syntheticInput
     readonly property var fontOptions: [qsTr("システム既定")].concat(Qt.fontFamilies())
@@ -82,6 +83,21 @@ ApplicationWindow {
                 text: qsTr("翻訳サービス連携")
                 visible: root.windowManager.canConfigureOpenAi
                 onClicked: root.windowManager.showOpenAiConnection()
+            }
+
+            Button {
+                id: editStyle
+                objectName: "editOutgoingStyle"
+                visible: !!root.outgoingStyle
+                checkable: true
+                text: checked ? qsTr("送信用の話し方を閉じる") : qsTr("送信用の話し方")
+            }
+
+            Loader {
+                Layout.fillWidth: true
+                active: editStyle.checked && !!root.outgoingStyle
+                visible: active
+                sourceComponent: OutgoingStylePanel { profile: root.outgoingStyle }
             }
 
             Label {

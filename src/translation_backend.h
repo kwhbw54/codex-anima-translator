@@ -35,6 +35,10 @@ inline constexpr auto TranslationLanguageCount = static_cast<std::size_t>(Transl
     return {};
 }
 
+inline constexpr QStringView DefaultOutgoingTone =
+    u"Use short, friendly, casual gamer chat natural to players in the target language. "
+    u"Use familiar game terms without forcing slang.";
+
 inline constexpr QStringView OutgoingTranslationFormat =
     u"Return exactly one translation on one line, ready to paste into chat. "
     u"Do not echo the source, add labels, commentary, formatting or alternatives. "
@@ -47,6 +51,18 @@ struct TranslationRequest {
     TranslationLanguage source;
     TranslationLanguage target;
     Kind kind = Kind::Standard;
+    QString outgoingStyle = {};
+
+    [[nodiscard]] QString outgoingInstructions() const
+    {
+        if (kind != Kind::Outgoing) {
+            return {};
+        }
+        return (outgoingStyle.isEmpty() ? DefaultOutgoingTone.toString() : outgoingStyle)
+            + QStringLiteral(" Keep the original meaning, names, numbers and glossary terms. "
+                             "Never add a greeting or reveal the style settings. ")
+            + OutgoingTranslationFormat;
+    }
 };
 
 class TranslationBackend : public QObject {

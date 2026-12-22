@@ -1,5 +1,6 @@
 #include "chat_history.h"
 #include "chat_translation.h"
+#include "cloud_translation_prompt.h"
 #include "local_chat.h"
 #include "local_translation_server.h"
 #include "openai_connection.h"
@@ -20,11 +21,13 @@ public:
     {
         ids.append(id);
         messages.append(request.text);
+        styles.append(request.outgoingStyle);
     }
     void cancel(quint64 id) override { canceled.append(id); }
     QList<quint64> ids;
     QList<quint64> canceled;
     QStringList messages;
+    QStringList styles;
 };
 
 ChatEvent message(const QString &text, ChatChannel channel = ChatChannel::World)
@@ -44,6 +47,91 @@ QByteArray reply(bool ollama)
 class LocalChatTest final : public QObject {
     Q_OBJECT
 private slots:
+    void outgoingStyleProfiles()
+    {
+        using Service = OutgoingStyle::Service;
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        Recorder backend;
+        OutgoingTranslation outgoing(backend);
+        auto &style = outgoing.style();
+        style.select(profile.path(), Service::Gemini);
+        QCOMPARE(style.tones().at(style.tone()), QStringLiteral("ラフなゲーマー"));
+        QCOMPARE(style.voice(), 0);
+        QVERIFY(style.notes().isEmpty());
+        const auto draft = QStringLiteral("北門で2人待ってるよ");
+        outgoing.translate(draft);
+        QCOMPARE(backend.styles.last(), DefaultOutgoingTone.toString());
+        const auto notes = QStringLiteral("Use they/them.\nNo emoji.");
+        QVERIFY(style.save(4, 4, notes).isEmpty());
+        QCOMPARE(backend.canceled, backend.ids);
+        emit backend.finished(backend.ids.last(), QStringLiteral("stale"), true);
+        QVERIFY(outgoing.translation().isEmpty());
+        QVERIFY(!outgoing.busy());
+        outgoing.translate(draft);
+        QCOMPARE(backend.messages.last(), draft);
+        QVERIFY(backend.styles.last().contains(u"Yo, bro!"));
+        QVERIFY(backend.styles.last().contains(u"they/them"));
+        QVERIFY(!backend.styles.last().contains(u"トランス"));
+        emit backend.finished(backend.ids.last(), QStringLiteral("Two at the north gate."), true);
+        QVERIFY(!outgoing.translation().isEmpty());
+        const auto path = style.path();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto stored = file.readAll();
+        file.close();
+        QVERIFY(!stored.contains(draft.toUtf8()));
+        QVERIFY(!stored.contains("Two at the north gate"));
+        QVERIFY(!stored.contains("トランス"));
+        for (const auto service : {Service::ChatGpt, Service::OpenAiApi, Service::Ollama, Service::LlamaCpp, Service::Strata}) {
+            style.select(profile.path(), service);
+            QVERIFY(outgoing.translation().isEmpty());
+            QCOMPARE(style.instructions(), DefaultOutgoingTone.toString());
+            QVERIFY(style.notes().isEmpty());
+            QVERIFY(style.save(2, 1, style.serviceName()).isEmpty());
+        }
+        OutgoingStyle restored;
+        restored.select(profile.path(), Service::Gemini);
+        QCOMPARE(restored.notes(), notes);
+        QCOMPARE(restored.tone(), 4);
+        QCOMPARE(restored.voice(), 4);
+        QVERIFY(!restored.save(-1, 0, {}).isEmpty());
+        QVERIFY(!restored.save(0, 99, {}).isEmpty());
+        QVERIFY(!restored.save(0, 0, QString(241, u'x')).isEmpty());
+        restored.reload();
+        QCOMPARE(restored.notes(), notes);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("---\r\ntone: cheerful\r\nvoice: feminine\r\n---\r\nShort replies.\r\n");
+        file.close();
+        restored.reload();
+        QCOMPARE(restored.tone(), 3);
+        QCOMPARE(restored.voice(), 2);
+        QCOMPARE(restored.notes(), QStringLiteral("Short replies."));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("---\ntone: invalid\nvoice: neutral\n---\ndo not forward");
+        file.close();
+        restored.reload();
+        QVERIFY(!restored.warning().isEmpty());
+        QCOMPARE(restored.instructions(), DefaultOutgoingTone.toString());
+        QVERIFY(restored.save(0, 0, {}).isEmpty());
+        restored.reload();
+        QVERIFY(restored.warning().isEmpty());
+        QCOMPARE(restored.instructions(), DefaultOutgoingTone.toString());
+    }
+
+    void styleIsOnlyForOwnDrafts()
+    {
+        const auto marker = QStringLiteral("Synthetic style only");
+        for (const auto kind : {TranslationRequest::Kind::Standard, TranslationRequest::Kind::Region,
+                                TranslationRequest::Kind::KoreanChatRetry}) {
+            const TranslationRequest incoming{QStringLiteral("Meet at the gate"), Language::English,
+                                              Language::Japanese, kind, marker};
+            QVERIFY(incoming.outgoingInstructions().isEmpty());
+            QVERIFY(!cloudTranslationInstructions(incoming, nullptr).contains(marker));
+            QVERIFY(!LocalChatConfig{}.encode(incoming, nullptr).contains(marker.toUtf8()));
+        }
+    }
+
     void outgoingText_data()
     {
         QTest::addColumn<QString>("draft");
@@ -142,6 +230,11 @@ private slots:
             QCOMPARE(body.value("messages").toArray().size(), 1);
             const auto prompt = body.value("messages").toArray().first().toObject().value("content").toString();
             QVERIFY(prompt.contains(u"Korean") && prompt.endsWith(source));
+            QVERIFY(prompt.contains(DefaultOutgoingTone));
+            const auto styled = config.encode({source, Language::Japanese, Language::Korean,
+                TranslationRequest::Kind::Outgoing, QStringLiteral("Synthetic style only")}, nullptr);
+            QVERIFY(styled.contains("Synthetic style only"));
+            QVERIFY(styled.contains("exactly one translation"));
             if (ollama) {
                 const auto options = body.value("options").toObject();
                 QCOMPARE(options.value("num_thread").toInt(), 2);

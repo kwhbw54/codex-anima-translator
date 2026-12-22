@@ -1,5 +1,6 @@
 #include "chat_history.h"
 #include "openai_connection.h"
+#include "outgoing_translation.h"
 #include "overlay.h"
 #include "translation_backend.h"
 
@@ -16,6 +17,8 @@ namespace {
 
 class SyntheticBackend final : public cact::TranslationBackend {
 public:
+    bool available = true;
+    bool isAvailable() const override { return available; }
     void submit(quint64 id, cact::TranslationRequest request) override
     {
         QCOMPARE(request.kind, cact::TranslationRequest::Kind::Outgoing);
@@ -37,6 +40,91 @@ class OverlayControlsTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void styleFollowsSelectedService()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        cact::OpenAiConnection connection(profile.path(), {}, nullptr, false);
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        SyntheticBackend legacy;
+        legacy.available = false; // Linux --no-ollama
+        cact::OverlayManager manager(engine, history, profile.filePath(QStringLiteral("overlays.json")),
+                                     true, &legacy, 0, &connection);
+        auto *outgoing = manager.findChild<cact::OutgoingTranslation *>();
+        QVERIFY(outgoing);
+        auto &style = outgoing->style();
+        connection.useApiKey(QStringLiteral("sk-synthetic-key"), false);
+        QCOMPARE(style.serviceName(), QStringLiteral("OpenAI API"));
+        QVERIFY(style.save(2, 0, QStringLiteral("Only for OpenAI")).isEmpty());
+        connection.useGeminiKey(QStringLiteral("synthetic-gemini-key"), false);
+        QCOMPARE(style.serviceName(), QStringLiteral("Gemini API"));
+        QCOMPARE(style.instructions(), cact::DefaultOutgoingTone.toString());
+        QVERIFY(style.save(3, 0, QStringLiteral("Only for Gemini")).isEmpty());
+        connection.localModel()->use(cact::LocalChatConfig::Ollama, QStringLiteral("test"), 47900);
+        QCOMPARE(style.serviceName(), QStringLiteral("Ollama"));
+        QVERIFY(style.notes().isEmpty());
+        connection.localModel()->use(cact::LocalChatConfig::LlamaCpp, QStringLiteral("test"), 47900);
+        QCOMPARE(style.serviceName(), QStringLiteral("llama.cpp"));
+        QVERIFY(style.notes().isEmpty());
+        connection.localModel()->disable();
+        QCOMPARE(style.notes(), QStringLiteral("Only for Gemini"));
+        connection.useApiKey(QStringLiteral("sk-synthetic-key"), false);
+        QCOMPARE(style.notes(), QStringLiteral("Only for OpenAI"));
+    }
+
+    void outgoingStyleForm()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        cact::OpenAiConnection connection(profile.path(), {}, nullptr, true);
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history, profile.filePath(QStringLiteral("overlays.json")),
+                                     true, connection.backend(), 0, &connection);
+        auto *window = manager.openWindow();
+        QVERIFY(window);
+        manager.showFirstSettings();
+        auto *button = window->findChild<QQuickItem *>(QStringLiteral("editOutgoingStyle"));
+        QVERIFY(button);
+        button->window()->resize(520, 670);
+        QTRY_VERIFY(button->window()->isExposed());
+        QTRY_VERIFY(button->window()->height() >= 600);
+        click(button);
+        auto *tone = window->findChild<QQuickItem *>(QStringLiteral("outgoingTone"));
+        auto *voice = window->findChild<QQuickItem *>(QStringLiteral("outgoingVoice"));
+        auto *notes = window->findChild<QQuickItem *>(QStringLiteral("outgoingStyleNotes"));
+        auto *apply = window->findChild<QQuickItem *>(QStringLiteral("applyOutgoingStyle"));
+        auto *reset = window->findChild<QQuickItem *>(QStringLiteral("resetOutgoingStyle"));
+        auto *outgoing = manager.findChild<cact::OutgoingTranslation *>();
+        QVERIFY(tone && voice && notes && apply && reset && outgoing);
+        auto &style = outgoing->style();
+        QCOMPARE(style.serviceName(), QStringLiteral("ChatGPT"));
+        QTRY_COMPARE(tone->property("currentText").toString(), QStringLiteral("ラフなゲーマー"));
+        QCOMPARE(voice->property("currentIndex").toInt(), 0);
+        tone->setProperty("currentIndex", 4);
+        voice->setProperty("currentIndex", 4);
+        notes->setProperty("text", QStringLiteral("Use they/them."));
+        QTRY_VERIFY(apply->isVisible() && apply->height() > 0);
+        click(apply);
+        QTRY_COMPARE(style.tone(), 4);
+        QCOMPARE(style.notes(), QStringLiteral("Use they/them."));
+        QVERIFY(QFileInfo::exists(style.path()));
+        connection.localModel()->use(cact::LocalChatConfig::Strata, QStringLiteral("strata"), 47900);
+        QCOMPARE(style.serviceName(), QStringLiteral("Strata"));
+        QCOMPARE(tone->property("currentIndex").toInt(), 0);
+        QCOMPARE(voice->property("currentIndex").toInt(), 0);
+        QVERIFY(notes->property("text").toString().isEmpty());
+        connection.localModel()->disable();
+        QCOMPARE(style.serviceName(), QStringLiteral("ChatGPT"));
+        QCOMPARE(notes->property("text").toString(), QStringLiteral("Use they/them."));
+        click(reset);
+        QCOMPARE(style.tone(), 4);
+        click(apply);
+        QTRY_COMPARE(style.tone(), 0);
+        QVERIFY(style.notes().isEmpty());
+    }
+
     void localModelForm_data()
     {
         QTest::addColumn<bool>("cloudOnly");

@@ -191,10 +191,17 @@ void ChatGptTranslationTest::streamsOutgoingChatGptDrafts()
     };
     int index = 0;
     for (const auto &example : cases) {
+        if (index == 1) {
+            QVERIFY(outgoing.style().save(3, 0, QStringLiteral("No emoji")).isEmpty());
+        }
         outgoing.setTargetIndex(example.targetIndex);
         outgoing.translate(draft);
         QTRY_COMPARE(remote.requests.size(), index + 1);
         const auto &request = remote.requests.at(index);
+        const auto stylePrompt = request.body.value("instructions").toString();
+        QCOMPARE(stylePrompt.contains(cact::DefaultOutgoingTone), index == 0);
+        QCOMPARE(stylePrompt.contains(u"No emoji"), index != 0);
+        QVERIFY(stylePrompt.contains(cact::OutgoingTranslationFormat));
         QVERIFY(request.body.value("instructions").toString().contains(
             QStringLiteral("Japanese game chat input into %1.").arg(QString::fromLatin1(example.language))));
         QCOMPARE(request.body.value("input").toArray().first().toObject().value("content").toString(), draft);

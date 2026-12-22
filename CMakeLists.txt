@@ -55,6 +55,8 @@ add_library(cact_overlay_ui OBJECT
     src/ui/chat_translation.cpp
     src/ui/local_model.cpp
     src/ui/openai_connection.cpp
+    src/ui/outgoing_style.cpp
+    src/ui/outgoing_style.h
     src/ui/outgoing_translation.cpp
     src/ui/outgoing_translation.h
     src/ui/overlay.cpp

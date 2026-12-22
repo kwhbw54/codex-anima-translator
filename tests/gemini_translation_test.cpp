@@ -104,10 +104,18 @@ private slots:
         QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), japanese);
 
         OutgoingTranslation outgoing(connection);
+        QVERIFY(outgoing.style().save(4, 3, QStringLiteral("No emoji")).isEmpty());
         outgoing.setTargetIndex(2);
         outgoing.translate(japanese);
         QTRY_COMPARE(server.requests.size(), 3);
         QVERIFY(QJsonDocument(server.requests.last().body).toJson().contains("into Korean"));
+        const auto sent = server.requests.last().body;
+        const auto instructions = sent.value("systemInstruction").toObject().value("parts").toArray()
+            .first().toObject().value("text").toString();
+        QVERIFY(instructions.contains(u"Yo, bro!") && instructions.contains(u"No emoji"));
+        QVERIFY(instructions.contains(OutgoingTranslationFormat));
+        QCOMPARE(sent.value("contents").toArray().first().toObject().value("parts").toArray()
+                     .first().toObject().value("text").toString(), japanese);
         server.respond(2, reply(source));
         QTRY_COMPARE(outgoing.translation(), source);
         connection.disconnectGemini();

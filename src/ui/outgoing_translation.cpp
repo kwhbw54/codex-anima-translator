@@ -98,15 +98,16 @@ OutgoingTranslation::OutgoingTranslation(TranslationBackend &backend, QObject *p
     : QObject(parent)
 {
     setBackend(backend);
+    connect(&style_, &OutgoingStyle::changed, this, &OutgoingTranslation::clear);
 }
 
 void OutgoingTranslation::setBackend(TranslationBackend &backend)
 {
+    if (backend_ == &backend) {
+        return;
+    }
     if (backend_) {
         clear();
-        if (backend_ == &backend) {
-            return;
-        }
         disconnect(backend_, nullptr, this, nullptr);
     }
     backend_ = &backend;
@@ -175,7 +176,7 @@ void OutgoingTranslation::translate(const QString &input)
     pendingDraft_ = draft;
     emit changed();
     backend_->submit(requestId, {draft, TranslationLanguage::Japanese, targets[targetIndex_].language,
-                                TranslationRequest::Kind::Outgoing});
+                                TranslationRequest::Kind::Outgoing, style_.instructions()});
 }
 
 bool OutgoingTranslation::copyTranslation(int start, int end) const

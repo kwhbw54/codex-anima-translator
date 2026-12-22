@@ -6,6 +6,7 @@
 #include "region_translation.h"
 
 #include <QClipboard>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlEngine>
 #include <QScreen>
@@ -90,20 +91,47 @@ OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString
 {
     // Request alpha before QML creates either the overlay or its control window.
     QQuickWindow::setDefaultAlphaBuffer(true);
+    const auto profile = settingsPath_.isEmpty() ? QString{} : QFileInfo(settingsPath_).absolutePath();
+    if (outgoing_ && !openAi_) {
+        outgoing_->style().select(profile, OutgoingStyle::Service::Ollama);
+    }
     if (openAi_) {
         connect(openAi_, &OpenAiConnection::connectionRequested, this, &OverlayManager::showOpenAiConnection);
         if (outgoing_) {
-            const auto selectOutgoing = [this, outgoingBackend] {
-                auto *local = openAi_->localModel()->backend();
-                auto *standard = openAi_->geminiSelected() ? openAi_->backend() : outgoingBackend;
-                outgoing_->setBackend(local ? *local : *standard);
+            // The style must follow the actual destination, including Linux with --no-ollama.
+            const auto selectOutgoing = [this, outgoingBackend, profile] {
+                using Service = OutgoingStyle::Service;
+                const auto *local = openAi_->localModel();
+                auto *destination = outgoingBackend;
+                auto service = Service::Ollama;
+                if (local->active()) {
+                    destination = local->backend();
+                    if (local->engine() == LocalChatConfig::LlamaCpp) {
+                        service = Service::LlamaCpp;
+                    } else if (local->engine() == LocalChatConfig::Strata) {
+                        service = Service::Strata;
+                    }
+                } else if (openAi_->geminiSelected()) {
+                    destination = openAi_->backend();
+                    service = Service::Gemini;
+                } else if (outgoingBackend == openAi_->backend() || !outgoingBackend->isAvailable()) {
+                    destination = openAi_->backend();
+                    service = openAi_->usesOpenAiApiKey() ? Service::OpenAiApi : Service::ChatGpt;
+                }
+                outgoing_->setBackend(*destination);
+                outgoing_->style().select(profile, service);
+            };
+            const auto selectBackends = [this, outgoingBackend, selectOutgoing] {
+                selectOutgoing();
                 if (regionTranslation_) {
+                    auto *local = openAi_->localModel()->backend();
                     regionTranslation_->setBackend(local ? *local : *outgoingBackend);
                 }
             };
-            selectOutgoing();
-            connect(openAi_, &OpenAiConnection::geminiSelectedChanged, this, selectOutgoing);
-            connect(openAi_->localModel(), &LocalModel::backendChanged, this, selectOutgoing);
+            selectBackends();
+            connect(openAi_, &OpenAiConnection::geminiSelectedChanged, this, selectBackends);
+            connect(openAi_, &OpenAiConnection::changed, this, selectOutgoing);
+            connect(openAi_->localModel(), &LocalModel::backendChanged, this, selectBackends);
         }
     }
     saveTimer_.setSingleShot(true);
@@ -751,6 +779,7 @@ QQuickWindow *OverlayManager::createSettingsWindow(QQuickWindow *window)
     auto *entry = findWindow(window);
     const QVariantMap properties{
         {QStringLiteral("preferences"), QVariant::fromValue(entry->preferences)},
+        {QStringLiteral("outgoingStyle"), QVariant::fromValue(outgoing_ ? &outgoing_->style() : nullptr)},
         {QStringLiteral("windowManager"), QVariant::fromValue(this)},
         {QStringLiteral("windowNumber"), entry->number},
         {QStringLiteral("syntheticInput"), syntheticInput_},

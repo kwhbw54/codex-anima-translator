@@ -24,6 +24,7 @@ public:
     [[nodiscard]] bool setChatGptModel(const QString &model);
     void setDictionary(const TermDictionary &dictionary) { dictionary_ = &dictionary; }
     void clearCredential();
+    [[nodiscard]] bool usesApiKey() const { return isAvailable() && !useChatGptPlan_; }
 
 signals:
     void planPaused(int httpStatus, PlanPauseReason reason);
