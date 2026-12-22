@@ -25,12 +25,10 @@ Item {
 
     height: lines.implicitHeight + 4
 
-    Rectangle {
+    OverlayBackground {
         objectName: "chatRowBackground"
-        anchors.fill: parent
-        visible: root.preferences.messageBackground
-        color: "#bf223140"
-        radius: 3
+        preferences: root.preferences
+        forMessage: true
     }
 
     Column {

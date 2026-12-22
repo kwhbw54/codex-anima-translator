@@ -62,9 +62,13 @@ jobs:
             "-DPython3_EXECUTABLE:FILEPATH=$python_executable"
           cmake --build build/windows --parallel 4
 
-      - name: Run Windows tests
+      - name: Test transparency with the Windows Qt platform plugin
+        shell: msys2 {0}
+        run: ctest --test-dir build/windows -R '^cact-windows-transparency$' --output-on-failure --no-tests=error
+
+      - name: Test the toolbar, shortcuts, translation, receive and authentication
         shell: msys2 {0}
         run: |
           ctest --test-dir build/windows -R '^cact-openai-connection$' --output-on-failure --no-tests=error
           ctest --test-dir build/windows -R '^cact-overlay-controls$' --output-on-failure --no-tests=error
-          ctest --test-dir build/windows -E '^cact-(openai-connection|overlay-controls)$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -E '^cact-(openai-connection|overlay-controls|windows-transparency)$' --output-on-failure --no-tests=error

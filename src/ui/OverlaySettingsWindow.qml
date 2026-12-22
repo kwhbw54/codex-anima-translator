@@ -67,7 +67,7 @@ ApplicationWindow {
             Button {
                 objectName: "openOutgoingFromSettings"
                 text: qsTr("送信用翻訳を開く")
-                visible: root.windowManager.canTranslateOutgoing && !root.windowManager.hasInputRegions
+                visible: root.windowManager.canTranslateOutgoing && !root.windowManager.hasOverlayControls
                 onClicked: root.windowManager.toggleComposer(root.windowNumber)
             }
 
@@ -179,20 +179,25 @@ ApplicationWindow {
                         onToggled: root.preferences.autoFollow = checked
                     }
                     Label {
-                        text: qsTr("背景の不透明度")
+                        text: opacitySlider.value === 0 ? qsTr("背景の不透明度  0%（透明）")
+                            : qsTr("背景の不透明度  %1%").arg(Math.round(opacitySlider.value * 100))
                     }
                     Slider {
+                        id: opacitySlider
                         objectName: "overlayBackgroundOpacity"
                         from: 0.0
                         to: 1.0
                         stepSize: 0.05
+                        snapMode: Slider.SnapAlways
                         value: root.preferences.backgroundOpacity
                         Accessible.name: qsTr("背景の不透明度")
                         Layout.fillWidth: true
                         onMoved: root.preferences.backgroundOpacity = value
                     }
                     CheckBox {
+                        objectName: "messageBackgroundSetting"
                         text: qsTr("メッセージごとの背景を表示")
+                        enabled: opacitySlider.value > 0
                         checked: root.preferences.messageBackground
                         Layout.columnSpan: 2
                         onToggled: root.preferences.messageBackground = checked

@@ -17,8 +17,7 @@ Window {
     property bool composerGameDraft: false
     property string composerStatus: ""
     readonly property bool canDrag: preferences.editing || preferences.moving
-    readonly property bool separateControls: Qt.platform.os === "windows"
-    readonly property bool hasControls: windowManager.hasInputRegions || separateControls
+    readonly property bool hasControls: windowManager.hasOverlayControls
     readonly property OutgoingComposer composerContent: composer.item as OutgoingComposer
     readonly property rect controlsInputRect: controls.visible
         ? Qt.rect(controls.x, controls.y, controls.width, controls.height) : Qt.rect(0, 0, 0, 0)
@@ -47,19 +46,16 @@ Window {
                    : Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
     color: "transparent"
 
-    Rectangle {
+    OverlayBackground {
         objectName: "overlayBackground"
-        anchors.fill: parent
-        color: "#17212c"
-        opacity: root.preferences.backgroundOpacity
-        visible: opacity > 0
+        preferences: root.preferences
     }
 
     // Keep the game clickable through the chat surface on Windows. Only the
     // control strip has its own non-activating input window in normal mode.
     Loader {
         id: strip
-        active: root.separateControls
+        active: root.windowManager.separateControlWindow
         sourceComponent: Window {
             objectName: "overlayControlWindow"
             transientParent: root

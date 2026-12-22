@@ -127,6 +127,9 @@ if(BUILD_TESTING)
         target_link_libraries(cact-overlay-controls-test PRIVATE cact_overlay_ui Qt6::Test)
         if(WIN32)
             add_test(NAME cact-overlay-controls COMMAND cact-overlay-controls-test -platform offscreen)
+            add_test(NAME cact-windows-transparency
+                COMMAND cact-overlay-controls-test -platform windows backgroundOpacity)
+            set_tests_properties(cact-windows-transparency PROPERTIES TIMEOUT 35)
         else()
             add_test(NAME cact-overlay-controls COMMAND "${CACT_XVFB_RUN}" -a -s "-screen 0 1280x900x24"
                 $<TARGET_FILE:cact-overlay-controls-test> -platform xcb)

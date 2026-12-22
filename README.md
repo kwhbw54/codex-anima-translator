@@ -33,9 +33,11 @@ WindowsとLinuxのX11・XWayland環境では、チャットの上に「移動」
 
 ゲームのチャット欄を開いてから貼り付けてください。送信はゲーム画面で内容を確認してから手動で行います。
 
+設定の「背景の不透明度」を左端の **0%（透明）** にすると、チャット全体の背景と各メッセージの背景が消えます。文字や操作ボタンは残ります。「メッセージごとの背景を表示」の設定は保持され、不透明度を戻すと再び反映されます。
+
 ## 継続的インテグレーション
 
-[Linux CI](.github/workflows/linux.yml) と [Windows CI](.github/workflows/windows.yml) は `main`、`dev/**`、`fix/**` へのpush、プルリクエスト、手動実行に対応します。LinuxはXvfb上のX11、WindowsはQtのオフスクリーン環境で操作バーとキー操作を検証します。認証と受信のテストは合成データで行います。実ゲームへの接続、アカウントの認証、配布ファイルの公開は行いません。
+[Linux CI](.github/workflows/linux.yml) と [Windows CI](.github/workflows/windows.yml) は `main`、`dev/**`、`fix/**` へのpush、プルリクエスト、手動実行に対応します。LinuxはXvfb上のX11、WindowsはQtのオフスクリーン環境で操作バーとキー操作を検証します。両OSで描画後の背景の透明度を確認し、WindowsではQtの標準Windowsプラグインでも検証します。認証と受信のテストは合成データで行います。実ゲームへの接続、アカウントの認証、配布ファイルの公開は行いません。
 
 ## 合成PoC
 

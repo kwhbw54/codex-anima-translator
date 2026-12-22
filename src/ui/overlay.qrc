@@ -3,6 +3,7 @@
         <file>ChatEntry.qml</file>
         <file>ChatList.qml</file>
         <file>Overlay.qml</file>
+        <file>OverlayBackground.qml</file>
         <file>OverlayButton.qml</file>
         <file>OverlayControls.qml</file>
         <file>OverlayDragArea.qml</file>

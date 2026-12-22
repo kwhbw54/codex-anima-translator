@@ -10,7 +10,7 @@ MouseArea {
     property point pressedAt
     property point initialPosition
     property bool moved: false
-    readonly property bool manualDrag: Qt.platform.os === "windows" || (windowManager && windowManager.x11)
+    readonly property bool manualDrag: !!windowManager && (windowManager.x11 || windowManager.separateControlWindow)
 
     signal dragFinished(bool moved)
 

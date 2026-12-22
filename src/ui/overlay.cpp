@@ -88,6 +88,8 @@ OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString
     , gameWindow_(gameId)
     , regionTranslation_(outgoingBackend && gameId ? new RegionTranslation(*outgoingBackend, this) : nullptr)
 {
+    // Request alpha before QML creates either the overlay or its control window.
+    QQuickWindow::setDefaultAlphaBuffer(true);
     if (openAi_) {
         connect(openAi_, &OpenAiConnection::connectionRequested, this, &OverlayManager::showOpenAiConnection);
     }
@@ -179,6 +181,16 @@ bool OverlayManager::restoreWindows(bool moveFirst)
 bool OverlayManager::x11() const
 {
     return QGuiApplication::platformName() == QStringLiteral("xcb");
+}
+
+bool OverlayManager::separateControlWindow() const
+{
+    // Qt's Windows input transparency flag applies to the whole window.
+#ifdef Q_OS_WIN
+    return true;
+#else
+    return false;
+#endif
 }
 
 bool OverlayManager::canSelectRegion() const

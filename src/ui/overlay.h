@@ -26,6 +26,8 @@ class OverlayManager final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool x11 READ x11 CONSTANT)
     Q_PROPERTY(bool hasInputRegions READ hasInputRegions CONSTANT)
+    Q_PROPERTY(bool separateControlWindow READ separateControlWindow CONSTANT)
+    Q_PROPERTY(bool hasOverlayControls READ hasOverlayControls CONSTANT)
     Q_PROPERTY(bool canTranslateOutgoing READ canTranslateOutgoing CONSTANT)
     Q_PROPERTY(bool canSelectRegion READ canSelectRegion CONSTANT)
     Q_PROPERTY(bool canConfigureOpenAi READ canConfigureOpenAi CONSTANT)
@@ -40,6 +42,8 @@ public:
     [[nodiscard]] bool restoreWindows(bool moveFirst = false);
     [[nodiscard]] bool x11() const;
     [[nodiscard]] bool hasInputRegions() const { return x11_.available(); }
+    [[nodiscard]] bool separateControlWindow() const;
+    [[nodiscard]] bool hasOverlayControls() const { return hasInputRegions() || separateControlWindow(); }
     [[nodiscard]] bool canTranslateOutgoing() const { return outgoing_ != nullptr; }
     [[nodiscard]] bool canSelectRegion() const;
     [[nodiscard]] bool canConfigureOpenAi() const { return openAi_ != nullptr; }

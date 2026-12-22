@@ -169,9 +169,6 @@ QString captureStatus(QByteArrayView status)
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
-#ifdef Q_OS_WIN
-    QQuickWindow::setDefaultAlphaBuffer(true);
-#endif
     QCoreApplication::setApplicationName(QStringLiteral("CACT-Windows-Prototype"));
     qunsetenv("OPENAI_API_KEY");
 

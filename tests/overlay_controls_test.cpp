@@ -31,6 +31,76 @@ class OverlayControlsTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void backgroundOpacity()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath(QStringLiteral("overlays.json"));
+        cact::ChatHistory history;
+        QVERIFY(history.append({QStringLiteral("Test"), QStringLiteral("Meet here.")}, QStringLiteral("集合")));
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history, path);
+        auto *window = manager.openWindow();
+        QVERIFY(window);
+        QTRY_VERIFY(window->isExposed());
+        manager.showFirstSettings();
+        auto *slider = window->findChild<QQuickItem *>(QStringLiteral("overlayBackgroundOpacity"));
+        auto *rows = window->findChild<QQuickItem *>(QStringLiteral("messageBackgroundSetting"));
+        auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+        auto *preferences = window->findChild<cact::OverlayPreferences *>();
+        QVERIFY(slider && rows && view && preferences);
+        QTRY_VERIFY(slider->window()->isExposed());
+        QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
+        auto *item = view->property("currentItem").value<QQuickItem *>();
+        auto *row = item->findChild<QQuickItem *>(QStringLiteral("chatRowBackground"));
+        QVERIFY(row);
+        QVERIFY(window->requestedFormat().hasAlpha());
+        QCOMPARE(window->color().alpha(), 0);
+        preferences->setMessageBackground(true);
+        preferences->setBackgroundOpacity(0.5);
+        QTRY_VERIFY(row->isVisible() && rows->isEnabled());
+
+        // Inspect the rendered pixels. A visible row backing or a solid
+        // swapchain clear can be missed by checking the slider value alone.
+        const auto frame = window->grabWindow();
+        QVERIFY(!frame.isNull() && frame.hasAlphaChannel());
+        const QPoint middle(frame.width() / 2, frame.height() / 2);
+        const auto rowBounds = item->mapRectToScene(item->boundingRect());
+        const auto scale = frame.devicePixelRatio();
+        const QPoint rowEnd(qRound((rowBounds.right() - 12) * scale), qRound(rowBounds.center().y() * scale));
+        QVERIFY(frame.rect().contains(rowEnd));
+        QVERIFY(qAbs(frame.pixelColor(middle).alpha() - 128) <= 2);
+        QVERIFY(frame.pixelColor(rowEnd).alpha() > frame.pixelColor(middle).alpha());
+
+        slider->forceActiveFocus();
+        for (int i = 0; i < 10; ++i)
+            QTest::keyClick(slider->window(), Qt::Key_Left);
+        QTRY_COMPARE(preferences->backgroundOpacity(), 0.0);
+        QVERIFY(preferences->messageBackground());
+        QVERIFY(!row->isVisible() && !rows->isEnabled());
+        const auto clear = window->grabWindow();
+        QCOMPARE(clear.size(), frame.size());
+        QCOMPARE(clear.pixelColor(middle).alpha(), 0);
+        QCOMPARE(clear.pixelColor(rowEnd).alpha(), 0);
+        bool hasText = false;
+        for (int y = qCeil(rowBounds.top() * scale); y < qFloor(rowBounds.bottom() * scale) && !hasText; ++y) {
+            for (int x = qCeil(rowBounds.left() * scale); x < rowEnd.x(); ++x) {
+                if (clear.pixelColor(x, y).alpha() > 0) {
+                    hasText = true;
+                    break;
+                }
+            }
+        }
+        QVERIFY(hasText);
+        manager.saveSettings();
+        const auto saved = cact::readOverlaySettings(path);
+        QCOMPARE(saved.size(), 1);
+        QCOMPARE(saved.first().backgroundOpacity, 0.0);
+        QVERIFY(saved.first().messageBackground);
+        QTest::keyClick(slider->window(), Qt::Key_Right);
+        QTRY_VERIFY(row->isVisible() && rows->isEnabled());
+    }
+
     void toolbarAndShortcuts()
     {
         cact::ChatHistory history;
