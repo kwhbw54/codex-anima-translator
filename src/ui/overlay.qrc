@@ -10,6 +10,7 @@
         <file>OverlayDragArea.qml</file>
         <file>OverlaySettingsWindow.qml</file>
         <file>OpenAiConnectionWindow.qml</file>
+        <file>LocalModelPanel.qml</file>
         <file>OutgoingComposer.qml</file>
         <file>RegionSelector.qml</file>
         <file>RegionResult.qml</file>
