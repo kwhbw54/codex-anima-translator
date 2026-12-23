@@ -1391,6 +1391,41 @@ QString translateKoreanRecruitmentWithoutRole(const QString &message, const Term
                                    match.capturedView(u"capacity"), *needed);
 }
 
+QString translateKoreanDungeonRuns(const QString &message, const TermDictionary *dictionary)
+{
+    // The purpose can precede or follow the dungeon. 판 counts runs, not party members.
+    static const QRegularExpression syntax(QStringLiteral(
+        R"(\A(?<before>%1)?(?<normal>일반\h*)?(?<dungeon>[가-힣]{2,8}?)\h*(?<after>%1)?)"
+        R"((?<quick>후딱|후닥)?\h*(?:(?<runs>[1-9][0-9]?)\h*판\h*)?)"
+        R"((?:(?:가실|갈)\h*분|돌\h*[분뿐])[.!?~〜]*%2[\h.!?~〜]*\z)")
+        .arg(QStringLiteral(R"(넷피\h*벌[러로]\h*)"), optionalPartySize));
+    const auto match = syntax.match(message);
+    if (!match.hasMatch() || (match.hasCaptured(u"before") && match.hasCaptured(u"after"))) {
+        return {};
+    }
+    const auto dungeon = koreanDungeonName(match.capturedView(u"dungeon"));
+    if (!dungeon.term || (match.hasCaptured(u"normal") && dungeon.hard)) {
+        return {};
+    }
+    QString text;
+    if (match.hasCaptured(u"before") || match.hasCaptured(u"after")) {
+        const auto currency = koreanChatLabel(u"넷피");
+        if (currency.isEmpty()) {
+            return {};
+        }
+        text = QStringLiteral("%1稼ぎに").arg(currency);
+    }
+    text += recruitmentDungeonLabel(dictionary, dungeon);
+    if (match.hasCaptured(u"normal")) {
+        text += QStringLiteral("ノーマル");
+    }
+    if (const auto runs = match.capturedView(u"runs"); !runs.isEmpty()) {
+        text += QStringLiteral("%1周").arg(runs);
+    }
+    text += match.hasCaptured(u"quick") ? QStringLiteral("、サクッと行く人いる？") : QStringLiteral("、行く人いる？");
+    return addRecruitmentPartySize(std::move(text), match);
+}
+
 QString translateKoreanRecruitment(const QString &message, const TermDictionary *dictionary,
                                   DungeonAliasObservation *observation)
 {
@@ -1401,6 +1436,9 @@ QString translateKoreanRecruitment(const QString &message, const TermDictionary 
     }
     if (auto field = translateKoreanFieldRecruitment(message); !field.isEmpty()) {
         return field;
+    }
+    if (auto runs = translateKoreanDungeonRuns(message, dictionary); !runs.isEmpty()) {
+        return runs;
     }
     if (auto invitation = translateKoreanHardDungeonInvitation(message, dictionary); !invitation.isEmpty()) {
         return invitation;
@@ -1667,6 +1705,26 @@ QString translateEnglishPartyNotice(const QString &message, const TermDictionary
 
 QString translateEnglishDungeonInvitation(const QString &message, const TermDictionary *dictionary)
 {
+    static const QRegularExpression countedRuns(QStringLiteral(
+        R"(\Aany(?:one|body)\h+(?:up\h+)?for\h+(?<runs>[1-9][0-9]?)\h+(?<dungeon>%1))"
+        R"(\h+(?:(?<type>boss|full)\h+)?runs?(?<neffy>\h+to\h+farm\h+neffy)?[?!~.]*%2[\h?!~.]*\z)")
+        .arg(englishDungeonPattern(), optionalPartySize), QRegularExpression::CaseInsensitiveOption);
+    if (const auto match = countedRuns.match(message); match.hasMatch()) {
+        const auto label = recruitmentDungeonLabel(dictionary, match.capturedView(u"dungeon"));
+        if (label.isEmpty()) {
+            return {};
+        }
+        auto text = match.hasCaptured(u"neffy") ? QStringLiteral("Neffy稼ぎに") : QString{};
+        const auto run = match.capturedView(u"type");
+        text += label;
+        if (run.compare(u"boss", Qt::CaseInsensitive) == 0) {
+            text += QStringLiteral("のボスを");
+        } else {
+            text += run.isEmpty() ? QStringLiteral("を") : QStringLiteral("を通しで");
+        }
+        text += QStringLiteral("%1周、行く人いる？").arg(match.capturedView(u"runs"));
+        return addRecruitmentPartySize(std::move(text), match);
+    }
     static const QRegularExpression invitation(QStringLiteral(
         R"(\A(?<dungeon>%1)(?:\h+[-–]\h+(?<next>%1))?\h+(?:any|anyone|(?-i:anny))\h*\?\z)").arg(englishDungeonPattern()),
         QRegularExpression::CaseInsensitiveOption);

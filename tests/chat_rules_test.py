@@ -132,6 +132,21 @@ class ChatRulesTest(unittest.TestCase):
         self.receive({"달오름 해오름 칼바람 필미 하실분": "合成の山・日の出の山・烈風の谷のフィールドミッションに行く方募集"})
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
 
+    def test_legacy_dungeon_runs_keep_custom_labels_without_rewriting_the_profile(self):
+        self.receive({"gracias": "ありがとう"}, "--no-ollama")
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        mansion = next(entry for entry in rules["dungeons"] if entry["code"] == "VM")
+        del mansion["ko_aliases"], rules["terms"]["ko"]["넷피"], rules["terms"]["ko"]["비셔스"]
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"넷피 벌러 비셔스 2판 가실분": "Neffy稼ぎにビシャス邸宅（VM）2周、行く人いる？"}, "--no-ollama")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+        mansion.update(ko_aliases=["합성별칭"], short_ja="合成の館")
+        rules["terms"]["ko"]["넷피"] = "合成通貨"
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"넷피벌러 합성별칭 돌분": "合成通貨稼ぎに合成の館、行く人いる？",
+                      "넷피벌러 비셔스 돌분": ""}, "--no-ollama")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
     def test_packet_mode_accepts_fallback_without_a_key(self):
         self.receive({"gracias": "ありがとう"}, "--openai-fallback", log_event="OpenAI fallback unavailable")
 

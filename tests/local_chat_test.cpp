@@ -110,6 +110,60 @@ private slots:
         QCOMPARE(rows.last().translation, QStringLiteral("北門集合"));
     }
 
+    void koreanDungeonRunsKeepPurposeDifficultyAndCounts()
+    {
+        ChatHistory history;
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        const auto normal = QStringLiteral("/all 일반맹독 넷피벌러 3판 가실 분");
+        const auto quick = QStringLiteral("넷피 벌로 비셔스 후닥 가실 분~3/6");
+        QVERIFY(chat.appendReceivedChat(message(normal)));
+        QVERIFY(chat.appendReceivedChat(message(quick)));
+        QVERIFY(local.messages.isEmpty());
+        QVERIFY(fallback.messages.isEmpty());
+        const auto first = QStringLiteral("Neffy稼ぎに猛毒ノーマル3周、行く人いる？");
+        const auto second = QStringLiteral("Neffy稼ぎにビシャス邸宅（VM）、サクッと行く人いる？（3/6人）");
+        QCOMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), first);
+        QCOMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(), second);
+        QCOMPARE(translateGameChat(normal, nullptr, u"古い募集訳"), first);
+        QCOMPARE(translateGameChat(u"넷피벌러 비셔스 후딱 갈분 (3/6)", nullptr), second);
+        QCOMPARE(translateGameChat(u"일반 맹독넷피 벌러 3 판 가실분", nullptr), first);
+        QCOMPARE(translateGameChat(u"비셔스 돌분!", nullptr), QStringLiteral("ビシャス邸宅（VM）、行く人いる？"));
+        QCOMPARE(translateGameChat(u"어맹 2판 가실분", nullptr), QStringLiteral("猛毒ハード2周、行く人いる？"));
+        QVERIFY(translateGameChat(u"넷피 벌러 미확인 후닥 가실분", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"일반 어맹 넷피 벌러 3판 가실분", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"넷피 벌러 비셔스 후닥 가실분 7/6", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"맹독 넷피벌러 3판 가실분 아니에요", nullptr).isEmpty());
+    }
+
+    void englishCountedRunsTranslateIncomingAndUntranslatedHistory()
+    {
+        const auto event = message(QStringLiteral("/all Anyone up for 3 VG boss runs to farm Neffy?"));
+        const auto expected = QStringLiteral("Neffy稼ぎに猛毒のボスを3周、行く人いる？");
+        ChatHistory live;
+        Recorder local, fallback;
+        ChatTranslation chat(live, local, nullptr, &fallback);
+        QVERIFY(chat.appendReceivedChat(event));
+        QCOMPARE(live.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
+        QVERIFY(local.messages.isEmpty());
+        QVERIFY(fallback.messages.isEmpty());
+        QTemporaryDir profile;
+        ChatLog log(profile.path());
+        QVERIFY(log.append(event, {}).id > 0);
+        ChatHistory restored;
+        restored.restoreChatLog(log, [](QStringView original, QStringView saved) {
+            return translateGameChat(original, nullptr, saved);
+        });
+        QCOMPARE(restored.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
+        QVERIFY(!restored.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+        QCOMPARE(translateGameChat(u"Anybody for 2 Venom Ground full runs? 3/6", nullptr),
+                 QStringLiteral("猛毒を通しで2周、行く人いる？（3/6人）"));
+        QCOMPARE(translateGameChat(u"anyone for 1 VG run?", nullptr), QStringLiteral("猛毒を1周、行く人いる？"));
+        QVERIFY(translateGameChat(u"Anyone for 4 VG boss runs to farm gold?", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"Anyone up for 3 unknown runs?", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"Anyone for 4 VG boss runs? 7/6", nullptr).isEmpty());
+    }
+
     void slangDictionaryMatchesWholeMessages()
     {
         const auto &rules = chatRules();

@@ -67,16 +67,20 @@ const QRegularExpression &englishQuantities(bool withKorean)
         return QStringLiteral("(?:(?:%1)(?=\\h+(?:%2|%3)\\b))")
             .arg(alternatives.join(u'|'), localizedPeople, localizedItems);
     }();
+    // A known dungeon and run type may separate the number from "runs".
+    // Keep the actual unit in the capture, and never skip a modifier before other counters.
+    static const auto runModifier = QStringLiteral(R"((?:(?i:%1)(?:\h+(?:boss|full))?|boss|full)\h+(?=runs?\b))")
+        .arg(englishDungeonPattern());
     // A numeral can adjoin a known counter without making digits inside a name into a quantity.
     static const auto pattern = QStringLiteral(
         R"rx((?<![\p{L}\p{M}\p{N}_])(?<amount>%1(?:(?=%4\b)|%3(?![\p{L}\p{M}\p{N}_]))|%2(?![\p{L}\p{M}\p{N}_])|%5))rx"
         R"rx((?<unsupported>\h+(?:hundred|thousand|million|billion|dozen|and\h+a\h+half|(?:to|or)\h+(?:%1|%2))\b)?)rx"
-        R"rx((?:\h*(?:of\h+(?:the\h+)?)?(?<unit>%4)\b)?)rx");
-    static const QRegularExpression expression(pattern.arg(digits, words, QString{}, units, localizedWords),
+        R"rx((?:\h*(?:of\h+(?:the\h+)?)?(?:%6)?(?<unit>%4)\b)?)rx");
+    static const QRegularExpression expression(pattern.arg(digits, words, QString{}, units, localizedWords, runModifier),
                                                 QRegularExpression::UseUnicodePropertiesOption);
     // A digit token without an English word after it may belong to a Korean counter or party status.
     static const QRegularExpression mixedExpression(
-        pattern.arg(digits, words, QStringLiteral(R"((?=\h+\p{sc=Latin}))"), units, localizedWords),
+        pattern.arg(digits, words, QStringLiteral(R"((?=\h+\p{sc=Latin}))"), units, localizedWords, runModifier),
         QRegularExpression::UseUnicodePropertiesOption);
     return withKorean ? mixedExpression : expression;
 }

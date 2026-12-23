@@ -190,6 +190,14 @@ bool readDungeons(const QJsonArray &rows, QList<DungeonTerm> &dungeons)
         }
         dungeons.append(std::move(term));
     }
+    // Older profiles omitted VM's normal alias. Respect explicit alias lists and reassignments.
+    if (!koreanKeys.contains(QStringLiteral("비셔스"))) {
+        for (qsizetype i = 0; i < dungeons.size(); ++i) {
+            if (dungeons[i].english == u"Vicious Mansion" && !rows.at(i).toObject().contains("ko_aliases")) {
+                dungeons[i].koreanAliases.append(QStringLiteral("비셔스"));
+            }
+        }
+    }
     return true;
 }
 
@@ -322,6 +330,14 @@ std::optional<ChatRules> parseRules(const QByteArray &bytes, QString &error)
                 return std::nullopt;
             }
             destination.insert(std::move(original), std::move(japanese));
+        }
+    }
+    auto &korean = rules.terms[static_cast<std::size_t>(TranslationLanguage::Korean)];
+    for (const auto &name : {QStringLiteral("넷피"), QStringLiteral("비셔스")}) {
+        if (!korean.contains(name)) {
+            static const auto defaults = QJsonDocument::fromJson(defaultChatRules()).object()
+                                             .value("terms").toObject().value("ko").toObject();
+            korean.insert(name, defaults.value(name).toString());
         }
     }
     if (!readKoreanFieldAreas(root.value("ko_field_areas"), rules)) {

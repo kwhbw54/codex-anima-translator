@@ -172,6 +172,24 @@ void TranslationQuantityTest::checksQuantities_data()
         << QStringLiteral("3周します。先に橋のそばで集合しましょう。") << Mismatch;
     QTest::newRow("English run count cannot become an item count") << English << twoRuns
         << QStringLiteral("2個取ります。先に橋のそばで集合しましょう。") << Mismatch;
+    const auto bossRuns = QStringLiteral("We can do 5 VG boss runs after lunch.");
+    QTest::newRow("dungeon before run counter") << English << bossRuns
+        << QStringLiteral("昼食後に猛毒のボスを5周できるよ。") << Preserved;
+    QTest::newRow("dungeon run count may use times") << English << bossRuns
+        << QStringLiteral("昼食後に猛毒のボスを5回倒せるよ。") << Preserved;
+    QTest::newRow("dungeon runs are not items") << English << bossRuns
+        << QStringLiteral("猛毒のボスから5個取れるよ。") << Mismatch;
+    QTest::newRow("dungeon runs are not people") << English << bossRuns
+        << QStringLiteral("猛毒のボスに5人で行ける。") << Mismatch;
+    QTest::newRow("dungeon run count cannot change") << English << bossRuns
+        << QStringLiteral("昼食後に猛毒のボスを2周できるよ。") << Mismatch;
+    QTest::newRow("dungeon run count cannot disappear") << English << bossRuns
+        << QStringLiteral("昼食後に猛毒のボスに行けるよ。") << Unverifiable;
+    QTest::newRow("mixed dungeon runs and items") << English
+        << QStringLiteral("Two Venom Ground full runs, one boss run, bring 3 potions.")
+        << QStringLiteral("猛毒を通しで2周、ボスを1周、ポーションを3個持参。") << Preserved;
+    QTest::newRow("a dungeon name alone is not a run counter") << English
+        << QStringLiteral("Trade 4 VG boxes.") << QStringLiteral("猛毒を4周する。") << Mismatch;
     const auto compactTanks = QStringLiteral("3tanks ㅋㅋㅋ");
     QTest::newRow("compact English count in Korean chat") << Korean << compactTanks
         << QStringLiteral("タンク3人（笑）") << Preserved;
