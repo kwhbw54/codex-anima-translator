@@ -2369,7 +2369,9 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
     const auto display = pending.source == TranslationLanguage::Korean && text.size() <= ChatHistory::MaxFieldUnits
         ? localizeKoreanReactions(body, text) : text;
     const auto *failure = translationVerificationFailure(body, pending.source, display, succeeded);
-    if (!failure && hasUntranslatedPartySearch(body, display)) {
+    if (!failure && looksLikeChatCommentary(body, display)) {
+        failure = "translation commentary";
+    } else if (!failure && hasUntranslatedPartySearch(body, display)) {
         failure = "untranslated party search";
     } else if (!failure && pending.source == TranslationLanguage::Korean && hasUntranslatedEnglishClause(body, display)) {
         failure = "untranslated English clause";

@@ -1,5 +1,7 @@
 #include "chat_history.h"
 
+#include "japanese_output.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -71,11 +73,12 @@ QList<ChatLog::Message> ChatHistory::archivePage(const ChatLog::Location &cursor
 
 void ChatHistory::formatArchiveMessages(QList<ChatLog::Message> &messages) const
 {
-    if (!archiveFormatter_) {
-        return;
-    }
     for (auto &message : messages) {
-        if (isTranslatableChatChannel(message.event.channel, message.event.origin)) {
+        // Sanitize only the displayed copy. Local shorthand rules can recover older entries.
+        if (looksLikeChatCommentary(message.event.message, message.translation)) {
+            message.translation.clear();
+        }
+        if (archiveFormatter_ && isTranslatableChatChannel(message.event.channel, message.event.origin)) {
             message.translation = archiveFormatter_(message.event.message, message.translation);
         }
     }

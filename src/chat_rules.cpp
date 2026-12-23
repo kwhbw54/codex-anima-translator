@@ -466,12 +466,16 @@ QString ChatRules::translateSlang(QStringView message, const QString &previous, 
         static const QRegularExpression ending(QStringLiteral(
             R"rx([.!~…]*(?:\h*(?<face>[:;=]-?[)d]|<3|\^\^|😊|😄|❤\x{fe0f}?))?[.!~…]*\z)rx"));
         const auto suffix = ending.match(normalized);
-        if (!suffix.hasMatch() || suffix.capturedLength() == 0) {
-            return {};
+        if (suffix.hasMatch() && suffix.capturedLength() > 0) {
+            warm = suffix.capturedStart(u"face") >= 0;
+            normalized = normalized.first(suffix.capturedStart()).trimmed();
+            entry = slang.constFind(normalized);
         }
-        warm = suffix.capturedStart(u"face") >= 0;
-        normalized = normalized.first(suffix.capturedStart()).trimmed();
-        entry = slang.constFind(normalized);
+        // Repeated w is laughter only as a complete reaction. Keep the original spelling on screen.
+        if (entry == slang.cend() && normalized.size() > 2 &&
+            std::ranges::all_of(normalized, [](QChar c) { return c == u'w'; })) {
+            entry = slang.constFind(QStringLiteral("ww"));
+        }
     }
     if (entry == slang.cend() || phrases.contains(normalized)) {
         return {};

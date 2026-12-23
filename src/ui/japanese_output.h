@@ -4,6 +4,26 @@
 
 namespace cact {
 
+// A model may explain a short chat message in English and include just enough
+// Japanese in its examples to pass a writing-system check. Keep OCR separate.
+inline bool looksLikeChatCommentary(const QString &original, const QString &text)
+{
+    static const QRegularExpression heading(QStringLiteral(
+        R"rx(\A[\s#>*_]*(?:(?:the\h+)?(?:input|(?:user(?:'s)?\h+)?message)\b[^\r\n]{0,100}\b(?:ambiguous|could\h+mean)\b)rx"
+        R"rx(|(?:the\h+)?user(?:'s)?\h+message(?:\h+is)?\h*[:：])rx"
+        R"rx(|(?:most\h+likely\h+|possible\h+|here(?:'s|\h+is)\h+the\h+)?translations?\**\h*[:：])rx"
+        R"rx(|(?:訳文|翻訳結果|考えられる訳)\**\h*[:：]|</?(?:think|analysis|reasoning)>))rx"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (text.isEmpty() || text == original) {
+        return false;
+    }
+    if (heading.match(text).hasMatch() && !heading.match(original).hasMatch()) {
+        return true;
+    }
+    return original.trimmed().size() <= 16 && text.size() > 96 &&
+        (text.contains(u"**") || text.count(u'\n') >= 2);
+}
+
 // Han is shared by Japanese and Chinese. Keep short Japanese lines such as
 // 北門集合 and 準備完了. A name in a Japanese sentence can also contain Han variants.
 inline bool looksLikeChineseReply(const QString &text)

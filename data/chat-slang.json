@@ -78,6 +78,7 @@
     "where r u": {"ja": "今どこ？", "aliases": ["wru", "wru?", "where r u?", "where are you?", "where u at", "where u at?"]},
     "bruh": {"ja": "おいおいｗ", "aliases": ["bruhh", "brooo"]},
     "lol": {"ja": "笑", "aliases": ["lolol", "lololol", "lul", "lulz", "haha", "hahaha", "hehe", "hehehe", "lol lol", "lolz"]},
+    "ww": "笑",
     "lmao": {"ja": "爆笑ｗ", "aliases": ["lmfao", "lmaoo", "lmaooo", "roflmao", "rotfl", "hahahaha"]},
     "omg": {"ja": "マジか！", "aliases": ["omfg", "oh my god", "oh my gosh", "oh wow"]},
     "wtf": {"ja": "は？何だこれ", "aliases": ["wth", "wtf?", "wth?", "what the hell", "what the heck"]},

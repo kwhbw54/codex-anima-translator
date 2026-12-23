@@ -165,6 +165,66 @@ private slots:
         QVERIFY(translateGameChat(u"Anyone for 4 VG boss runs? 7/6", nullptr).isEmpty());
     }
 
+    void partyLaughterIsLocalAndRepairsHistoryDisplay()
+    {
+        const auto laughter = message(QStringLiteral("ｗｗｗ!"), ChatChannel::Party);
+        const auto expected = QStringLiteral("ｗｗｗ!（笑）");
+        const auto explanation = QStringLiteral("**The input is ambiguous.**\n\n- Example A\n- Example B\n> 笑");
+        QTemporaryDir profile;
+        ChatLog log(profile.path(), true);
+        QVERIFY(log.append(laughter, explanation).id > 0);
+        const auto normal = QStringLiteral("北門で合流しよう。");
+        QVERIFY(log.append(message(QStringLiteral("Meet at the north gate."), ChatChannel::Party), normal).id > 0);
+        ChatHistory history;
+        history.restoreChatLog(log, [](QStringView original, QStringView saved) {
+            const auto local = translateGameChat(original, nullptr, saved);
+            return local.isEmpty() ? localizeDungeonAbbreviations(saved, original) : local;
+        });
+        QCOMPARE(history.rowCount(), 2);
+        QCOMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
+        const auto page = history.archivePage({}, ChatLog::Direction::Older, 10, ~quint32{0});
+        QCOMPARE(page.size(), 2);
+        QCOMPARE(page.first().translation, expected);
+        QCOMPARE(page.last().translation, normal);
+        QCOMPARE(log.recent(2).first().translation, explanation);
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        chat.retryRestoredChat();
+        QVERIFY(chat.appendReceivedChat(message(QStringLiteral("ww"), ChatChannel::Party)));
+        QCOMPARE(history.index(2, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("ww（笑）"));
+        QCOMPARE(log.recent(1).first().translation, QStringLiteral("ww（笑）"));
+        QVERIFY(local.messages.isEmpty());
+        QVERIFY(fallback.messages.isEmpty());
+        QVERIFY(translateGameChat(u"www.example.org", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"ww near the gate", nullptr).isEmpty());
+    }
+
+    void rejectChatExplanationsWithoutSendingPartyChatToFallback()
+    {
+        const auto source = QStringLiteral("Meet at the west gate.");
+        const auto explanation = QStringLiteral("**The input is ambiguous.** It could mean 西門集合.");
+        QTemporaryDir profile;
+        ChatLog log(profile.path(), true);
+        QVERIFY(log.append(message(source, ChatChannel::Party), explanation).id > 0);
+        ChatHistory history;
+        history.restoreChatLog(log);
+        QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        QVERIFY(chat.appendReceivedChat(message(source, ChatChannel::Party)));
+        QCOMPARE(local.messages, QStringList{source});
+        emit local.finished(local.ids.first(), explanation, true);
+        QVERIFY(fallback.messages.isEmpty());
+        QVERIFY(history.index(1, 0).data(ChatHistory::TranslationRole).toString().isEmpty());
+        QVERIFY(log.recent(1).first().translation.isEmpty());
+        QVERIFY(chat.appendReceivedChat(message(source)));
+        emit local.finished(local.ids.last(), QStringLiteral("**Translation:** 西門集合。"), true);
+        QCOMPARE(fallback.messages, QStringList{source});
+        const auto normal = QStringLiteral("**西門**で集合しよう。");
+        emit fallback.finished(fallback.ids.first(), normal, true);
+        QCOMPARE(history.index(2, 0).data(ChatHistory::TranslationRole).toString(), normal);
+    }
+
     void slangDictionaryMatchesWholeMessages()
     {
         const auto &rules = chatRules();
