@@ -262,6 +262,8 @@ if(BUILD_TESTING AND NOT WIN32)
         --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_semantics.json")
     add_test(NAME cact-translation-holdout-fixtures COMMAND cact-translation-quality
         --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_holdout.json")
+    add_test(NAME cact-translation-slang-fixtures COMMAND cact-translation-quality
+        --cases "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/translation_slang.json")
 
     add_executable(cact-dictionary-test tests/term_dictionary_test.cpp)
     target_link_libraries(cact-dictionary-test PRIVATE cact_translation Qt6::Sql Qt6::Test)

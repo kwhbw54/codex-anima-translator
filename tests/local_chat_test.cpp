@@ -491,6 +491,8 @@ private slots:
             QCOMPARE(cloud.contains(u"그림자기사"), incoming);
             QCOMPARE(cloud.contains(u"전투술사"), incoming);
             QCOMPARE(cloud.contains(u"뺴고"), incoming);
+            QCOMPARE(cloud.contains(u"얼처"), incoming);
+            QCOMPARE(cloud.contains(u"필미"), incoming);
             QVERIFY(!cloud.contains(request.text));
             for (const auto engine : {LocalChatConfig::LlamaCpp, LocalChatConfig::Strata, LocalChatConfig::Ollama}) {
                 const auto payload = LocalChatConfig{engine}.encode(request, &dictionary);
@@ -503,6 +505,8 @@ private slots:
                 QCOMPARE(prompt.contains(u"그림자기사"), incoming);
                 QCOMPARE(prompt.contains(u"전투술사"), incoming);
                 QCOMPARE(prompt.contains(u"뺴고"), incoming);
+                QCOMPARE(prompt.contains(u"얼처"), incoming);
+                QCOMPARE(prompt.contains(u"필미"), incoming);
                 if (!outgoing) {
                     QVERIFY(prompt.contains(u"맹독 translates to 猛毒"));
                 }
