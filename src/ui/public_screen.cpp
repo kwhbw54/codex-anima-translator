@@ -11,7 +11,7 @@ namespace cact {
 QList<ChatEvent> GeneralScreenRows::update(const QString &text)
 {
     static const QRegularExpression general(QStringLiteral(
-        R"(\A\h*[\[［【]\h*一\h*般\h*[\]］】]\h*(?:[\[［【]([^\[\]［］【】]{1,64})[\]］】]\h*)?[:：]\h*(\S.*)\z)"));
+        R"(\A\h*[\[［【]\h*一\h*般\h*[\]］】]\h*(?:(?:[\[［【]([^\[\]［］【】]{1,64})|([가-힣][가-힣0-9]{0,63}))[\]］】]\h*)?[:：]\h*(\S.*)\z)"));
     QStringList rows;
     QList<ChatEvent> events;
     const auto lines = text.split(u'\n');
@@ -20,8 +20,9 @@ QList<ChatEvent> GeneralScreenRows::update(const QString &text)
         if (!match.hasMatch()) {
             continue;
         }
-        const auto sender = match.captured(1).trimmed();
-        const auto body = match.captured(2).trimmed();
+        // OCR can lose the opening name bracket next to the channel's closing bracket.
+        const auto sender = match.captured(match.capturedStart(2) >= 0 ? 2 : 1).trimmed();
+        const auto body = match.captured(3).trimmed();
         if (!isValidPublicChatText(sender, body)) {
             continue;
         }

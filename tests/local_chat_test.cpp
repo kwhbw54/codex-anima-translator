@@ -397,6 +397,24 @@ private slots:
         QCOMPARE(backend.messages.size(), 4);
     }
 
+    void generalScreenKoreanNames()
+    {
+        GeneralScreenRows rows;
+        QVERIFY(rows.update(QStringLiteral("[NPC]하늘]: 안녕\n[일반]하늘]: 안녕\n[一般]하늘: 안녕\n"
+                                           "[一般]123]: 안녕\n[一般]Other]: 안녕")).isEmpty());
+        const auto batch = rows.update(QStringLiteral("[一般][하늘]: 오랜만이야\n［一般］별빛3］：반가워"));
+        QCOMPARE(batch.size(), 2);
+        ChatHistory history;
+        Recorder backend;
+        ChatTranslation chat(history, backend, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        for (const auto &event : batch) {
+            QVERIFY(chat.appendReceivedChat(event));
+        }
+        QCOMPARE(history.index(0).data(ChatHistory::SenderRole).toString(), QStringLiteral("하늘"));
+        QCOMPARE(history.index(1).data(ChatHistory::SenderRole).toString(), QStringLiteral("별빛3"));
+        QCOMPARE(backend.messages, QStringList({QStringLiteral("오랜만이야"), QStringLiteral("반가워")}));
+    }
+
     void outgoingStyleProfiles()
     {
         using Service = OutgoingStyle::Service;
@@ -493,6 +511,7 @@ private slots:
             QCOMPARE(cloud.contains(u"뺴고"), incoming);
             QCOMPARE(cloud.contains(u"얼처"), incoming);
             QCOMPARE(cloud.contains(u"필미"), incoming);
+            QCOMPARE(cloud.contains(u"간만이다"), incoming);
             QVERIFY(!cloud.contains(request.text));
             for (const auto engine : {LocalChatConfig::LlamaCpp, LocalChatConfig::Strata, LocalChatConfig::Ollama}) {
                 const auto payload = LocalChatConfig{engine}.encode(request, &dictionary);
@@ -507,6 +526,7 @@ private slots:
                 QCOMPARE(prompt.contains(u"뺴고"), incoming);
                 QCOMPARE(prompt.contains(u"얼처"), incoming);
                 QCOMPARE(prompt.contains(u"필미"), incoming);
+                QCOMPARE(prompt.contains(u"간만이다"), incoming);
                 if (!outgoing) {
                     QVERIFY(prompt.contains(u"맹독 translates to 猛毒"));
                 }

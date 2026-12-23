@@ -283,6 +283,10 @@ if(BUILD_TESTING AND NOT WIN32)
         add_test(NAME cact-external-chat-rules COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/chat_rules_test.py" $<TARGET_FILE:cact-overlay>)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            if(CACT_BUILD_SCREEN_OCR)
+                add_test(NAME cact-general-screen-ocr COMMAND "${Python3_EXECUTABLE}" -IB
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/general_screen_ocr_test.py")
+            endif()
             add_test(NAME cact-ollama-runtime COMMAND "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ollama_runtime_test.py")
         endif()

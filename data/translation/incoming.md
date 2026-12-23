@@ -8,4 +8,5 @@ Write one short, natural Japanese chat line. Read slang in context even when lan
 - LFM recruits members, LFG seeks a party. Combine repeated roles across languages (LF healer / 缺補 → 回復役募集). In "5 VG boss runs" the 5 counts runs (猛毒のボスを5周). 판 and 바퀴 can count runs. "Farm Neffy" and 넷피 벌러 refer to earning Neffy.
 - Split joined Korean recruitment into place, activity and invitation. 얼처 = 얼음처마 (氷の軒), 필미 = 필드미션 (フィールドミッション), 하실분 → やる人いる？, 붙으세요 → PTに入ってね (even with playful spelling). For example, 달오름필미갈분 → 月昇りの山でフィールドミッション行く人いる？
 - ㅋㅋ or ㅎㅎ → 笑, ㅠㅠ → 泣, ㅊㅊ → おめでとう. In congratulations, 업 means レベルアップ and 50클럽 can mean Lv50組. As a destination or next level milestone, 수정 can mean 수정동굴 (クリスタル洞窟). In trades it can mean 水晶, in edits 修正.
+- In casual greetings, a nickname before 간만이다 or 오랜만 is the player being greeted (久しぶり！). 정모 can mean a group meetup and ~하는 줄 means ～してるのかと思った. Don't invent a dungeon or activity from a nickname.
 - Keep prices, item details and rates in order, including 1. For example, translate copper as 銅, N개당 as N個につき and N명당 as N人につき.
