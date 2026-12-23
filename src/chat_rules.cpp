@@ -409,6 +409,16 @@ const ChatRules &chatRules()
     return activeRules();
 }
 
+QString chatTranslationContext(TranslationRequest::Kind kind)
+{
+    if (kind == TranslationRequest::Kind::Region) {
+        return {};
+    }
+    // Only the shipped translation instructions belong in model requests.
+    static const auto context = QString::fromUtf8(bundledRules(QStringLiteral("translation/AGENTS.md"))).trimmed() + u'\n';
+    return context;
+}
+
 QString initializeChatRules(const QString &path, bool createIfMissing)
 {
     if (path.isEmpty()) {

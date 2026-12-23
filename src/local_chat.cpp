@@ -1,5 +1,6 @@
 #include "local_chat.h"
 
+#include "chat_rules.h"
 #include "term_dictionary.h"
 
 #include <QJsonArray>
@@ -33,11 +34,11 @@ QByteArray LocalChatConfig::encode(const TranslationRequest &request, const Term
         return {};
     }
     // A single user turn works with translation-specific chat templates that do not accept a system role.
-    QString prompt;
+    auto prompt = chatTranslationContext(request.kind);
     if (dictionary) {
         const auto matches = dictionary->hints(request.text, request.source, request.target);
         if (!matches.isEmpty()) {
-            prompt = QStringLiteral("Reference the following translations:\n");
+            prompt += QStringLiteral("Reference the following translations:\n");
             for (const auto &hint : matches) {
                 prompt += hint.source + QStringLiteral(" translates to ") + hint.target + u'\n';
             }

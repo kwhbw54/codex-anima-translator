@@ -2,6 +2,12 @@
 
 Batch 004では、日英韓のSQLite辞書を一度読み込み、ローカルOllamaへ送る合成チャットで一致した用語を補助情報に使う。評価セットは数量、役割、地名、固有名詞を扱う。[#10 SQLite用語辞書](https://github.com/kwhbw54/codex-anima-translator/issues/10) · [#9 ローカル受信翻訳](https://github.com/kwhbw54/codex-anima-translator/issues/9)
 
+## 翻訳AIへの共通指示
+
+[翻訳専用のAGENTS.md](data/translation/AGENTS.md)で、Codex Anima の MMORPG チャットを翻訳すること、ダンジョン募集で周回数と人数を区別することを指定する。このファイルはビルド時にアプリに組み込み、チャットの受信、再試行、フォールバック、送信用翻訳の指示の先頭に付ける。ChatGPT、OpenAI API、Gemini、Ollama、llama.cpp、Strata で共通。送信用の口調は引き続きサービスごとに設定できる。範囲選択による画面翻訳には付けない。
+
+リポジトリ直下の開発規約や、起動したフォルダー内の任意の Markdown ファイルはモデルに渡さない。
+
 ## ファイル契約
 
 用語ファイルはCACT向けに書き出した単体のSQLiteデータベースとする。`PRAGMA user_version` は `1`。テーブル `cact_terms` は `id INTEGER PRIMARY KEY` と、`en`、`ko`、`ja` の `TEXT` 列を持つ。元データベースとは別ファイルにし、書き出しを終えて接続を閉じてから指定する。作成例に含む固有名詞と会話は合成データ。[合成辞書のSQL](fixtures/term_dictionary.sql)

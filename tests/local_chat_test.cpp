@@ -9,6 +9,7 @@
 #include "public_screen.h"
 #include "receive_pipe.h"
 #include "region_translation.h"
+#include "term_dictionary.h"
 
 #include <QJsonArray>
 #include <QSettings>
@@ -416,6 +417,37 @@ private slots:
         restored.reload();
         QVERIFY(restored.warning().isEmpty());
         QCOMPARE(restored.instructions(), DefaultOutgoingTone.toString());
+    }
+
+    void sharedMmorpgContextIsForChatOnly()
+    {
+        using Kind = TranslationRequest::Kind;
+        const auto context = chatTranslationContext(Kind::Standard);
+        QVERIFY(context.contains(u"MMORPGのチャットの翻訳"));
+        QVERIFY(context.contains(u"Codex Anima"));
+        QVERIFY(context.contains(u"VG boss runs"));
+        QVERIFY(!context.contains(u"CACT 開発規約"));
+        const TermDictionary dictionary;
+        for (const auto kind : {Kind::Standard, Kind::KoreanChatRetry, Kind::Outgoing, Kind::Region}) {
+            const bool outgoing = kind == Kind::Outgoing;
+            const TranslationRequest request{outgoing ? QStringLiteral("北門集合") : QStringLiteral("맹독 앞에서 모여요"),
+                outgoing ? Language::Japanese : Language::Korean, outgoing ? Language::English : Language::Japanese, kind};
+            const auto copies = kind == Kind::Region ? 0 : 1;
+            const auto cloud = cloudTranslationInstructions(request, &dictionary);
+            QCOMPARE(cloud.count(context), copies);
+            QVERIFY(!cloud.contains(request.text));
+            for (const auto engine : {LocalChatConfig::LlamaCpp, LocalChatConfig::Strata, LocalChatConfig::Ollama}) {
+                const auto payload = LocalChatConfig{engine}.encode(request, &dictionary);
+                const auto messages = QJsonDocument::fromJson(payload).object().value("messages").toArray();
+                QCOMPARE(messages.size(), 1);
+                const auto prompt = messages.first().toObject().value("content").toString();
+                QCOMPARE(prompt.count(context), copies);
+                if (!outgoing) {
+                    QVERIFY(prompt.contains(u"맹독 translates to 猛毒"));
+                }
+                QVERIFY(prompt.endsWith(request.text));
+            }
+        }
     }
 
     void styleIsOnlyForOwnDrafts()

@@ -199,6 +199,7 @@ void ChatGptTranslationTest::streamsOutgoingChatGptDrafts()
         QTRY_COMPARE(remote.requests.size(), index + 1);
         const auto &request = remote.requests.at(index);
         const auto stylePrompt = request.body.value("instructions").toString();
+        QVERIFY(stylePrompt.contains(u"MMORPGのチャットの翻訳"));
         QCOMPARE(stylePrompt.contains(cact::DefaultOutgoingTone), index == 0);
         QCOMPARE(stylePrompt.contains(u"No emoji"), index != 0);
         QVERIFY(stylePrompt.contains(cact::OutgoingTranslationFormat));
@@ -310,6 +311,7 @@ void ChatGptTranslationTest::translatesSelectedChannelsInChatGptOnlyMode()
     const auto &request = remote.requests.first();
     QCOMPARE(request.body.value("input").toArray().first().toObject().value("content").toString(), message);
     const auto instructions = request.body.value("instructions").toString();
+    QVERIFY(instructions.contains(u"MMORPGのチャットの翻訳"));
     QVERIFY(instructions.contains(QStringLiteral("north gate")));
     QVERIFY(instructions.contains(QStringLiteral("北門")));
     QVERIFY(!instructions.contains(QStringLiteral("hidden landmark")));

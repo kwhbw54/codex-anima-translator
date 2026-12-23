@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/cact">
+        <file>translation/AGENTS.md</file>
         <file>chat-translation.json</file>
         <file>chat-slang.json</file>
     </qresource>

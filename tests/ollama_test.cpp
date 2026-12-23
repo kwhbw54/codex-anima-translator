@@ -99,6 +99,7 @@ void OllamaTest::requestsSelectedOutgoingLanguages()
         QTRY_COMPARE(ollama.requests.size(), index + 1);
         const auto messages = ollama.requests.at(index).body.value("messages").toArray();
         const auto instructions = messages.at(0).toObject().value("content").toString();
+        QVERIFY(instructions.contains(u"MMORPGのチャットの翻訳"));
         QCOMPARE(instructions.contains(cact::DefaultOutgoingTone), index == 0);
         QCOMPARE(instructions.contains(u"No emoji"), index != 0);
         QVERIFY(messages.at(0).toObject().value("content").toString().contains(
@@ -223,6 +224,7 @@ void OllamaTest::sendsOnlyMatchingGlossaryHints()
     QTRY_COMPARE(ollama.requests.size(), 1);
     const auto messages = ollama.requests.first().body.value("messages").toArray();
     const auto system = messages.at(0).toObject().value("content").toString();
+    QVERIFY(system.contains(u"MMORPGのチャットの翻訳"));
     QVERIFY(system.contains(QStringLiteral("translate copper as 銅")));
     QVERIFY(system.contains(QStringLiteral("healing potions")));
     QVERIFY(system.contains(QStringLiteral("回復薬")));
@@ -1006,6 +1008,7 @@ void OllamaTest::recoversKoreanQuantityAfterChatGptFallback()
     const auto request = remote.requests.first().body;
     QCOMPARE(request.value("input").toArray().first().toObject().value("content").toString(), source);
     QVERIFY(request.value("instructions").toString().contains(u"個につき"));
+    QVERIFY(request.value("instructions").toString().contains(u"MMORPGのチャットの翻訳"));
     QVERIFY(!QJsonDocument(request).toJson().contains("Synthetic"));
     if (switchService) {
         translation.setDirectCloudTranslation(true);
@@ -1019,6 +1022,7 @@ void OllamaTest::recoversKoreanQuantityAfterChatGptFallback()
         QCOMPARE(messages.at(1).toObject().value("content").toString(), source);
         const auto instructions = messages.at(0).toObject().value("content").toString();
         QVERIFY(instructions.contains(u"カタカナ") && instructions.contains(u"個につき"));
+        QVERIFY(instructions.contains(u"MMORPGのチャットの翻訳"));
         local.respond(1, recoverLocally ? localReply : wrong(localReply));
     }
     QTRY_VERIFY(!row.data(ChatHistory::TranslationPendingRole).toBool());

@@ -1,5 +1,7 @@
 #include "ollama_translation.h"
 
+#include "chat_rules.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -128,6 +130,7 @@ QByteArray requestBody(const QString &model, const TranslationRequest &request, 
     }
     instruction += request.koreanRateInstructions();
     instruction += dictionary.glossaryInstruction(request);
+    instruction.prepend(chatTranslationContext(request.kind));
     const QJsonArray messages{
         QJsonObject{{QStringLiteral("role"), QStringLiteral("system")},
                     {QStringLiteral("content"), instruction}},

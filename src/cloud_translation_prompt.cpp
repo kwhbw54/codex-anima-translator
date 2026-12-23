@@ -1,5 +1,6 @@
 #include "cloud_translation_prompt.h"
 
+#include "chat_rules.h"
 #include "term_dictionary.h"
 
 namespace cact {
@@ -42,7 +43,7 @@ QString cloudTranslationInstructions(const TranslationRequest &request, const Te
     if (dictionary) {
         instructions += dictionary->glossaryInstruction(request);
     }
-    return instructions;
+    return chatTranslationContext(request.kind) + instructions;
 }
 
 } // namespace cact

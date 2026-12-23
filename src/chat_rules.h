@@ -60,5 +60,6 @@ struct ChatRules {
 // Configure once at startup, before building the dictionary or using any translation patterns.
 [[nodiscard]] QString initializeChatRules(const QString &path, bool createIfMissing);
 [[nodiscard]] const ChatRules &chatRules();
+[[nodiscard]] QString chatTranslationContext(TranslationRequest::Kind kind);
 
 } // namespace cact

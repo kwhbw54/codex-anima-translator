@@ -94,6 +94,8 @@ private slots:
         const QStringList expectedLocal = cloudOnly ? QStringList{} : QStringList{QStringLiteral("Synthetic private message.")};
         QCOMPARE(local.requests, expectedLocal);
         const auto &body = server.requests.at(1).body;
+        QVERIFY(body.value("systemInstruction").toObject().value("parts").toArray()
+                    .first().toObject().value("text").toString().contains(u"MMORPGのチャットの翻訳"));
         const auto contents = body.value("contents").toArray();
         QCOMPARE(contents.size(), 1);
         QCOMPARE(contents.first().toObject().value("parts").toArray().first().toObject().value("text").toString(), source);
@@ -113,6 +115,7 @@ private slots:
         const auto instructions = sent.value("systemInstruction").toObject().value("parts").toArray()
             .first().toObject().value("text").toString();
         QVERIFY(instructions.contains(u"Yo, bro!") && instructions.contains(u"No emoji"));
+        QVERIFY(instructions.contains(u"MMORPGのチャットの翻訳"));
         QVERIFY(instructions.contains(OutgoingTranslationFormat));
         QCOMPARE(sent.value("contents").toArray().first().toObject().value("parts").toArray()
                      .first().toObject().value("text").toString(), japanese);
