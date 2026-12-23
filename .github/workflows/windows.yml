@@ -109,7 +109,7 @@ jobs:
           $process = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$compiler`""
           if ($process.ExitCode -ne 0) { throw 'Failed to install Inno Setup' }
           $revision = $env:GITHUB_SHA.Substring(0, 12)
-          if ($env:GITHUB_REF -eq 'refs/tags/v0.1.0rc') { $revision = 'v0.1.0rc' }
+          if ($env:GITHUB_REF -match '^refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$') { $revision = $Matches[1] }
           & "$compiler\ISCC.exe" "/DRevision=$revision" "/DPayload=$PWD\build\CACT" "/O$PWD\build" packaging/windows/CACT.iss
           if ($LASTEXITCODE -ne 0) { throw 'Failed to compile installer' }
           Copy-Item doc/index.html build/CACT-Windows-Guide.html

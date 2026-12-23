@@ -4,21 +4,21 @@ Codex Animaのゲーム内コミュニケーションを翻訳するアプリ。
 
 Linux版はUbuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う。翻訳バックエンドは交換可能で、OllamaとLocal AI Fabric（LAF）は任意。モデルは速度と品質を実測して決める。
 
-開発版では、よく使う英語の短い発言を `gg（おつ！）` や `ty（ありがと！）` と1行で表示します。辞書に一致した発言はこのPCだけで訳します。[スラング辞書の内容と変更方法](DICTIONARY.md#英語のチャットスラング)
+よく使う英語の短い発言を `gg（おつ！）` や `ty（ありがと！）` と1行で表示します。短文辞書に一致した発言はこのPCだけで訳します。[スラング辞書の内容と変更方法](DICTIONARY.md#英語のチャットスラング)
 
-## プレリリース版を入手する
+## 正式版を入手する
 
-[GitHub Releases](https://github.com/kwhbw54/codex-anima-translator/releases) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。
+[GitHub Releases の最新版](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。[v0.1.1 の変更点](doc/release-v0.1.1.md)
 
 Linux は `tar -xzf CACT-Linux-x86_64.tgz` で展開して [CACT/doc/linux.html](doc/linux.html) の依存パッケージを導入し、`cd CACT` → `./CACT --setup` で翻訳サービスを設定します。ゲーム起動後は `./CACT` で X11 / XWayland 上の一般チャットを OCR で読み取ります。Linux 用のパケット受信ランチャーは含まれません。
 
-## Windows版の試用
+## Windows版
 
-Windows版はWindows 11 x64向けに試用中です。開発版ではChatGPT、Gemini APIキー、ローカルLLMを選べます。ゲーム内チャットの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
+Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べます。全体・叫ぶの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
 
 ### インストールと使い方
 
-[Windows CI](https://github.com/kwhbw54/codex-anima-translator/actions/workflows/windows.yml) の対象ブランチで成功した実行を開き、Artifacts から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。開発中の未署名版です。入手元と対象コミットを確認してください。
+[正式版の配布ページ](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。インストーラは未署名です。入手元と `SHA256SUMS.txt` を確認してください。
 
 インストール後はスタートメニューの「CACT デモ」でゲームなしの動作確認、「CACT」で通常起動、「CACT 使い方」で同梱の説明書を開けます。インストール先は既定で `%LOCALAPPDATA%\Programs\CACT` です。ゲームの受信には別途 Npcap、ローカル翻訳には別途エンジンとモデルが必要です。インストールだけでは受信やログインは始まりません。
 
@@ -42,13 +42,13 @@ Windows CIと同じ構成でビルドするには、CMakeに `-DCACT_BUILD_CHATG
 
 ### Windows インストーラの生成
 
-Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build/windows build/CACT` で新規フォルダーに本体と受信プログラム、認証用 Python、Qt プラグインと QML、依存 DLL、説明書を配置します。既存の出力先は上書きしません。Inno Setup に `Payload`（このフォルダーの絶対パス）と `Revision`（コミットの短縮 SHA）を渡して [CACT.iss](packaging/windows/CACT.iss) をコンパイルします。
+Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build/windows build/CACT` で新規フォルダーに本体と受信プログラム、認証用 Python、Qt プラグインと QML、依存 DLL、説明書を配置します。既存の出力先は上書きしません。Inno Setup に `Payload`（このフォルダーの絶対パス）と `Revision`（正式版のタグ名、開発時はコミットの短縮 SHA）を渡して [CACT.iss](packaging/windows/CACT.iss) をコンパイルします。
 
 Windows CI は実際にインストールし、開発環境の PATH を外して合成文の起動テストと認証用ランタイムのテストを実行します。HTML の一致・同梱物・アンインストールを確認後に Actions の成果物を作ります。
 
-Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.1.0rc` タグを対象に、両 OS のテスト成功と main への取り込みを確認してからプレリリースを作成します。
+Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.1.1` タグを対象に、両 OS のテスト成功と main への取り込みを確認してから正式版を公開します。
 
-## フレンドとの個人チャット（v0.1.0rc 後の開発版）
+## フレンドとの個人チャット
 
 「設定」→「フレンドの個人チャットを翻訳」で1対1の専用画面を開きます。ゲーム画面内の小窓から「本文の範囲を選ぶ」で読み取るか、本文だけを貼り付けて翻訳します。小窓を継続監視せず、通常欄のささやきの設定とは独立しています。
 
