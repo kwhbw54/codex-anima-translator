@@ -78,11 +78,20 @@ jobs:
           CACT_TEST_DESKTOP_COMPOSITION=1 ctest --test-dir build/windows \
             -R '^cact-windows-transparency$' --verbose --no-tests=error
 
-      - name: Test the toolbar, shortcuts, translation and receive
+      - name: Test translation and receive
         shell: msys2 {0}
         run: |
-          ctest --test-dir build/windows -R '^cact-overlay-controls$' --output-on-failure --no-tests=error
           ctest --test-dir build/windows -E '^cact-(openai-connection|windows-auth(-runtime)?|overlay-controls|windows-transparency)$' --output-on-failure --no-tests=error
+
+      - name: Test the toolbar and shortcuts
+        shell: msys2 {0}
+        run: |
+          if ! ctest --test-dir build/windows -R '^cact-overlay-controls$' --output-on-failure --no-tests=error; then
+            if test -f build/windows/overlay-controls.txt; then
+              cat build/windows/overlay-controls.txt
+            fi
+            exit 1
+          fi
 
       - name: Stage the application, Qt, MinGW runtime and offline guide
         shell: msys2 {0}

@@ -204,7 +204,9 @@ if(BUILD_TESTING)
         add_executable(cact-overlay-controls-test tests/overlay_controls_test.cpp)
         target_link_libraries(cact-overlay-controls-test PRIVATE cact_overlay_ui Qt6::Test)
         if(WIN32)
-            add_test(NAME cact-overlay-controls COMMAND cact-overlay-controls-test -platform offscreen)
+            # Qt's Windows GUI entry point can leave CTest's captured stdout empty.
+            add_test(NAME cact-overlay-controls COMMAND cact-overlay-controls-test -platform offscreen
+                     -o -,txt -o overlay-controls.txt,txt)
             add_test(NAME cact-windows-transparency
                 COMMAND cact-overlay-controls-test -platform windows
                         backgroundOpacity regionBackgroundOpacity desktopComposition sharedColorPicker)
