@@ -7,6 +7,7 @@
 #include "openai_connection.h"
 #include "outgoing_translation.h"
 #include "public_screen.h"
+#include "receive_pipe.h"
 #include "region_translation.h"
 
 #include <QJsonArray>
@@ -151,6 +152,47 @@ private slots:
         task.setReviewDestination(cloud, QStringLiteral("Gemini"), true);
         task.translateReviewed(body, QStringLiteral("ChatGPT"));
         QCOMPARE(cloud.ids.size(), 1);
+    }
+
+    void generalPacketRequiresPlayer()
+    {
+        QList<ChatEvent> events;
+        ReceivePipe input([&](ChatEvent event) { events.append(std::move(event)); },
+                          ReceivePipe::Mode::PublicChatLines);
+        QJsonObject row{{"channel", "normal"}, {"sender", "Synthetic"}, {"message", "Wait here."}, {"source", "packet"}};
+        const auto feed = [&] { return input.feedPublicChatLines(QJsonDocument(row).toJson(QJsonDocument::Compact) + '\n'); };
+        QVERIFY(feed());
+        for (const auto &speaker : {"npc", "anima", "unknown", "", "Player"}) {
+            row.insert("speaker", QString::fromLatin1(speaker));
+            QVERIFY(feed());
+        }
+        QVERIFY(events.isEmpty());
+        row.insert("speaker", "player");
+        QVERIFY(feed());
+        QCOMPARE(events.size(), 1);
+        QCOMPARE(events.front().speaker, SpeakerKind::Player);
+        QCOMPARE(events.front().origin, MessageOrigin::Server);
+        row.remove("source");
+        QVERIFY(feed());
+        QCOMPARE(events.size(), 1);
+
+        ChatHistory history;
+        Recorder backend;
+        ChatTranslation chat(history, backend, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        for (auto speaker : {SpeakerKind::Unknown, SpeakerKind::Npc, SpeakerKind::Anima}) {
+            auto excluded = events.front();
+            excluded.speaker = speaker;
+            QVERIFY(!chat.appendReceivedChat(excluded));
+            if (speaker != SpeakerKind::Unknown) {
+                excluded.origin = MessageOrigin::PublicScreen;
+                QVERIFY(!chat.appendReceivedChat(excluded));
+            }
+        }
+        QCOMPARE(history.rowCount(), 0);
+        QVERIFY(backend.messages.isEmpty());
+        QVERIFY(chat.appendReceivedChat(events.front()));
+        QCOMPARE(history.rowCount(), 1);
+        QCOMPARE(backend.messages, QStringList{QStringLiteral("Wait here.")});
     }
 
     void publicScreenChannels()

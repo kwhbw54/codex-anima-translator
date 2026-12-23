@@ -288,22 +288,29 @@ void PacketChatStream::feed(CapturedTcpSegment segment, TcpReassembler::TimePoin
     }
 
     const auto emitPublicChat = [&](ChatEvent event) {
-        if (event.origin != MessageOrigin::Server) {
-            if (event.channel == ChatChannel::Normal && onUnclassifiedNormal) {
+        if (event.channel == ChatChannel::Normal &&
+            (event.origin != MessageOrigin::Server || event.speaker != SpeakerKind::Player)) {
+            if (event.speaker == SpeakerKind::Unknown && onUnclassifiedNormal) {
                 onUnclassifiedNormal();
             }
+            return;
+        }
+        if (event.origin != MessageOrigin::Server) {
             return;
         }
         const auto channel = packetChatChannelName(event.channel);
         if (channel.isEmpty() || event.kind != MessageKind::Chat || !isValidPublicChatText(event.sender, event.message)) {
             return;
         }
-        const QJsonObject record{
+        QJsonObject record{
             {QStringLiteral("channel"), channel},
             {QStringLiteral("sender"), event.sender},
             {QStringLiteral("message"), event.message},
             {QStringLiteral("source"), QStringLiteral("packet")},
         };
+        if (event.channel == ChatChannel::Normal) {
+            record.insert(QStringLiteral("speaker"), QStringLiteral("player"));
+        }
         auto line = QJsonDocument(record).toJson(QJsonDocument::Compact);
         if (line.size() <= MaxPublicChatLineBytes) {
             line.append('\n');

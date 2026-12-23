@@ -2340,6 +2340,12 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
 
 bool ChatTranslation::appendReceivedChat(ChatEvent event)
 {
+    // Never let excluded speakers reach history, conversation context or a translation backend.
+    if (event.channel == ChatChannel::Normal &&
+        (event.speaker == SpeakerKind::Npc || event.speaker == SpeakerKind::Anima ||
+         (event.origin == MessageOrigin::Server && event.speaker != SpeakerKind::Player))) {
+        return false;
+    }
     // Consume the previous cue even if this line has to be shown verbatim.
     auto previous = slangContexts_.take(event.channel);
     const bool notice = isScreenNotice(event);

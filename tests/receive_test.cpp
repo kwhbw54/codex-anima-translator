@@ -239,10 +239,17 @@ void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
     constexpr quint16 fixturePublic = 0x1001;
     constexpr quint16 fixturePrivate = 0x1002;
     constexpr quint16 fixtureUnverified = 0x1003;
+    constexpr quint16 fixtureOtherSpeakers = 0x1004;
     cact::OpcodeRegistry registry;
     QVERIFY(registry.registerDecoder(fixturePublic, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
         return cact::ChatEvent{QStringLiteral("Synthetic"), QString::fromUtf8(body), cact::ChatChannel::Normal,
-                               cact::MessageKind::Chat, cact::MessageOrigin::Server};
+                               cact::MessageKind::Chat, cact::MessageOrigin::Server, cact::SpeakerKind::Player};
+    }));
+    QVERIFY(registry.registerDecoder(fixtureOtherSpeakers, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
+        const auto speaker = body == "npc" ? cact::SpeakerKind::Npc :
+            body == "anima" ? cact::SpeakerKind::Anima : cact::SpeakerKind::Unknown;
+        return cact::ChatEvent{QStringLiteral("Synthetic"), QStringLiteral("A public line"), cact::ChatChannel::Normal,
+                               cact::MessageKind::Chat, cact::MessageOrigin::Server, speaker};
     }));
     QVERIFY(registry.registerDecoder(fixturePrivate, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
         return cact::ChatEvent{{}, QString::fromUtf8(body), cact::ChatChannel::Private,
@@ -258,7 +265,10 @@ void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
     constexpr quint32 first = 42;
     const auto frame = cact::fixture::frame(fixturePublic, "A public line");
     const auto bytes = frame + cact::fixture::frame(fixturePrivate, "private fixture content") +
-        cact::fixture::frame(fixtureUnverified, "unverified fixture content") + frame;
+        cact::fixture::frame(fixtureUnverified, "unverified fixture content") +
+        cact::fixture::frame(fixtureOtherSpeakers, "npc") +
+        cact::fixture::frame(fixtureOtherSpeakers, "anima") +
+        cact::fixture::frame(fixtureOtherSpeakers, "unknown") + frame;
     const QByteArrayView view(bytes);
     stream.feed({first - 20, frame, false, false, false}, Start, collect);
     QVERIFY(records.isEmpty());
@@ -272,6 +282,7 @@ void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
         QVERIFY(record.endsWith('\n'));
         const auto json = QJsonDocument::fromJson(record).object();
         QCOMPARE(json.value("channel").toString(), QStringLiteral("normal"));
+        QCOMPARE(json.value("speaker").toString(), QStringLiteral("player"));
         QCOMPARE(json.value("sender").toString(), QStringLiteral("Synthetic"));
         QCOMPARE(json.value("message").toString(), QStringLiteral("A public line"));
         QCOMPARE(json.value("source").toString(), QStringLiteral("packet"));
@@ -296,6 +307,7 @@ void ReceiveTest::recognizesGeneralLayoutWithoutPublishingUnverifiedSpeech()
     QCOMPARE(event->channel, cact::ChatChannel::Normal);
     QCOMPARE(event->message, message);
     QCOMPARE(event->origin, cact::MessageOrigin::Unverified);
+    QCOMPARE(event->speaker, cact::SpeakerKind::Unknown);
     QVERIFY(event->sender.isEmpty());
     QVERIFY(std::holds_alternative<DecodeIssue>(protocol.opcodes.decode(0x001f, body + "!")));
 
