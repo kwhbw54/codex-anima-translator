@@ -190,11 +190,17 @@ bool readDungeons(const QJsonArray &rows, QList<DungeonTerm> &dungeons)
         }
         dungeons.append(std::move(term));
     }
-    // Older profiles omitted VM's normal alias. Respect explicit alias lists and reassignments.
-    if (!koreanKeys.contains(QStringLiteral("비셔스"))) {
-        for (qsizetype i = 0; i < dungeons.size(); ++i) {
-            if (dungeons[i].english == u"Vicious Mansion" && !rows.at(i).toObject().contains("ko_aliases")) {
-                dungeons[i].koreanAliases.append(QStringLiteral("비셔스"));
+    // Fill only old default alias lists in memory. A name reassigned to another dungeon wins.
+    for (qsizetype i = 0; i < dungeons.size(); ++i) {
+        auto &term = dungeons[i];
+        if (term.english == u"Vicious Mansion" && !rows.at(i).toObject().contains("ko_aliases") &&
+            !koreanKeys.contains(QStringLiteral("비셔스"))) {
+            term.koreanAliases.append(QStringLiteral("비셔스"));
+        } else if (term.english == u"Heroes Tomb" && term.koreanAliases == QStringList{QStringLiteral("영던")}) {
+            for (const auto &alias : {QStringLiteral("영웅의무덤"), QStringLiteral("영웅의 무덤")}) {
+                if (!koreanKeys.contains(alias)) {
+                    term.koreanAliases.append(alias);
+                }
             }
         }
     }

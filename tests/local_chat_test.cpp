@@ -111,6 +111,35 @@ private slots:
         QCOMPARE(rows.last().translation, QStringLiteral("北門集合"));
     }
 
+    void koreanOpenRecruitmentWithDifficultyAndLastPlayer()
+    {
+        const auto source = QStringLiteral("/all 영웅의무덤 갈 아무나 [쉬움] 마지막 한분!");
+        const auto expected = QStringLiteral("英雄（イージー）、誰でも参加可、あと1人募集");
+        ChatHistory history;
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        QVERIFY(chat.appendReceivedChat(message(source)));
+        QCOMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
+        QVERIFY(local.messages.isEmpty());
+        QVERIFY(fallback.messages.isEmpty());
+        QCOMPARE(translateGameChat(u"영웅의 무덤 가실 분 아무나 [ 쉬움 ] 마지막 한 분", nullptr), expected);
+        QCOMPARE(translateGameChat(u"영던 쉬움 아무나 마지막 1명", nullptr), expected);
+        const auto gathering = QStringLiteral("영웅의 무덤 갈 아무나 [ 쉬움 ] 마지막 한 분 미션 받고 모이는중");
+        QVERIFY(chat.appendReceivedChat(message(gathering)));
+        QCOMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(),
+                 expected + QStringLiteral("。ミッションを受けて集合中"));
+        QVERIFY(local.messages.isEmpty());
+        QVERIFY(fallback.messages.isEmpty());
+        QCOMPARE(translateGameChat(u"영던 아무나 [쉬움] 마지막 한분 모이는 중", nullptr),
+                 expected + QStringLiteral("。集合中"));
+        QCOMPARE(translateGameChat(u"맹독 가실 아무나 마지막 두분 (4/6)", nullptr),
+                 QStringLiteral("猛毒、誰でも参加可、あと2人募集（4/6人）"));
+        QVERIFY(translateGameChat(u"어영 가실 아무나 [쉬움] 마지막 한분", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"영던 가실 아무나 [쉬움] 마지막 두분 5/6", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"영던 가실 아무나 [쉬움] 마지막 1분 뒤에 출발", nullptr).isEmpty());
+        QVERIFY(translateGameChat(u"영던 가실 아무나 [쉬움 마지막 한분", nullptr).isEmpty());
+    }
+
     void koreanDungeonRunsKeepPurposeDifficultyAndCounts()
     {
         ChatHistory history;

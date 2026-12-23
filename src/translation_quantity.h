@@ -23,6 +23,12 @@ inline constexpr QStringView EnglishOwnRole = uR"((?:i['’]?m|i\h+am)\h+(?:an?\
 inline constexpr QStringView KoreanRecruitmentInvitation =
     uR"((?:모십니다|모[셔서][요여]|오세[요여]|구합니다|구해요|모집합니다|모집해요))";
 inline constexpr QStringView KoreanRecruitmentAlternative = uR"((?:혹은|또는|아니면))";
+inline constexpr QStringView KoreanEasyDifficulty = uR"((?:쉬움|\[\h*쉬움\h*\]))";
+inline const QString &koreanOpenRecruitmentPattern()
+{
+    static const auto pattern = QStringLiteral(R"(아무나(?:\h*%1)?(?:\h*마지막)?)").arg(KoreanEasyDifficulty);
+    return pattern;
+}
 inline const QString &koreanRecruitmentRolePattern() { return chatRules().koreanRoles; }
 inline constexpr QStringView KoreanRecruitmentHeadcount =
     uR"((?:[1-9][0-9]?|한|두|세|네|다섯|여섯|일곱|여덟|아홉))";

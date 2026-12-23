@@ -100,13 +100,15 @@ const QRegularExpression &koreanQuantities()
 
 const QRegularExpression &koreanRecruitmentQuantities()
 {
-    // An invitation or an alternative role can disambiguate 분 as a person counter.
+    // A native numeral such as 한 in 마지막 한 분 still counts people when more text follows.
+    // Digits in 1분 can mean minutes, so require both recruitment context and a compatible ending.
+    static const auto ending = QStringLiteral(
+        R"rx((?:\h*(?:%1|%2\h+%3(?:\h+님)?)(?![\p{sc=Hangul}\p{sc=Latin}\p{N}_])|[\h.!?~〜()\[\]]*%4\z))rx")
+        .arg(KoreanRecruitmentInvitation, KoreanRecruitmentAlternative, koreanRecruitmentRolePattern(), PartySizeDecoration);
     static const QRegularExpression expression(QStringLiteral(
-        R"rx((?:(?:가실|갈)\h*(?:분)?|(?<![\p{sc=Hangul}\p{sc=Latin}\p{N}_])(?:아무나|%1\h*(?:포함\h*(?:외\h*)?)?)))rx"
-        R"rx(\h*(?<amount>%2)\h*(?<unit>분))rx"
-        R"rx((?=\h*(?:%3|%5\h+%1(?:\h+님)?)(?![\p{sc=Hangul}\p{sc=Latin}\p{N}_])|[\h.!?~〜()\[\]]*%4\z))rx")
-        .arg(koreanRecruitmentRolePattern(), KoreanRecruitmentHeadcount, KoreanRecruitmentInvitation,
-             PartySizeDecoration, KoreanRecruitmentAlternative));
+        R"rx((?:(?:가실|갈)\h*(?:분)?|(?<![\p{sc=Hangul}\p{sc=Latin}\p{N}_])(?:%1|마지막(?=\h*[가-힣])|%2\h*(?:포함\h*(?:외\h*)?)?)))rx"
+        R"rx(\h*(?<amount>%3)(?:(?<=[가-힣])(?=\h*분(?![\p{L}\p{M}\p{N}_]))|(?=\h*분%4))\h*(?<unit>분))rx")
+        .arg(koreanOpenRecruitmentPattern(), koreanRecruitmentRolePattern(), KoreanRecruitmentHeadcount, ending));
     return expression;
 }
 

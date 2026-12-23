@@ -147,6 +147,17 @@ class ChatRulesTest(unittest.TestCase):
                       "넷피벌러 비셔스 돌분": ""}, "--no-ollama")
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
 
+    def test_legacy_heroes_tomb_aliases_respect_custom_dungeons(self):
+        self.receive({"gracias": "ありがとう"}, "--no-ollama")
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        tomb = next(entry for entry in rules["dungeons"] if entry["code"] == "TOH")
+        tomb.update(ko_aliases=["영던"], short_ja="合成の墓")
+        rules["dungeons"].append({"en": "Synthetic Cave", "ja": "合成洞窟", "ko_aliases": ["영웅의 무덤"]})
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"영웅의무덤 갈 아무나 [쉬움] 마지막 두분": "合成の墓（イージー）、誰でも参加可、あと2人募集",
+                      "영웅의 무덤 아무나 마지막 한분": "合成洞窟、誰でも参加可、あと1人募集"}, "--no-ollama")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
     def test_packet_mode_accepts_fallback_without_a_key(self):
         self.receive({"gracias": "ありがとう"}, "--openai-fallback", log_event="OpenAI fallback unavailable")
 
