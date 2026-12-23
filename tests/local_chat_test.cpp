@@ -6,6 +6,7 @@
 #include "openai_connection.h"
 #include "outgoing_translation.h"
 #include "public_screen.h"
+#include "region_translation.h"
 
 #include <QJsonArray>
 #include <QSettings>
@@ -48,6 +49,41 @@ QByteArray reply(bool ollama)
 class LocalChatTest final : public QObject {
     Q_OBJECT
 private slots:
+    void friendReviewNeverFallsBackOrReusesApproval()
+    {
+        Recorder local;
+        Recorder cloud;
+        RegionTranslation task(local, nullptr, RegionTranslation::Mode::ReviewFirst);
+        const auto body = QStringLiteral("Meet me by the north gate.");
+        task.setReviewDestination(local, QStringLiteral("Ollama"), false);
+        task.translateReviewed(body, {});
+        QCOMPARE(local.messages, QStringList{body});
+        emit local.finished(local.ids.first(), {}, false);
+        QVERIFY(cloud.ids.isEmpty());
+        QVERIFY(task.translation().isEmpty());
+        task.translateReviewed(body, {});
+        task.setReviewDestination(cloud, QStringLiteral("ChatGPT"), true);
+        QCOMPARE(local.canceled, QList<quint64>{local.ids.last()});
+        emit local.finished(local.ids.last(), QStringLiteral("古い訳"), true);
+        QVERIFY(task.translation().isEmpty());
+        task.translateReviewed(body, {});
+        task.translateReviewed(body, QStringLiteral("Gemini"));
+        task.translateReviewed(QString(2049, u'a'), QStringLiteral("ChatGPT"));
+        QVERIFY(cloud.ids.isEmpty());
+        task.translateReviewed(body, QStringLiteral("ChatGPT"));
+        QCOMPARE(cloud.messages, QStringList{body});
+        task.clear();
+        QCOMPARE(cloud.canceled, cloud.ids);
+        emit cloud.finished(cloud.ids.last(), QStringLiteral("古い訳"), true);
+        task.translateReviewed(body, {});
+        QCOMPARE(cloud.ids.size(), 1);
+        QVERIFY(task.original().isEmpty());
+        QVERIFY(task.translation().isEmpty());
+        task.setReviewDestination(cloud, QStringLiteral("Gemini"), true);
+        task.translateReviewed(body, QStringLiteral("ChatGPT"));
+        QCOMPARE(cloud.ids.size(), 1);
+    }
+
     void publicScreenChannels()
     {
         GeneralScreenRows rows;

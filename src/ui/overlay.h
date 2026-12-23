@@ -63,6 +63,8 @@ public:
     Q_INVOKABLE void closeComposer();
     Q_INVOKABLE void insertGameDraft();
     Q_INVOKABLE void beginRegionSelection();
+    Q_INVOKABLE void showFriendChat();
+    Q_INVOKABLE void selectFriendArea();
     Q_INVOKABLE void cancelRegionSelection();
     Q_INVOKABLE void submitRegionSelection(const QRectF &logicalRegion);
     Q_INVOKABLE void closeRegionResult();
@@ -112,6 +114,7 @@ private:
     void scheduleSave();
     void raisePinnedOverlays();
     void hideRegionSelector(bool resumeComposer);
+    void beginSelection(bool forFriend);
 
     QQmlComponent windowComponent_;
     QQmlComponent settingsComponent_;
@@ -127,6 +130,9 @@ private:
     OutgoingTranslation *const outgoing_;
     const WId gameWindow_;
     RegionTranslation *const regionTranslation_;
+    RegionTranslation *const friendTranslation_;
+    QQuickWindow *friendWindow_ = nullptr;
+    bool selectingFriend_ = false;
     QQuickWindow *regionSelector_ = nullptr;
     QQuickWindow *regionResult_ = nullptr;
     QQuickWindow *regionResultOwner_ = nullptr;

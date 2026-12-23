@@ -25,7 +25,7 @@ public:
     bool reading() const { return repeat_.isActive(); }
     QString status() const { return status_; }
     QString preview() const { return preview_; }
-    Q_INVOKABLE void selectArea(QWindow *owner, bool general);
+    Q_INVOKABLE void selectArea(QWindow *owner, bool general, bool forFriend = false);
     Q_INVOKABLE void cancelRegionSelection();
     Q_INVOKABLE void submitRegionSelection(const QRectF &logical);
     Q_INVOKABLE void stop();
@@ -50,6 +50,7 @@ private:
     QRect area_;
     QRect generalArea_;
     bool general_ = false;
+    bool forFriend_ = false;
     bool canceled_ = false;
     QTimer repeat_;
     QTimer deadline_;

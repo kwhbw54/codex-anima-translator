@@ -28,6 +28,32 @@ private slots:
         qunsetenv("CACT_OCR_LIBRARY_PATH");
     }
 
+    void reviewsPrivateSelectionBeforeAnyRequest()
+    {
+        Recorder backend;
+        RegionTranslation task(backend, nullptr, RegionTranslation::Mode::ReviewFirst);
+        task.setReviewDestination(backend, QStringLiteral("ChatGPT"), true);
+        QSignalSpy previews(&task, &RegionTranslation::previewReady);
+        qputenv("CACT_TEST_TEXT", "Synthetic: Wait at the gate.");
+        task.start(42, QRect(11, 17, 100, 40));
+        QTRY_COMPARE_WITH_TIMEOUT(previews.size(), 1, 10000);
+        QCOMPARE(previews.first().first().toString(), QStringLiteral("Synthetic: Wait at the gate."));
+        QVERIFY(task.original().isEmpty());
+        QVERIFY(!task.busy());
+        QVERIFY(backend.calls.isEmpty());
+        const auto body = QStringLiteral("Wait at the gate.");
+        task.translateReviewed(body, {});
+        task.translateReviewed(body, QStringLiteral("Gemini"));
+        QVERIFY(backend.calls.isEmpty());
+        task.translateReviewed(body, QStringLiteral("ChatGPT"));
+        QCOMPARE(backend.calls.size(), 1);
+        QCOMPARE(backend.calls.first().text, body);
+        QCOMPARE(task.translation(), QStringLiteral("門で待って。"));
+        task.clear();
+        QVERIFY(task.original().isEmpty());
+        QVERIFY(task.translation().isEmpty());
+    }
+
     void readsSelection()
     {
         Recorder backend;

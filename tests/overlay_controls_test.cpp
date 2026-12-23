@@ -40,6 +40,56 @@ class OverlayControlsTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void friendChatRequiresReviewAndClearsOnClose()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        cact::OpenAiConnection connection(profile.path(), {}, nullptr, true);
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history, profile.filePath(QStringLiteral("overlays.json")),
+                                     true, connection.backend(), 0, &connection);
+        auto *overlay = manager.openWindow();
+        QVERIFY(overlay);
+        manager.showFirstSettings();
+        auto *open = overlay->findChild<QQuickItem *>(QStringLiteral("openFriendChat"));
+        QVERIFY(open);
+        open->window()->resize(520, 670);
+        QTRY_VERIFY(open->window()->isExposed());
+        QTRY_VERIFY(open->window()->height() >= 600);
+        click(open);
+        auto *window = manager.findChild<QQuickWindow *>(QStringLiteral("friendChatWindow"));
+        QVERIFY(window);
+        window->resize(484, 482);
+        QTRY_VERIFY(window->isExposed());
+        QTRY_VERIFY(window->height() >= 410);
+        auto *input = window->findChild<QQuickItem *>(QStringLiteral("friendOriginal"));
+        auto *translate = window->findChild<QQuickItem *>(QStringLiteral("translateFriendMessage"));
+        auto *review = window->findChild<QObject *>(QStringLiteral("friendCloudReview"));
+        QVERIFY(input && translate && review);
+        QVERIFY(!translate->isEnabled());
+        window->setProperty("capturedText", QStringLiteral("Synthetic: Wait at the gate."));
+        QCOMPARE(input->property("text").toString(), QStringLiteral("Synthetic: Wait at the gate."));
+        input->setProperty("text", QStringLiteral("Wait at the gate."));
+        QTRY_VERIFY(translate->isEnabled());
+        click(translate);
+        QTRY_VERIFY(review->property("visible").toBool());
+        QCOMPARE(review->property("destination").toString(), QStringLiteral("ChatGPT"));
+        QCOMPARE(review->property("body").toString(), QStringLiteral("Wait at the gate."));
+        QVERIFY(QMetaObject::invokeMethod(review, "reject"));
+        QTRY_VERIFY(review->property("body").toString().isEmpty());
+        QCOMPARE(history.rowCount(), 0);
+        window->close();
+        QTRY_VERIFY(!manager.findChild<QQuickWindow *>(QStringLiteral("friendChatWindow")));
+        manager.showFriendChat();
+        window = manager.findChild<QQuickWindow *>(QStringLiteral("friendChatWindow"));
+        QVERIFY(window);
+        input = window->findChild<QQuickItem *>(QStringLiteral("friendOriginal"));
+        QVERIFY(input && input->property("text").toString().isEmpty());
+        window->close();
+        QCOMPARE(history.rowCount(), 0);
+    }
+
     void styleFollowsSelectedService()
     {
         QTemporaryDir profile;

@@ -20,8 +20,9 @@
 
 namespace cact {
 
-RegionTranslation::RegionTranslation(TranslationBackend &backend, QObject *parent)
+RegionTranslation::RegionTranslation(TranslationBackend &backend, QObject *parent, Mode mode)
     : QObject(parent)
+    , mode_(mode)
     , helperPath_(QCoreApplication::applicationDirPath() + QStringLiteral("/cact-window-region"))
     , pythonPath_(QStandardPaths::findExecutable(QStringLiteral("python3")))
 {
@@ -147,6 +148,52 @@ void RegionTranslation::finishCapture(int exitCode, QProcess::ExitStatus exitSta
         emit changed();
         return;
     }
+    if (mode_ == Mode::ReviewFirst) {
+        const auto text = std::exchange(original_, {});
+        status_.clear();
+        emit changed();
+        emit previewReady(text);
+        return;
+    }
+    translateOriginal();
+}
+
+void RegionTranslation::setReviewDestination(TranslationBackend &backend, const QString &name, bool external)
+{
+    if (mode_ != Mode::ReviewFirst || (backend_ == &backend && destination_ == name && external_ == external)) {
+        return;
+    }
+    clear();
+    setBackend(backend);
+    destination_ = name;
+    external_ = external;
+    emit destinationChanged();
+}
+
+void RegionTranslation::translateReviewed(const QString &text, const QString &approvedDestination)
+{
+    if (mode_ != Mode::ReviewFirst || busy() || destination_.isEmpty() ||
+        (external_ ? approvedDestination != destination_ : !approvedDestination.isEmpty())) {
+        return;
+    }
+    clear();
+    if (!backend_->isAvailable()) {
+        status_ = tr("翻訳サービス連携で接続を確認してください。");
+        emit changed();
+        return;
+    }
+    const auto body = text.trimmed();
+    if (body.isEmpty() || body.toUtf8().size() > HttpTranslationBackend::MaxRequestBytes) {
+        status_ = tr("翻訳したい発言を1件ずつ入力してください。");
+        emit changed();
+        return;
+    }
+    original_ = body;
+    translateOriginal();
+}
+
+void RegionTranslation::translateOriginal()
+{
     constexpr auto kind = TranslationRequest::Kind::Region;
     const auto source = inferSourceLanguage(original_, kind);
     if (!source) {

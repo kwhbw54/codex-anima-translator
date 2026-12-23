@@ -86,6 +86,13 @@ ApplicationWindow {
             }
 
             Button {
+                objectName: "openFriendChat"
+                text: qsTr("フレンドの個人チャットを翻訳")
+                visible: root.windowManager.canTranslateOutgoing
+                onClicked: root.windowManager.showFriendChat()
+            }
+
+            Button {
                 id: editStyle
                 objectName: "editOutgoingStyle"
                 visible: !!root.outgoingStyle

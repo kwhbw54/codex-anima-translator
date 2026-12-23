@@ -88,12 +88,15 @@ OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString
     , outgoing_(outgoingBackend ? new OutgoingTranslation(*outgoingBackend, this) : nullptr)
     , gameWindow_(gameId)
     , regionTranslation_(outgoingBackend && gameId ? new RegionTranslation(*outgoingBackend, this) : nullptr)
+    , friendTranslation_(outgoingBackend ? new RegionTranslation(*outgoingBackend, this,
+                            RegionTranslation::Mode::ReviewFirst) : nullptr)
 {
     // Request alpha before QML creates either the overlay or its control window.
     QQuickWindow::setDefaultAlphaBuffer(true);
     const auto profile = settingsPath_.isEmpty() ? QString{} : QFileInfo(settingsPath_).absolutePath();
     if (outgoing_ && !openAi_) {
         outgoing_->style().select(profile, OutgoingStyle::Service::Ollama);
+        friendTranslation_->setReviewDestination(*outgoingBackend, outgoing_->style().serviceName(), false);
     }
     if (openAi_) {
         connect(openAi_, &OpenAiConnection::connectionRequested, this, &OverlayManager::showOpenAiConnection);
@@ -120,6 +123,8 @@ OverlayManager::OverlayManager(QQmlEngine &engine, ChatHistory &history, QString
                 }
                 outgoing_->setBackend(*destination);
                 outgoing_->style().select(profile, service);
+                friendTranslation_->setReviewDestination(*destination, outgoing_->style().serviceName(),
+                                                         destination == openAi_->backend());
             };
             const auto selectBackends = [this, outgoingBackend, selectOutgoing] {
                 selectOutgoing();
@@ -200,6 +205,9 @@ void OverlayManager::showOpenAiConnection()
 
 OverlayManager::~OverlayManager()
 {
+    if (friendTranslation_) {
+        friendTranslation_->clear();
+    }
     closeComposer();
     closeRegionResult();
 }
@@ -419,7 +427,9 @@ void OverlayManager::toggleComposer(int number, bool gameDraft)
 
 void OverlayManager::closeComposer()
 {
-    hideRegionSelector(false);
+    if (!selectingFriend_) {
+        hideRegionSelector(false);
+    }
     pasteTimer_.stop();
     pendingPaste_.clear();
 #ifdef Q_OS_WIN
@@ -446,12 +456,56 @@ void OverlayManager::closeComposer()
 
 void OverlayManager::beginRegionSelection()
 {
-    if (!canSelectRegion() || !composerWindow_ || pasteTimer_.isActive() ||
+    beginSelection(false);
+}
+
+void OverlayManager::showFriendChat()
+{
+    if (!friendTranslation_) {
+        return;
+    }
+    if (!friendWindow_) {
+        QQmlComponent component(windowComponent_.engine(), QUrl(QStringLiteral("qrc:/cact/FriendChatWindow.qml")));
+        friendWindow_ = createWindow(component, {
+            {QStringLiteral("windowManager"), QVariant::fromValue(this)},
+            {QStringLiteral("task"), QVariant::fromValue(friendTranslation_)},
+        }, this);
+        if (!friendWindow_) {
+            return;
+        }
+        connect(friendWindow_, &QQuickWindow::closing, this, [this, window = friendWindow_] {
+            if (friendWindow_ != window) {
+                return;
+            }
+            if (selectingFriend_) {
+                selectingFriend_ = false;
+                hideRegionSelector(false);
+            }
+            friendTranslation_->clear();
+            friendWindow_ = nullptr;
+            window->deleteLater();
+        });
+    }
+    friendWindow_->showNormal();
+    friendWindow_->raise();
+    friendWindow_->requestActivate();
+}
+
+void OverlayManager::selectFriendArea()
+{
+    if (friendWindow_) {
+        beginSelection(true);
+    }
+}
+
+void OverlayManager::beginSelection(bool forFriend)
+{
+    if (!canSelectRegion() || !(forFriend ? friendWindow_ : composerWindow_) || pasteTimer_.isActive() ||
         (regionSelector_ && regionSelector_->isVisible())) {
         return;
     }
-    auto *window = composerWindow_;
-    if (x11_.activeWindow() != gameWindow_) {
+    auto *window = forFriend ? friendWindow_ : composerWindow_;
+    if (!forFriend && x11_.activeWindow() != gameWindow_) {
         window->setProperty("composerStatus", tr("ゲーム画面を前面にしてから範囲を選択してください。"));
         return;
     }
@@ -477,11 +531,16 @@ void OverlayManager::beginRegionSelection()
     }
 
     closeRegionResult();
-    setComposerPositioning(window, false);
-    if (std::exchange(composerHasKeyboard_, false)) {
-        window->setKeyboardGrabEnabled(false);
+    selectingFriend_ = forFriend;
+    if (forFriend) {
+        window->hide();
+    } else {
+        setComposerPositioning(window, false);
+        if (std::exchange(composerHasKeyboard_, false)) {
+            window->setKeyboardGrabEnabled(false);
+        }
+        window->setProperty("composerInputReady", false);
     }
-    window->setProperty("composerInputReady", false);
     window->setProperty("composerStatus", QString{});
     nativeSelectionBounds_ = bounds;
     auto *target = *screen;
@@ -497,7 +556,11 @@ void OverlayManager::beginRegionSelection()
 
 void OverlayManager::cancelRegionSelection()
 {
-    hideRegionSelector(true);
+    const bool review = std::exchange(selectingFriend_, false);
+    hideRegionSelector(!review);
+    if (review && friendWindow_) {
+        showFriendChat();
+    }
 }
 
 void OverlayManager::hideRegionSelector(bool resumeComposer)
@@ -518,18 +581,22 @@ void OverlayManager::hideRegionSelector(bool resumeComposer)
 
 void OverlayManager::submitRegionSelection(const QRectF &logicalRegion)
 {
-    if (!regionSelector_ || !regionSelector_->isVisible() || !composerWindow_) {
+    if (!regionSelector_ || !regionSelector_->isVisible() || !(selectingFriend_ ? friendWindow_ : composerWindow_)) {
         return;
     }
-    auto *owner = composerWindow_;
+    const bool review = std::exchange(selectingFriend_, false);
+    auto *owner = review ? friendWindow_ : composerWindow_;
     auto *screen = regionSelector_->screen();
     const auto region = logicalRegion.normalized().intersected(QRectF(QPointF{}, regionSelector_->size()));
     const auto anchor = regionSelector_->position() + region.topLeft().toPoint();
     const auto ratio = regionSelector_->devicePixelRatio();
     const auto offset = QRectF(region.topLeft() * ratio, region.size() * ratio).toAlignedRect()
         .intersected(QRect(QPoint{}, nativeSelectionBounds_.size()));
-    hideRegionSelector(true);
-    if (x11_.activeWindow() != gameWindow_ || x11_.windowGeometry(gameWindow_) != nativeSelectionBounds_) {
+    hideRegionSelector(!review);
+    if (review) {
+        showFriendChat();
+    }
+    if ((!review && x11_.activeWindow() != gameWindow_) || x11_.windowGeometry(gameWindow_) != nativeSelectionBounds_) {
         owner->setProperty("composerStatus", tr("ゲーム画面が移動したため、範囲を選び直してください。"));
         return;
     }
@@ -538,6 +605,10 @@ void OverlayManager::submitRegionSelection(const QRectF &logicalRegion)
     }
     if (offset.width() > 4096 || offset.height() > 2304) {
         owner->setProperty("composerStatus", tr("範囲を4096 × 2304ピクセル以内に狭めてください。"));
+        return;
+    }
+    if (review) {
+        friendTranslation_->start(gameWindow_, offset);
         return;
     }
     const auto *entry = findWindow(owner);
