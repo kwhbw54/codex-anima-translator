@@ -1,0 +1,63 @@
+[
+  {
+    "id": "ko-joined-field",
+    "lang": "ko",
+    "source": "얼처필미같이할사람? 파티로 와요~",
+    "reference": "氷の軒でフィールドミッションやる人、PTに来てね〜",
+    "checks": {
+      "target": "氷の軒",
+      "activity": "フィールド(ミッション|任務)",
+      "action": "参加|募集|来て|入って|やる人|行(き|く)|一緒"
+    },
+    "known_errors": [
+      {"text": "氷鉱山のフィールドミッション参加者募集", "misses": "target"},
+      {"text": "氷の軒でボス討伐に行く人募集", "misses": "activity"}
+    ]
+  },
+  {
+    "id": "ko-mixed-recruitment",
+    "lang": "ko",
+    "source": "VG hard 힐러 구해요 / 缺補 4/6",
+    "reference": "猛毒ハード、回復役募集（4/6人）",
+    "checks": {
+      "target": "猛毒|VG",
+      "difficulty": "ハード|(?i:hard)",
+      "role": "回復役|ヒーラー|ヒラ",
+      "action": "募集|探し|来て|求む|いませんか",
+      "size": "4\\s*/\\s*6"
+    },
+    "known_errors": [
+      {"text": "猛毒ハード、火力役募集（4/6人）", "misses": "role"},
+      {"text": "猛毒ハード、ヒーラーで参加希望（4/6人）", "misses": "action"}
+    ]
+  },
+  {
+    "id": "ko-level-destination",
+    "lang": "ko",
+    "source": "업 ㅊㅊ 다음엔 수정 서쪽 같이 가자",
+    "reference": "レベルアップおめ！ 今度クリスタル洞窟の西に一緒に行こう",
+    "checks": {
+      "target": "(クリスタル|水晶)(の)?洞窟|CC",
+      "direction": "西",
+      "action": "おめ|オメ|祝"
+    },
+    "known_errors": [
+      {"text": "レベルアップおめ！ 今度西の修正に行こう", "misses": "target"},
+      {"text": "おめでとう、今度クリスタル洞窟の東に行こう", "misses": "direction"}
+    ]
+  },
+  {
+    "id": "ko-edit-typo",
+    "lang": "ko",
+    "source": "길드 공지 오타 수정했어요",
+    "reference": "ギルドのお知らせの誤字を直したよ",
+    "checks": {
+      "target": "誤字|打ち間違い|タイプミス|誤植",
+      "action": "直し|修正|訂正",
+      "sense": "^(?!.*(?:クリスタル|洞窟|水晶))"
+    },
+    "known_errors": [
+      {"text": "ギルドのお知らせの誤字をクリスタル洞窟に修正したよ", "misses": "sense"}
+    ]
+  }
+]

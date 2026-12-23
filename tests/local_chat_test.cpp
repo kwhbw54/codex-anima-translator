@@ -125,6 +125,8 @@ private slots:
         const QList<QPair<QString, QString>> cases{
             {QStringLiteral("영던 가실 분 아무나 [쉬움] 마지막 한분"), QStringLiteral("英雄イージー、あと1人来ない？")},
             {QStringLiteral("영던 가실 아무나 [쉬움] 마지막 1분 뒤에 출발"), QStringLiteral("あと1分で出発だよ")},
+            {QStringLiteral("어배가실 학자 그림자 전술뺴고 2분"), QStringLiteral("背徳ハード、学者・ドゥームナイト・戦闘術士以外であと2人！")},
+            {QStringLiteral("보스 전술 바꾸자"), QStringLiteral("ボス戦の戦術を変えよう")},
             {QStringLiteral("일반 맹독넷피 벌러 3 판 가실분"), QStringLiteral("VGでNeffy稼ぎ、3周行かない？")},
             {QStringLiteral("넷피벌러 비셔스 후딱 갈분 (3/6)"), QStringLiteral("VMでさくっと稼ごう（3/6）")},
             {QStringLiteral("Anyone up for 4 VG boss runs to farm Neffy?"), QStringLiteral("VGのボスを4周して稼ごう！")},
@@ -486,6 +488,11 @@ private slots:
             const bool incoming = !outgoing && kind != Kind::Region;
             QCOMPARE(cloud.contains(u"VG boss runs"), incoming);
             QCOMPARE(cloud.contains(u"마지막 한분"), incoming);
+            QCOMPARE(cloud.contains(u"그림자기사"), incoming);
+            QCOMPARE(cloud.contains(u"전투술사"), incoming);
+            QCOMPARE(cloud.contains(u"뺴고"), incoming);
+            QCOMPARE(cloud.contains(u"얼처"), incoming);
+            QCOMPARE(cloud.contains(u"필미"), incoming);
             QVERIFY(!cloud.contains(request.text));
             for (const auto engine : {LocalChatConfig::LlamaCpp, LocalChatConfig::Strata, LocalChatConfig::Ollama}) {
                 const auto payload = LocalChatConfig{engine}.encode(request, &dictionary);
@@ -495,6 +502,11 @@ private slots:
                 QCOMPARE(prompt.count(context), copies);
                 QCOMPARE(prompt.contains(u"VG boss runs"), incoming);
                 QCOMPARE(prompt.contains(u"마지막 한분"), incoming);
+                QCOMPARE(prompt.contains(u"그림자기사"), incoming);
+                QCOMPARE(prompt.contains(u"전투술사"), incoming);
+                QCOMPARE(prompt.contains(u"뺴고"), incoming);
+                QCOMPARE(prompt.contains(u"얼처"), incoming);
+                QCOMPARE(prompt.contains(u"필미"), incoming);
                 if (!outgoing) {
                     QVERIFY(prompt.contains(u"맹독 translates to 猛毒"));
                 }

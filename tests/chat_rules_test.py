@@ -66,7 +66,7 @@ class ChatRulesTest(unittest.TestCase):
                     app.terminate()
                     app.wait(timeout=3)
 
-    def check_model_hints(self, examples, local=None):
+    def capture_model_requests(self, examples, local=None):
         received = {}
         translated = "モデルの回答です。"
 
@@ -92,10 +92,39 @@ class ChatRulesTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 worker.join()
-        self.assertEqual(received.keys(), examples.keys())
+        self.assertEqual(set(received), set(examples))
+        return received
+
+    def check_model_hints(self, examples, local=None):
+        received = self.capture_model_requests(examples, local)
         for original, expected in examples.items():
             glossary = json.loads(received[original].partition("Glossary: ")[2])
             self.assertTrue(set(expected) <= {term["target"] for term in glossary}, original)
+
+    def test_mixed_recruitment_and_joined_slang_reach_the_model(self):
+        self.check_model_hints({
+            "LFM 얼처 필미 힐러 3/6": ["氷の軒", "フィールドミッション", "回復役"],
+            "수정동굴 서쪽 LF healer": ["クリスタル洞窟", "回復役"],
+            "수정 동굴 필드미션 가요": ["クリスタル洞窟", "フィールドミッション"],
+        })
+
+    def test_slang_context_with_older_profile_and_no_word_boundaries(self):
+        self.receive({"gracias": "ありがとう"}, "--no-ollama")
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        rules["ko_field_areas"].pop("얼처", None)
+        rules["terms"]["ko"]["필미"] = "フィールド任務"
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        joined = "얼처필미같이갈사람?"
+        invite = "LFM 필미 가실래요?"
+        level = "업 ㅊㅊ 다음은 수정 가자"
+        edit = "오타 수정 부탁해요"
+        prompts = self.capture_model_requests([joined, invite, level, edit])
+        for term in ("얼처", "氷の軒", "필미", "フィールドミッション"):
+            self.assertIn(term, prompts[joined])
+        self.assertIn("フィールド任務", prompts[invite].partition("Glossary: ")[2])
+        self.assertIn("クリスタル洞窟", prompts[level])
+        self.assertNotIn("クリスタル洞窟", prompts[edit].partition("Glossary: ")[2])
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
 
     def test_retired_stock_patterns_do_not_override_the_model(self):
         self.receive({"gracias": "ありがとう"})
