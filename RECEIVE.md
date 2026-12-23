@@ -53,7 +53,7 @@ xdotool search --onlyvisible --name '^Codex Anima$' getwindowgeometry %@
 python3 -B tools/probe_game_packets.py --window "$game_window_id"
 ~~~
 
-`--marker` なしではPID、ソケット、経路だけを照合する。接続を確認できたら、公開チャットに送る合成テスト文を指定する。`Watching` 表示後、20秒以内に同じ文を1回送る。既存権限のある `dumpcap` を使う場合は下記の `sudo -v` と `--sudo-tcpdump` を省く。`--sudo-tcpdump` 使用時もプローブとGUIは通常ユーザーで動作し、`tcpdump` は受信インターフェースを開いた後にゲームユーザーへ権限を落とす。
+`--marker` と `--normal-test` の両方を省くと、PID、ソケット、経路だけを照合する。接続を確認できたら、公開チャットに送る合成テスト文を指定する。`Watching` 表示後、20秒以内に同じ文を1回送る。既存権限のある `dumpcap` を使う場合は下記の `sudo -v` と `--sudo-tcpdump` を省く。`--sudo-tcpdump` 使用時もプローブとGUIは通常ユーザーで動作し、`tcpdump` は受信インターフェースを開いた後にゲームユーザーへ権限を落とす。
 
 ~~~bash
 sudo -v && python3 -B tools/probe_game_packets.py --window "$game_window_id" \
@@ -62,9 +62,30 @@ sudo -v && python3 -B tools/probe_game_packets.py --window "$game_window_id" \
 
 捕捉フィルターは確定した1フローの送受信IP・送受信TCPポートで受信方向を指定する。検査側でも同じ組と方向を照合する。最大2,048パケット・20秒のパイプ入力を受け付け、再構築後の試験データの保持は256 KiBまで。本文や発言者名をログに出さない。候補Opcodeは合成テスト文の前後のバイト数と整合する仮説を示す。
 
+### 一般チャットの受信形式を1件照合する（Linux 開発用）
+
+許容範囲を確認したゲームホストで、自分が送るテスト文だけを照合する。ゲーム画面を1つだけ表示し、同じデスクトップの端末で実行する。開発用の `build/linux/cact-packet-probe` を使う。上の手順でビルドした場合は `--checker ./build-packet/cact-packet-probe` を追加する。
+
+~~~bash
+sudo -v && python3 -B tools/probe_game_packets.py --normal-test --sudo-tcpdump
+~~~
+
+1. 表示された `CACT normal` から始まるテスト文を末尾までコピーする。
+2. 端末で Enter を押し、「受信準備完了」が出たら、すぐにゲームの［一般］へその文を1回だけ送る。自動送信は行わない。
+3. 最長20秒で終了する。判定は端末と `build/linux/normal-test-*.json` に出る。ファイルは所有者だけが読める。照合ツールは生パケット、本文、発言者、接続先を記録せず、履歴や翻訳サービスに送らない。起動中のCACTの通常処理は独立して動作する。
+
+| 判定 | 読み方 |
+| --- | --- |
+| `selected_packets=0` | 対象の受信データがない。接続や画面を確認する。 |
+| `marker_occurrences=0` | 受信データ中にテスト文がない。送信のタイミングや文面を確認する。 |
+| `marker_occurrences=1`、`normal_candidates=1`、`opcode=0x001f` | 共通デコーダーが一般候補の本文全体を照合した。本文はボディ先頭から6バイト目（先頭を0とする）で始まり、末尾の追加データはない。 |
+| テスト文を検出しても形式が出ない | 部分一致、別形式、重複などのため、一般の根拠に使わない。 |
+
+照合が成功しても `sender_verified=false` のまま。自分の発言の形式だけでは他のプレイヤーの発言とそれ以外のメッセージを区別できないため、通常の一般チャットの翻訳には引き続きOCRを使う。
+
 ### パケットから翻訳までの1件試験
 
-`--forward-marker` は、プレイヤーが一般チャットへ送ると指定した合成テスト文と、受信データ中の完全一致が1件の場合に、その1件をCACTへ渡す。発言者情報は空欄で渡す。診断は候補の数値と件数だけを標準エラー出力へ表示する。
+`--forward-marker` は、指定した合成テスト文が受信データ中に1回だけ現れ、一般候補または従来の名前付き候補の本文全体と1件だけ一致した場合に、そのテスト文をCACTへ渡す。発言者情報は空欄で渡す。診断は候補の数値と件数だけを標準エラー出力へ表示する。`--normal-test` とは併用できない。
 
 ~~~bash
 cmake --build build-packet --target cact-overlay --parallel 4
