@@ -22,14 +22,14 @@ def block(lines):
 
 
 class GeneralScreenOcrTest(unittest.TestCase):
-    def recognize(self, lines, *retries, primary=None):
+    def recognize(self, lines, *retries, primary=None, languages=None):
         frame = Image.new("L", (248, 18 * len(lines)), 12)
         with patch.object(ocr, "tesseract_text", side_effect=[primary or block(lines), *retries]) as read:
             rows = ocr.recognize_general(frame, ["tesseract", "stdin", "stdout"], {})
         self.assertEqual(read.call_count, 1 + len(retries))
         self.assertIn("tessedit_create_tsv=1", read.call_args_list[0].args[1])
-        for call in read.call_args_list[1:]:
-            self.assertEqual(call.args[1][-4:], ["-l", "kor+eng", "--psm", "7"])
+        for call, language in zip(read.call_args_list[1:], languages or ["kor+eng"] * len(retries), strict=True):
+            self.assertEqual(call.args[1][-4:], ["-l", language, "--psm", "7"])
             self.assertEqual(call.args[0].height, 17 * 4)
         return rows
 
@@ -65,6 +65,22 @@ class GeneralScreenOcrTest(unittest.TestCase):
         lines = ["[一般][そら]: 안녕", "[一般][空]: 42", "[一般][하늘]: Hello"]
         self.assertEqual(self.recognize(lines, "[하늘]: 안녕", "[별]: 좋아", "[별]: 반가워"),
                          [("そら", "안녕"), ("空", "42"), ("하늘", "Hello")])
+
+    def test_uncertain_header_requires_an_exact_general_label(self):
+        lines = ["[?][A]: 안녕", "[-!][B]: 안녕", "[?][C]: 안녕", "[?][D]: 안녕"]
+        rows = self.recognize(lines, "[NPC]", "[一般] ほか", "[ささやき]", "[一般]", "[하늘]: 반가워",
+                              languages=["jpn"] * 4 + ["kor+eng"])
+        self.assertEqual(rows, [("하늘", "반가워")])
+
+    def test_compensate_for_dimming_but_not_black_backgrounds(self):
+        for white, expected in ((255, 130), (240, 122), (20, 104)):
+            frame = Image.new("L", (120, 20), 0)
+            frame.paste(white, (0, 0, 40, 20))
+            frame.paste(125 if white > 125 else white, (60, 0, 120, 20))
+            with patch.object(ocr, "tesseract_text", return_value="") as read:
+                ocr.recognize_general(frame, [], {})
+            mask = read.call_args.args[0]
+            self.assertEqual(mask.getpixel((270, 30)), 0 if min(125, white) >= expected else 255)
 
     def test_limit_and_scroll(self):
         lines = [f"[一般][하늘]: {i}" for i in range(8)]

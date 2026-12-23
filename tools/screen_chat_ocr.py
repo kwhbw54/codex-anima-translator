@@ -18,6 +18,7 @@ from PIL import Image, ImageOps
 
 
 GENERAL_HEADER = re.compile(r"^\s*[\[［【]\s*一\s*般\s*[\]］】]\s*")
+OTHER_HEADER = re.compile(r"^[\[［【]\s*\w+(?:\s+\w+)*\s*[\]］】]")
 CHAT_FIELDS = re.compile(
     r"(?:(?:[\[［【]([^\[\]［］【】]{0,64})|([가-힣][가-힣0-9]{0,63}))[\]］】]\s*)?[:：]\s*(\S.*)"
 )
@@ -30,7 +31,7 @@ MAX_SELECTION_TEXT_BYTES = 2048
 MAX_ROWS = 32
 MAX_NEW_ROWS = 4
 MAX_RECORD_BYTES = 4096
-MIN_PUBLIC_CHAT_LUMINANCE = 130
+PUBLIC_CHAT_LUMINANCE = 130
 BLOCK_SCALE = 3
 
 
@@ -121,16 +122,27 @@ def general_lines(output):
     rows = []
     for i, line in enumerate(lines):
         header = GENERAL_HEADER.match(line)
-        if not header:
-            continue
         box = None
         if len(lines) == len(boxes) and "".join(line.split()) == "".join(words[i]):
             box = boxes[i]
-        rows.append((line[header.end():], box))
+        if header:
+            rows.append((line[header.end():], box))
+        elif box and line.startswith(("[", "［", "【", "(")) and not OTHER_HEADER.match(line):
+            # An unreadable label is not evidence of a public channel. Recheck
+            # just its pixels, without reusing any text from this first pass.
+            rows.append((None, box))
     return rows[-MAX_ROWS:]
 
 
-def read_korean_row(frame, box, command, environment):
+def read_strip(strip, command, language, environment):
+    image = ImageOps.invert(strip.resize((strip.width * 4, strip.height * 4), Image.Resampling.BICUBIC))
+    try:
+        return tesseract_text(image, [*command, "-l", language, "--psm", "7"], environment).strip()
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return ""
+
+
+def read_korean_row(frame, box, command, environment, *, verify_header=False):
     left, top, width, height = box
     # The game renders the two Japanese glyphs plus brackets in about 2.5
     # line heights. Cut in the gap between ][, independent of window size.
@@ -140,19 +152,20 @@ def read_korean_row(frame, box, command, environment):
     if not (6 <= bottom - y <= 64 and top + height <= frame.height * BLOCK_SCALE and
             0 <= left < x * BLOCK_SCALE < left + width <= frame.width * BLOCK_SCALE):
         return None
+    y, bottom = max(0, y - 2), min(frame.height, bottom + 2)
+    if verify_header:
+        header = frame.crop((max(0, round(left / BLOCK_SCALE) - 1), y, x, bottom))
+        if not GENERAL_HEADER.fullmatch(read_strip(header, command, "jpn", environment)):
+            return None
     right = min(frame.width, round((left + width) / BLOCK_SCALE) + 4)
-    strip = frame.crop((x, max(0, y - 2), right, min(frame.height, bottom + 2)))
+    strip = frame.crop((x, y, right, bottom))
     # An isolated edge of the chat window can look like one more character.
     if right == frame.width:
-        ink, _ = strip.point(lambda g: 255 if g >= MIN_PUBLIC_CHAT_LUMINANCE else 0).getprojection()
+        ink, _ = strip.point(lambda g: 255 if g >= PUBLIC_CHAT_LUMINANCE else 0).getprojection()
         gap = re.search(rb"\x00{32,}[\x00\x01]{1,12}\Z", bytes(ink))
         if gap and gap.start() > 0:
             strip = strip.crop((0, 0, gap.start() + 4, strip.height))
-    strip = ImageOps.invert(strip.resize((strip.width * 4, strip.height * 4), Image.Resampling.BICUBIC))
-    try:
-        result = tesseract_text(strip, command, environment).strip()
-    except (RuntimeError, subprocess.TimeoutExpired):
-        return None
+    result = read_strip(strip, command, "kor+eng", environment)
     return chat_fields(result) if len(result.splitlines()) == 1 else None
 
 
@@ -174,17 +187,21 @@ def reconcile_row(fields, retry):
 
 def recognize_general(frame, command, environment):
     enlarged = frame.resize((frame.width * BLOCK_SCALE, frame.height * BLOCK_SCALE), Image.Resampling.BICUBIC)
-    text_mask = enlarged.point(lambda gray: 0 if gray >= MIN_PUBLIC_CHAT_LUMINANCE else 255)
+    # Follow the white chat text when the display dims. Cap compensation at
+    # 20% so a dark background alone cannot become the new white level.
+    white = max(204, frame.getextrema()[1])
+    threshold = round(PUBLIC_CHAT_LUMINANCE * white / 255)
+    text_mask = enlarged.point(lambda gray: 0 if gray >= threshold else 255)
     primary = [*command, "-l", "jpn+eng+kor", "--psm", "6",
                "-c", "tessedit_create_tsv=1", "-c", "tessedit_create_txt=1"]
     output = tesseract_text(text_mask, primary, environment, limit=256 * 1024)
     rows = general_lines(output)
     result = []
     for i, (text, box) in enumerate(rows):
-        fields = chat_fields(text)
+        fields = chat_fields(text) if text is not None else None
         if box and i >= len(rows) - MAX_NEW_ROWS and (not fields or HANGUL.search(text) or fields[1].isdecimal()):
             # Re-read only this general row, never an adjacent line or another channel.
-            retry = read_korean_row(frame, box, [*command, "-l", "kor+eng", "--psm", "7"], environment)
+            retry = read_korean_row(frame, box, command, environment, verify_header=text is None)
             fields = reconcile_row(fields, retry)
         if fields:
             result.append(fields)
