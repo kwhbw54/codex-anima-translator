@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -164,6 +165,18 @@ def main():
     ], normal=True)
     assert trial == {"selected_packets": 3, "marker_occurrences": 1, "normal_candidates": 1,
                      "opcode": "0x001f", "body_text_offset": 6, "trailer_bytes": 0, "sender_verified": False}
+    with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"CACT_001F_LOG_DIR": folder}):
+        path = Path(folder) / "normal-001f.jsonl"
+        inspect(checker, [packet(candidate, 2000)], normal=True)
+        inspect(checker, [packet(other_format * 2, 2000)], normal=True)
+        assert not path.exists()
+        inspect(checker, [packet(other_format, 2000)], normal=True)
+        raw = path.read_bytes()
+        assert MARKER not in raw and SENDER not in raw
+        assert path.stat().st_mode & 0o077 == 0
+        entry = json.loads(raw)
+        assert entry["opcode"] == "0x001F" and entry["layout_valid"] and entry["text_bytes"] == len(MARKER)
+        assert entry["speaker"] == "unknown" and not entry["test_format"]
     for payload in (
         candidate, MARKER, other_format[:-1],
         frame(0x001f, bytes(4) + struct.pack("<H", len(MARKER) + 1) + b"!" + MARKER),

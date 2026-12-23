@@ -109,6 +109,8 @@ struct Result {
     int normalCandidates = 0;
     quint16 normalOpcode = 0;
     qsizetype normalTextOffset = 0;
+    qsizetype normalBodyStart = 0;
+    qsizetype normalBodyBytes = 0;
 };
 
 void reportHeaderCandidate(FILE *output, quint16 opcode, qsizetype bodyBytes, qsizetype markerOffset,
@@ -166,6 +168,8 @@ Result inspectMarker(const QByteArray &bytes, const QString &marker, FILE *outpu
                 ++result.normalCandidates;
                 result.normalOpcode = opcode;
                 result.normalTextOffset = offset - bodyStart;
+                result.normalBodyStart = bodyStart;
+                result.normalBodyBytes = bodyBytes;
             } else if (opcode == cact::NamedChatCandidateOpcode) {
                 ++result.chatCandidates;
                 result.namedCandidates += !event->sender.isEmpty();
@@ -246,6 +250,10 @@ int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, c
             report.insert(QStringLiteral("body_text_offset"), static_cast<qint64>(result.normalTextOffset));
             report.insert(QStringLiteral("trailer_bytes"), 0);
             report.insert(QStringLiteral("sender_verified"), false);
+            if (result.normalOpcode == cact::NormalChatCandidateOpcode) {
+                cact::NormalFrameLog log;
+                log.record(QByteArrayView(observed).sliced(result.normalBodyStart, result.normalBodyBytes), true);
+            }
         }
         const auto line = QJsonDocument(report).toJson(QJsonDocument::Compact);
         if (std::printf("%s\n", line.constData()) < 0) {

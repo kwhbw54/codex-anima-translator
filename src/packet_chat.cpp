@@ -81,7 +81,7 @@ struct ChatDecoder {
 constexpr std::array ChatDecoders{
     ChatDecoder{NamedChatCandidateOpcode, ChatChannel::World, QLatin1StringView("world"), decodeNamedChat<ChatChannel::World>},
     // The observed layout establishes a frame boundary. Its speaker class is still ambiguous.
-    ChatDecoder{0x001f, ChatChannel::Normal, QLatin1StringView("normal"),
+    ChatDecoder{NormalChatCandidateOpcode, ChatChannel::Normal, QLatin1StringView("normal"),
                 decodeObservedChat<ChatChannel::Normal, 6, 0, MessageOrigin::Unverified>},
     ChatDecoder{0x006f, ChatChannel::Shout, QLatin1StringView("shout"), decodeObservedChat<ChatChannel::Shout, 7, 0>},
     ChatDecoder{0x007e, ChatChannel::Party, QLatin1StringView("party"),
@@ -223,6 +223,7 @@ void PacketChatStream::reset()
 {
     tcp_.reset();
     decoder_.reset();
+    normalLog_.resetGroups();
     unaligned_.clear();
     aligned_ = false;
 }
@@ -239,7 +240,7 @@ void PacketChatStream::consume(QByteArrayView bytes, const StreamDecoder::EventS
             if (issue != DecodeIssue::UnknownOpcode && issue != DecodeIssue::UnverifiedChatLayout) {
                 valid = false;
             }
-        });
+        }, &normalLog_);
         if (!valid) {
             decoder_.reset();
             aligned_ = false;

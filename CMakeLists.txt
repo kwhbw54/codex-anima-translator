@@ -17,7 +17,7 @@ if(NOT WIN32)
         @ONLY NEWLINE_STYLE LF)
 endif()
 
-add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
+add_library(cact_decoder STATIC src/decoder.cpp src/normal_frame_log.cpp src/opcode_registry.cpp)
 target_include_directories(cact_decoder PUBLIC src)
 target_link_libraries(cact_decoder PUBLIC Qt6::Core)
 

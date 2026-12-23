@@ -1,4 +1,5 @@
 #include "decoder.h"
+#include "normal_frame_log.h"
 
 #include <QtEndian>
 
@@ -12,7 +13,8 @@ StreamDecoder::StreamDecoder(OpcodeRegistry registry)
 {
 }
 
-void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue)
+void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue,
+                         NormalFrameLog *normalLog)
 {
     if (blocked_) {
         return;
@@ -48,6 +50,9 @@ void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const I
         frameBytes_ = HeaderBytes;
 
         auto decoded = registry_.decode(opcode, body);
+        if (normalLog && opcode == NormalChatCandidateOpcode) {
+            normalLog->record(body, std::holds_alternative<ChatEvent>(decoded));
+        }
         if (auto *event = std::get_if<ChatEvent>(&decoded)) {
             onEvent(std::move(*event));
         } else {

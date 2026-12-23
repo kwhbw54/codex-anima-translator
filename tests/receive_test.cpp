@@ -6,6 +6,8 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QtTest/QTest>
 #include <QtEndian>
 
@@ -76,6 +78,7 @@ private slots:
     void decodesFragmentedAndCombinedFrames();
     void emitsOnlyVerifiedPublicPacketChat();
     void recognizesGeneralLayoutWithoutPublishingUnverifiedSpeech();
+    void logsOnlyGeneralMetadataAfterSynchronization();
     void synchronizesAnEstablishedPacketFlow();
     void dropsPartialFrameOnEndAndTimeout();
     void requiresNewConnectionAfterOversizedFrame();
@@ -335,6 +338,90 @@ void ReceiveTest::recognizesGeneralLayoutWithoutPublishingUnverifiedSpeech()
         QCOMPARE(output.value("channel").toString(), QStringLiteral("world"));
         QCOMPARE(output.value("message").toString(), QStringLiteral("Public fixture"));
     }
+}
+
+void ReceiveTest::logsOnlyGeneralMetadataAfterSynchronization()
+{
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    const auto old = qgetenv("CACT_001F_LOG_DIR");
+    const auto restore = qScopeGuard([&] {
+        if (old.isNull()) {
+            qunsetenv("CACT_001F_LOG_DIR");
+        } else {
+            qputenv("CACT_001F_LOG_DIR", old);
+        }
+    });
+    qunsetenv("CACT_001F_LOG_DIR");
+    const auto normal = [](QByteArray prefix, QByteArrayView text) {
+        prefix.resize(6);
+        qToLittleEndian(static_cast<quint16>(text.size()), prefix.data() + 4);
+        prefix.append(text);
+        return cact::fixture::frame(0x001f, prefix);
+    };
+    const auto first = normal("ABCD", "CACT normal abc12345");
+    const auto world = cact::fixture::chatFrame("OtherSender", "OtherMessage");
+    const auto path = profile.filePath(QStringLiteral("normal-001f.jsonl"));
+    const auto ignore = [](QByteArrayView) {};
+    {
+        cact::PacketChatStream disabled(cact::verifiedPacketChatProtocol());
+        disabled.feed({1, first + world, false, false, false}, Start, ignore);
+        QVERIFY(!QFile::exists(path));
+    }
+    qputenv("CACT_001F_LOG_DIR", profile.path().toUtf8());
+    {
+        cact::PacketChatStream stream(cact::verifiedPacketChatProtocol());
+        stream.feed({1, first, false, false, false}, Start, ignore);
+        QVERIFY(!stream.isSynchronized());
+        QCOMPARE(QFileInfo(path).size(), 0);
+        const auto rest = world + normal("ABCD", "SyntheticSecret") + normal("EFGH", "SyntheticSecret") +
+            cact::fixture::frame(0x001f, "bad") + first.left(8);
+        const auto next = 1u + static_cast<quint32>(first.size());
+        stream.feed({next, rest, false, false, false}, Start, ignore);
+        stream.feed({next, rest, false, false, false}, Start, ignore);
+        QVERIFY(stream.isSynchronized());
+        stream.feed({10000, normal("EFGH", "NewConnection") + world, true, false, false}, Start, ignore);
+    }
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+#ifndef Q_OS_WIN
+    QVERIFY(!(file.permissions() & (QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther)));
+#endif
+    const auto bytes = file.readAll();
+    file.close();
+    for (const auto *sensitive : {"ABCD", "EFGH", "abc12345", "OtherSender", "OtherMessage",
+                                  "SyntheticSecret", "NewConnection", "1145258561"}) {
+        QVERIFY(!bytes.contains(sensitive));
+    }
+    const auto lines = bytes.trimmed().split('\n');
+    QCOMPARE(lines.size(), 5);
+    QList<QJsonObject> entries;
+    for (const auto &line : lines) {
+        const auto row = QJsonDocument::fromJson(line).object();
+        QCOMPARE(row.value("opcode").toString(), QStringLiteral("0x001F"));
+        QCOMPARE(row.value("speaker").toString(), QStringLiteral("unknown"));
+        QVERIFY(QDateTime::fromString(row.value("time").toString(), Qt::ISODateWithMs).isValid());
+        entries.append(row);
+    }
+    QCOMPARE(entries[0].value("prefix_group").toInt(), 1);
+    QCOMPARE(entries[1].value("prefix_group").toInt(), 1);
+    QCOMPARE(entries[2].value("prefix_group").toInt(), 2);
+    QCOMPARE(entries[2].value("sequence").toInt(), 3);
+    QVERIFY(entries[0].value("test_format").toBool());
+    QVERIFY(!entries[1].value("test_format").toBool());
+    QVERIFY(!entries[3].value("layout_valid").toBool());
+    QVERIFY(!entries[3].contains("prefix_group"));
+    QCOMPARE(entries[4].value("prefix_group").toInt(), 1);
+    QVERIFY(entries[0].value("session") != entries[4].value("session"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.resize(cact::NormalFrameLog::MaxBytes));
+    file.close();
+    {
+        cact::PacketChatStream rotated(cact::verifiedPacketChatProtocol());
+        rotated.feed({1, first + world, false, false, false}, Start, ignore);
+    }
+    QCOMPARE(QFileInfo(path + QStringLiteral(".1")).size(), cact::NormalFrameLog::MaxBytes);
+    QVERIFY(QFileInfo(path).size() > 0 && QFileInfo(path).size() < 1024);
 }
 
 void ReceiveTest::synchronizesAnEstablishedPacketFlow()
