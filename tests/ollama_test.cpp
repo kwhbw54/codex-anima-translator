@@ -1022,7 +1022,7 @@ void OllamaTest::recoversKoreanAfterInvalidChatGptReply()
     QVERIFY(request.value("instructions").toString().contains(u"MMORPGのチャットの翻訳"));
     QVERIFY(!QJsonDocument(request).toJson().contains("Synthetic"));
     if (switchService) {
-        translation.setDirectCloudTranslation(true);
+        translation.setCloudRoute(cact::ChatTranslation::CloudRoute::GeminiDirect);
     }
     remote.respond(0, cloudCorrect ? cloudReply : wrong(cloudReply));
     const bool retry = !cloudCorrect && !switchService;

@@ -75,15 +75,16 @@ footer{border-top:1px solid var(--line);font-size:.86rem;color:var(--muted);padd
 <details><summary>Google の Gemini API キーを使う</summary>
 <ol><li>「Gemini API」を選択します。「キー発行ページ」から <a href="https://aistudio.google.com/apikey">Google AI Studio</a> を開いてキーを取得します。</li>
 <li>キーを CACT に貼り付けます。自分の PC で次回も使う場合だけ「OSの保護機能で保存し、次回も使う」を選びます。</li>
-<li>「Geminiを使用」→「接続テスト」を押します。利用上限が表示された場合は Google 側の利用状況を確認します。</li></ol>
-<p>キーは他の人に見せないでください。保存をやめるには「連携解除・キー削除」または「保存キーを削除」を押します。</p></details>
+<li>「Geminiを使用」を押します。保存する場合は「保存して追加」と表示されます。</li>
+<li>「翻訳モデル」を選び、「接続テスト」で日本語訳が出るか確かめます。利用上限が表示されたら「利用状況」から Google AI Studio を開きます。</li></ol>
+<p>複数のキーを保存すると、一覧から切り替えられます。翻訳モデルと PT などの送信許可はキーごとに記憶します。キーは他の人に見せないでください。「連携解除・キー削除」または「保存キーを削除」を押すと、選択中のキーだけをこの PC の CACT から削除します。</p></details>
 <details><summary>自分の PC で翻訳する（ローカルLLM）</summary>
 <p>AI 本体とモデルは別途必要です。クラウドに本文を送りたくない方に向いています。</p>
 <ol><li><a href="https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md">llama.cpp</a> を導入した場合は、スタートメニューの「CACT ローカルAI起動」を開きます。初回は約1.35 GB のモデルをダウンロードします。使用中は黒い画面を開いたままにします。</li>
 <li>「ローカルLLM」で「llama.cpp」を選び、モデル名 <code>hy-mt3</code>、ポート <code>18080</code> を確認します。すでに Strata や Ollama を使っている方は、そのソフトを起動し、対応するエンジン、モデル名、ポートを選びます。</li>
 <li>「ローカル専用に切替」→「接続テスト」を押します。クラウドの設定に戻すには「通常モードに戻す」を押します。</li></ol>
 <p>ローカル専用の間は、サーバーが止まってもクラウドには切り替わりません。付属の起動用画面は <kbd>Ctrl</kbd> + <kbd>C</kbd> で停止できます。</p></details>
-<p class="note warn"><strong>送信される内容を確認しましょう。</strong> クラウドを選ぶと、翻訳が必要な新着の公開チャットや翻訳を依頼した下書きが選択先へ送られます。ChatGPT の「PT・ギルド・ささやきもChatGPTへ送って翻訳」は初期状態でオフです。個人情報やパスワードは入力しないでください。</p>
+<p class="note warn"><strong>送信される内容を確認しましょう。</strong> クラウドを選ぶと、翻訳が必要な新着の公開チャットや翻訳を依頼した下書きが選択先へ送られます。PT・ギルド・ささやきの自動翻訳は初期状態でオフです。個人情報やパスワードは入力しないでください。</p>
 </section>
 <section id="read">
 <h2><span>03</span>ゲームのチャットを日本語で読む</h2>
@@ -94,6 +95,14 @@ footer{border-top:1px solid var(--line);font-size:.86rem;color:var(--muted);padd
 <li>スタートメニューで <strong>CACT</strong> を開きます。設定画面に「ゲームのチャットを受信しています。」と出たら、新しい公開チャットを待ちます。</li>
 </ol>
 <p>画面に重なった翻訳欄を「オーバーレイ」と呼びます。「移動」をドラッグして、ゲームのチャット欄の近くに置きましょう。</p>
+<h3>PT・ギルド・ささやきを読む</h3>
+<p>「設定」→「翻訳サービス連携」を開き、使っているサービスの設定をオンにします。Npcap で受信する新着が対象です。範囲選択は必要ありません。</p>
+<ul>
+<li><strong>Gemini API</strong>　キーを選んで「PT・ギルド・ささやきもGeminiへ送って翻訳」をオンにします。3種類の本文が Google に送られます。新しいキーや今回だけ使うキーでは、最初はオフです。</li>
+<li><strong>ChatGPT</strong>　使うアカウントで「PT・ギルド・ささやきもChatGPTへ送って翻訳」をオンにします。3種類の本文が OpenAI に送られます。</li>
+<li><strong>ローカルLLM</strong>　「ローカル専用に切替」の後に「PTチャットもこのPCで翻訳」をオンにします。対象は PT だけです。エンジン・モデル名・ポートを変えたときは再度オンにしてください。</li>
+</ul>
+<p>オフにすると翻訳待ちの分も取り消します。すでに送った本文は取り消せません。フレンド一覧から開く個人チャットは別の操作で翻訳します。</p>
 <h3>全体・叫ぶ・一般の読み方</h3>
 <p><strong>全体・叫ぶ</strong>は Npcap で受信します。<strong>一般</strong>は設定で「一般の範囲を選ぶ」を押し、ゲーム画面で［一般］の見出しから本文の右端まで囲みます。ゲームが前面にある間、［一般］の付いた行だけを自動で読み取ります。翻訳欄は選んだ範囲の外に移してください。</p>
 <p>範囲は起動するたびに選びます。読み取りを止めるには設定の「一般の読み取りを停止」を押します。別のウィンドウが重なっていたり、文字が小さかったりすると、認識に失敗することがあります。</p>
@@ -163,6 +172,6 @@ footer{border-top:1px solid var(--line);font-size:.86rem;color:var(--muted);padd
 <p>個人設定や保存した連携情報はアプリ本体と別の場所に残ります。必要に応じて先に連携を解除してください。別途導入した Npcap や AI モデルは削除されません。</p></details>
 </section>
 </main>
-<footer><span>Codex Anima Chat Translator · Windows v0.1.2</span><a href="#top">先頭に戻る ↑</a></footer>
+<footer><span>Codex Anima Chat Translator · Windows v0.1.3</span><a href="#top">先頭に戻る ↑</a></footer>
 </body>
 </html>

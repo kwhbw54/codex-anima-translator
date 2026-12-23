@@ -232,7 +232,7 @@ bool ChatTranslation::append(ChatEvent event, TranslationLanguage source)
     return appendTranslation(std::move(event), source, false);
 }
 
-bool ChatTranslation::allowsCloudChat(const ChatEvent &event) const
+bool ChatTranslation::allowsManagedChat(const ChatEvent &event) const
 {
     if (isScreenNotice(event)) {
         return true;
@@ -241,22 +241,30 @@ bool ChatTranslation::allowsCloudChat(const ChatEvent &event) const
         return false;
     }
     if (isPublicChatChannel(event.channel)) {
-        return event.origin == MessageOrigin::Server || event.origin == MessageOrigin::Synthetic ||
+        return liveLocal_ || event.origin == MessageOrigin::Server || event.origin == MessageOrigin::Synthetic ||
                (event.origin == MessageOrigin::PublicScreen && event.channel == ChatChannel::Normal);
     }
-    return privateChatTranslationEnabled_ && event.origin == MessageOrigin::Server &&
+    if (event.origin != MessageOrigin::Server) {
+        return false;
+    }
+    if (liveLocal_) {
+        return event.channel == ChatChannel::Party && privateChatScope_ == PrivateChatScope::LocalParty;
+    }
+    if (cloudRoute_ == CloudRoute::GeminiFallback) {
+        return false;
+    }
+    const auto required = cloudRoute_ == CloudRoute::GeminiDirect
+        ? PrivateChatScope::GeminiGroups : PrivateChatScope::ChatGptGroups;
+    return privateChatScope_ == required &&
         (event.channel == ChatChannel::Party || event.channel == ChatChannel::Guild || event.channel == ChatChannel::Whisper);
 }
 
-void ChatTranslation::setPrivateChatTranslationEnabled(bool enabled)
+void ChatTranslation::setPrivateChatScope(PrivateChatScope scope)
 {
-    if (routing_ != Routing::ChatGptOnly || privateChatTranslationEnabled_ == enabled) {
+    if (routing_ != Routing::ChatGptOnly || privateChatScope_ == scope) {
         return;
     }
-    privateChatTranslationEnabled_ = enabled;
-    if (enabled) {
-        return;
-    }
+    privateChatScope_ = scope;
 
     QList<quint64> canceled;
     for (auto entry = pending_.cbegin(); entry != pending_.cend(); ++entry) {
@@ -268,7 +276,7 @@ void ChatTranslation::setPrivateChatTranslationEnabled(bool enabled)
     std::ranges::sort(canceled, std::greater{});
     for (const auto requestId : canceled) {
         const auto pending = pending_.take(requestId);
-        backend_.cancel(requestId);
+        primary().cancel(requestId);
         history_.finishTranslation(pending.index, {}, false);
     }
 }
@@ -279,7 +287,8 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
     const bool cloudOnly = !liveLocal_ && routing_ == Routing::ChatGptOnly;
     const bool publicChat = isPublicChatChannel(event.channel) || isScreenNotice(event);
     const bool waitForSession = cloudOnly && cloudRestoring_ && publicChat;
-    if (cloudOnly && (!allowsCloudChat(event) || (!waitForSession && !backend_.isAvailable()))) {
+    if (((cloudOnly || liveLocal_) && !allowsManagedChat(event)) ||
+        (cloudOnly && !waitForSession && !backend_.isAvailable())) {
         return history_.appendOriginal(std::move(event));
     }
     auto text = event.message;
@@ -294,8 +303,8 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
     }
 
     Pending pending{index, source, !liveLocal_ && allowFallback, !liveLocal_ && allowLocalRetry};
-    pending.privateChat = cloudOnly && !publicChat;
-    if (pending.allowFallback && directCloud_) {
+    pending.privateChat = (cloudOnly || liveLocal_) && !publicChat;
+    if (pending.allowFallback && cloudRoute_ == CloudRoute::GeminiDirect) {
         pending.allowLocalRetry = false;
         submitCloud(std::move(pending), publicChatBody(text));
     } else if (waitForSession) {
@@ -330,13 +339,10 @@ void ChatTranslation::waitForCloud(Pending pending)
     waitingForCloud_.append(std::move(pending));
 }
 
-void ChatTranslation::setDirectCloudTranslation(bool enabled)
+void ChatTranslation::setCloudRoute(CloudRoute route)
 {
-    if (directCloud_ == enabled) {
-        return;
-    }
-    // Never forward an earlier local failure or a waiting message to a newly selected service.
-    directCloud_ = enabled;
+    // Switching keys can change the destination even when the route stays the same.
+    cloudRoute_ = route;
     for (auto &pending : pending_) {
         pending.allowFallback = false;
     }
@@ -384,7 +390,7 @@ void ChatTranslation::setCloudRestoring(bool restoring)
             auto original = pending.index.data(ChatHistory::MessageRole).toString();
             if (routing_ == Routing::ChatGptOnly) {
                 submit(std::move(pending), std::move(original));
-            } else if (directCloud_ || (fallback_ && fallback_->isAvailable())) {
+            } else if (cloudRoute_ == CloudRoute::GeminiDirect || (fallback_ && fallback_->isAvailable())) {
                 submitCloud(std::move(pending), publicChatBody(original));
             } else if (pending.allowLocalRetry) {
                 pending.allowLocalRetry = false;
@@ -476,23 +482,24 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
     if (!failure && looksLikeChatCommentary(body, text)) {
         failure = "translation commentary";
     }
+    const auto *route = cloudRoute_ == CloudRoute::GeminiDirect ? " via Gemini" :
+        cloudRoute_ == CloudRoute::GeminiFallback ? " after Gemini fallback" : " after OpenAI fallback";
     if (failure && pending.allowFallback && fallback_ && (cloudRestoring_ || fallback_->isAvailable())) {
         pending.allowLocalRetry = pending.allowLocalRetry && succeeded;
-        qCInfo(activityLog, "Trying OpenAI fallback (%s)", failure);
+        qCInfo(activityLog, "Trying %s fallback (%s)", cloudRoute_ == CloudRoute::GeminiFallback ? "Gemini" : "OpenAI", failure);
         submitCloud(std::move(pending), std::move(body));
         return;
     }
     if (failure && pending.allowLocalRetry && succeeded) {
         pending.allowLocalRetry = false;
-        qCInfo(activityLog, "Retrying Korean chat locally (%s)%s", failure, fromFallback ? " after OpenAI fallback" : "");
+        qCInfo(activityLog, "Retrying Korean chat locally (%s)%s", failure, fromFallback ? route : "");
         submit(std::move(pending), std::move(original), TranslationRequest::Kind::KoreanChatRetry);
         return;
     }
-    const auto *route = fromFallback ? (directCloud_ ? " via Gemini" : " after OpenAI fallback") : "";
     if (failure) {
-        qCInfo(activityLog, "Showing original chat (%s)%s", failure, route);
+        qCInfo(activityLog, "Showing original chat (%s)%s", failure, fromFallback ? route : "");
     } else {
-        qCInfo(activityLog, "Chat translation accepted%s", route);
+        qCInfo(activityLog, "Chat translation accepted%s", fromFallback ? route : "");
     }
     // Quantity checks are diagnostic only. They must never suppress or rewrite a model response.
     if (!failure && checkTranslationQuantities(body, pending.source, text) == QuantityCheck::Mismatch) {
@@ -518,8 +525,7 @@ bool ChatTranslation::appendReceivedChat(ChatEvent event)
     auto previous = slangContexts_.take(event.channel);
     const bool notice = isScreenNotice(event);
     const bool publicChat = isPublicChatChannel(event.channel) || notice;
-    const bool translatable = notice || (liveLocal_ ? event.kind == MessageKind::Chat && publicChat
-        : routing_ == Routing::ChatGptOnly ? allowsCloudChat(event)
+    const bool translatable = notice || (liveLocal_ || routing_ == Routing::ChatGptOnly ? allowsManagedChat(event)
         : event.kind == MessageKind::Chat && isTranslatableChatChannel(event.channel, event.origin));
     if (!translatable) {
         return history_.appendOriginal(std::move(event));

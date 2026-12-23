@@ -2,7 +2,7 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CACT v0.1.2 ｜ Linux での使い方</title>
+<title>CACT v0.1.3 ｜ Linux での使い方</title>
 <style>
   body{margin:auto;max-width:48rem;padding:2rem 1.2rem 5rem;background:#101b26;color:#e7f1f7;font:1rem/1.85 system-ui,sans-serif}
   h1,h2{line-height:1.4} h1{margin-top:.3rem} h2{margin-top:2rem;border-top:1px solid #365269;padding-top:1.2rem}
@@ -27,7 +27,11 @@ sudo apt install qt6-qpa-plugins libqt6sql6-sqlite libqt6quick6 libqt6opengl6 \
 <h2>2　翻訳に使う AI を選ぶ</h2>
 <pre><code>./CACT --setup</code></pre>
 <p>「設定」→「翻訳サービス連携」で ChatGPT、Gemini API、ローカルLLM などを設定します。接続を確認したら CACT を閉じます。表示だけを確認する場合は <code>./CACT --demo</code> でサンプルが出ます。</p>
+<p>Gemini API はキーを入力して「Geminiを使用」を押し、「翻訳モデル」を選んで「接続テスト」で確認します。保存する場合は「保存して追加」を押します。保存したキーは一覧から切り替えられ、モデルの設定はキーごとに残ります。「利用状況」で Google AI Studio を開けます。</p>
 <p>クラウド翻訳では対象の文章を選んだサービスに送ります。サービスによって利用料がかかります。端末内で翻訳する場合は、お使いのローカルLLMを起動してください。llama.cpp 導入済みの場合は、別の端末で <code>./CACT-Local-LLM.sh</code> を実行すると、初回に約 1.35 GB のモデルを取得します。</p>
+<details><summary>Ollama で訳せなかった公開チャットだけを Gemini に送る</summary>
+<p>Gemini API の「公開チャットはOllamaを優先し、失敗時にGeminiで翻訳」をオンにします。ゲーム中は <code>./CACT --ollama-model qwen2.5:3b</code> のように、導入済みのモデル名を指定して起動します。モデル名を省いた起動や Ollama 停止中は、翻訳が必要な公開チャットを Gemini に送ります。送信用の下書きは直接 Gemini に送ります。</p>
+<p>外部に送らずに使うときは「ローカルLLM」で「ローカル専用に切替」を選んでください。</p></details>
 <h2>3　ゲームを開いて、翻訳を始める</h2>
 <pre><code>./CACT</code></pre>
 <p>「Codex Anima」のゲーム画面を1つだけ開いて実行します。左下の <b>［一般］</b> と表示された新しい発言が対象です。「移動」をドラッグして、読み取り範囲に翻訳が重ならない位置へ移します。文字が途切れたり、誤認識することがあります。</p>

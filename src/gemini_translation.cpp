@@ -36,9 +36,22 @@ bool GeminiTranslationBackend::setApiKey(const QByteArray &key)
         }
         endpoint = testEndpoint_;
     }
-    endpoint.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(Model));
+    endpoint.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(Models.front().slug));
     QNetworkRequest request(endpoint);
     request.setRawHeader("x-goog-api-key", key);
+    setRequest(std::move(request));
+    return true;
+}
+
+bool GeminiTranslationBackend::setModel(QStringView slug)
+{
+    if (!isAvailable() || std::ranges::find(Models, slug, &Model::slug) == Models.end()) {
+        return false;
+    }
+    auto request = networkRequest();
+    auto url = request.url();
+    url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(slug));
+    request.setUrl(url);
     setRequest(std::move(request));
     return true;
 }

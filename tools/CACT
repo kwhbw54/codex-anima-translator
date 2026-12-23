@@ -36,6 +36,7 @@ def main():
     mode.add_argument("--demo", action="store_true", help="サンプル表示")
     mode.add_argument("--setup", action="store_true", help="画面を読み取らずに翻訳設定を開く")
     mode.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
+    parser.add_argument("--ollama-model", metavar="NAME", help="通常モードで利用する Ollama のモデル名")
     args = parser.parse_args()
     if os.geteuid() == 0:
         parser.error("一般ユーザーで起動してください。")
@@ -47,7 +48,11 @@ def main():
     overlay = [root / "cact-overlay"]
     if args.demo:
         os.execv(overlay[0], overlay)
-    overlay.extend(["--receive-ocr-stdin", "--no-ollama"])
+    overlay.append("--receive-ocr-stdin")
+    if args.ollama_model is None:
+        overlay.append("--no-ollama")
+    else:
+        overlay.append("--ollama-model=" + args.ollama_model)
     if args.setup:
         return subprocess.run(overlay, input=b"", check=False).returncode
     if not shutil.which("xdotool") or not shutil.which(os.environ.get("CACT_OCR_TESSERACT", "tesseract")):

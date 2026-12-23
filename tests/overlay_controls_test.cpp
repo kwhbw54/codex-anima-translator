@@ -271,6 +271,16 @@ private slots:
         click(apply);
         QTRY_VERIFY(connection.localModel()->active());
         QVERIFY(test->isEnabled() && disable->isVisible());
+        auto *party = dialog->findChild<QQuickItem *>(QStringLiteral("localPartyTranslationSetting"));
+        QVERIFY(party);
+        QTRY_COMPARE(party->isVisible(), cloudOnly);
+        if (cloudOnly) {
+            frames.clear();
+            dialog->update();
+            QTRY_VERIFY(!frames.isEmpty());
+            click(party);
+            QTRY_VERIFY(connection.localModel()->translateParty());
+        }
         QCOMPARE(connection.localModel()->port(), 18080);
         QCOMPARE(connection.localModel()->model(), QStringLiteral("hy-mt3"));
         auto *gemini = dialog->findChild<QQuickItem *>(QStringLiteral("geminiTab"));
@@ -284,6 +294,7 @@ private slots:
             QTRY_VERIFY(!frames.isEmpty());
             click(apply);
             QTRY_COMPARE(connection.localModel()->engine(), index);
+            QVERIFY(!connection.localModel()->translateParty());
             QCOMPARE(connection.localModel()->port(), index == 1 ? 8080 : 11434);
             QCOMPARE(connection.localModel()->model(),
                      index == 1 ? QStringLiteral("strata") : QStringLiteral("qwen2.5:1.5b"));
@@ -339,6 +350,25 @@ private slots:
         QVERIFY(test && test->isVisible() && test->isEnabled());
         auto *permission = dialog->findChild<QQuickItem *>(QStringLiteral("privateChatTranslationSetting"));
         QVERIFY(permission && !permission->isVisible());
+        auto *geminiPermission = dialog->findChild<QQuickItem *>(QStringLiteral("geminiPrivateChatTranslationSetting"));
+        auto *fallback = dialog->findChild<QQuickItem *>(QStringLiteral("geminiFallbackSetting"));
+        auto *models = dialog->findChild<QQuickItem *>(QStringLiteral("chatGptModelPicker"));
+        auto *usage = dialog->findChild<QQuickItem *>(QStringLiteral("geminiUsage"));
+        QVERIFY(models && models->isEnabled() && models->property("count").toInt() >= 2);
+        QVERIFY(usage && usage->isVisible() && usage->isEnabled());
+        QVERIFY(geminiPermission && geminiPermission->isVisible() == cloudOnly);
+        QVERIFY(fallback && fallback->isVisible() == !cloudOnly);
+        frames.clear();
+        dialog->update();
+        QTRY_VERIFY(!frames.isEmpty());
+        if (cloudOnly) {
+            click(geminiPermission);
+            QTRY_VERIFY(connection.geminiPrivateChatEnabled());
+            QVERIFY(!connection.privateChatTranslationEnabled());
+        } else {
+            click(fallback);
+            QTRY_VERIFY(connection.geminiFallback());
+        }
         auto *remove = dialog->findChild<QQuickItem *>(QStringLiteral("removeGeminiKey"));
         QVERIFY(remove);
         QTRY_VERIFY(remove->isVisible());
