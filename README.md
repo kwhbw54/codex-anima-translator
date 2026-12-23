@@ -4,19 +4,21 @@ Codex Animaのゲーム内コミュニケーションを翻訳するアプリ。
 
 Linux版はUbuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う。翻訳バックエンドは交換可能で、OllamaとLocal AI Fabric（LAF）は任意。モデルは速度と品質を実測して決める。
 
-## プレリリース版を入手する
+よく使う英語の短い発言を `gg（おつ！）` や `ty（ありがと！）` と1行で表示します。短文辞書に一致した発言はこのPCだけで訳します。[スラング辞書の内容と変更方法](DICTIONARY.md#英語のチャットスラング)
 
-[GitHub Releases](https://github.com/kwhbw54/codex-anima-translator/releases) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。
+## 正式版を入手する
+
+[GitHub Releases の最新版](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。[v0.1.1 の変更点](doc/release-v0.1.1.md)
 
 Linux は `tar -xzf CACT-Linux-x86_64.tgz` で展開して [CACT/doc/linux.html](doc/linux.html) の依存パッケージを導入し、`cd CACT` → `./CACT --setup` で翻訳サービスを設定します。ゲーム起動後は `./CACT` で X11 / XWayland 上の一般チャットを OCR で読み取ります。Linux 用のパケット受信ランチャーは含まれません。
 
-## Windows版の試用
+## Windows版
 
-Windows版はWindows 11 x64向けに試用中です。開発版ではChatGPT、Gemini APIキー、ローカルLLMを選べます。ゲーム内チャットの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
+Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べます。全体・叫ぶの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
 
 ### インストールと使い方
 
-[Windows CI](https://github.com/kwhbw54/codex-anima-translator/actions/workflows/windows.yml) の対象ブランチで成功した実行を開き、Artifacts から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。開発中の未署名版です。入手元と対象コミットを確認してください。
+[正式版の配布ページ](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。インストーラは未署名です。入手元と `SHA256SUMS.txt` を確認してください。
 
 インストール後はスタートメニューの「CACT デモ」でゲームなしの動作確認、「CACT」で通常起動、「CACT 使い方」で同梱の説明書を開けます。インストール先は既定で `%LOCALAPPDATA%\Programs\CACT` です。ゲームの受信には別途 Npcap、ローカル翻訳には別途エンジンとモデルが必要です。インストールだけでは受信やログインは始まりません。
 
@@ -40,11 +42,17 @@ Windows CIと同じ構成でビルドするには、CMakeに `-DCACT_BUILD_CHATG
 
 ### Windows インストーラの生成
 
-Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build/windows build/CACT` で新規フォルダーに本体と受信プログラム、認証用 Python、Qt プラグインと QML、依存 DLL、説明書を配置します。既存の出力先は上書きしません。Inno Setup に `Payload`（このフォルダーの絶対パス）と `Revision`（コミットの短縮 SHA）を渡して [CACT.iss](packaging/windows/CACT.iss) をコンパイルします。
+Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build/windows build/CACT` で新規フォルダーに本体と受信プログラム、認証用 Python、Qt プラグインと QML、依存 DLL、説明書を配置します。既存の出力先は上書きしません。Inno Setup に `Payload`（このフォルダーの絶対パス）と `Revision`（正式版のタグ名、開発時はコミットの短縮 SHA）を渡して [CACT.iss](packaging/windows/CACT.iss) をコンパイルします。
 
 Windows CI は実際にインストールし、開発環境の PATH を外して合成文の起動テストと認証用ランタイムのテストを実行します。HTML の一致・同梱物・アンインストールを確認後に Actions の成果物を作ります。
 
-Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.1.0rc` タグを対象に、両 OS のテスト成功と main への取り込みを確認してからプレリリースを作成します。
+Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.1.1` タグを対象に、両 OS のテスト成功と main への取り込みを確認してから正式版を公開します。
+
+## フレンドとの個人チャット
+
+「設定」→「フレンドの個人チャットを翻訳」で1対1の専用画面を開きます。ゲーム画面内の小窓から「本文の範囲を選ぶ」で読み取るか、本文だけを貼り付けて翻訳します。小窓を継続監視せず、通常欄のささやきの設定とは独立しています。
+
+ローカル AI はクラウドへ自動で切り替わりません。クラウドの場合は送信先と本文を毎回確認し、「この1件を送って翻訳」を押したときだけ本文を送ります。専用画面を閉じると処理中の翻訳を取り消し、画面の原文と訳文を破棄します。通常オーバーレイ・保存履歴には出ません。
 
 ## WindowsとLinuxのオーバーレイ操作
 
@@ -82,6 +90,10 @@ voice: personal
 
 `tone` は `gamer`・`natural`・`polite`・`cheerful`・`bro`、`voice` は `auto`・`masculine`・`feminine`・`neutral`・`personal` です。本文には追加の話し方を240文字以内で記入します。指定内容は平文で保存され、送信用翻訳を依頼するたびに対象 AI に伝わります。秘密や会話履歴は書かないでください。個人の属性名を自動で AI に渡すことはありません。
 
+## 受信チャットの翻訳
+
+募集文や会話は、選択したAIがゲーム用語の辞書を参考にして訳します。人数や周回数の照合に失敗しても訳は表示されます。大事な数字は設定の「原文を表示」で見比べてください。AIに接続できないときも、`gg` や `ww` など[辞書に登録された短文](DICTIONARY.md#英語のチャットスラング)はその場で表示できます。
+
 ## ゲーム中にローカルLLMで翻訳する
 
 ゲーム用のGPUを空けたい場合は、[llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md) と翻訳用の [Hy-MT3 1.8B Q4_K_M](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/tree/main) から試す構成です。サーバーとモデルは別途必要です。StrataやOllamaがすでに動いているなら、そのまま手順2へ進めます。
@@ -106,7 +118,7 @@ Linux・Windows共通の手順です。Ollamaの起動やChatGPTへのログイ�
 2. [Google AI Studio](https://aistudio.google.com/apikey) で発行したキーを入力します。今回だけ使う場合は保存のチェックを外したままにします。
 3. 「Geminiを使用」を押し、「接続テスト」で合成文の日本語訳を確認します。
 
-選択中は定型ルールで訳せない新着の公開チャットと、翻訳を依頼した送信用の下書きにGeminiを使います。送信者欄、過去ログ、PT・ギルド・ささやきはGeminiに送りません。翻訳失敗時も別のクラウドには転送しません。
+選択中は短文辞書にない新着の公開チャットと、翻訳を依頼した送信用の下書きにGeminiを使います。送信者欄、過去ログ、PT・ギルド・ささやきはGeminiに送りません。翻訳失敗時も別のクラウドには転送しません。
 
 「OSの保護機能で保存し、次回も使う」を選ぶと、LinuxではSecret Service（`secret-tool`）、WindowsではDPAPIでキーを保護します。別のサービスに切り替えた後も、Geminiのタブで「保存したキーを使用」を押すと再入力せずに戻せます。「連携解除・キー削除」または「保存キーを削除」でこのプロファイルから削除できます。Google側でキーを無効にする場合はGoogle AI Studioで操作してください。
 

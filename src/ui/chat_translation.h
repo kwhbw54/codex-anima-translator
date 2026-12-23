@@ -4,6 +4,7 @@
 #include "chat_log.h"
 #include "translation_backend.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPersistentModelIndex>
 #include <QSet>
@@ -17,8 +18,7 @@ namespace cact {
 class ChatHistory;
 class TermDictionary;
 
-[[nodiscard]] QString translateGameChat(QStringView text, const TermDictionary *dictionary);
-[[nodiscard]] QString localizeDungeonAbbreviations(QStringView text, QStringView source = {});
+[[nodiscard]] QString formatArchivedChat(QStringView original, QStringView saved);
 [[nodiscard]] std::optional<TranslationLanguage> inferSourceLanguage(
     const QString &text, TranslationRequest::Kind kind = TranslationRequest::Kind::Standard);
 [[nodiscard]] const char *translationVerificationFailure(const QString &original, TranslationLanguage source,
@@ -41,6 +41,12 @@ public:
     void retryViewedChat(QList<ChatLog::Message> messages);
 
 private:
+    struct SlangContext {
+        QString cue;
+        QPersistentModelIndex row;
+        QElapsedTimer age;
+    };
+
     struct Pending {
         QPersistentModelIndex index;
         TranslationLanguage source = TranslationLanguage::Japanese;
@@ -69,6 +75,7 @@ private:
     TranslationBackend *const fallback_;
     const Routing routing_;
     bool privateChatTranslationEnabled_ = false;
+    QHash<ChatChannel, SlangContext> slangContexts_;
     QHash<quint64, Pending> pending_;
     QHash<quint64, Pending> fallbackPending_;
     bool cloudRestoring_ = false;

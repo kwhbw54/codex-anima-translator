@@ -6,7 +6,10 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QtTest/QTest>
+#include <QtEndian>
 
 #include <limits>
 #include <utility>
@@ -74,6 +77,8 @@ private slots:
     void expiresStalledGapsAndIdleStreams();
     void decodesFragmentedAndCombinedFrames();
     void emitsOnlyVerifiedPublicPacketChat();
+    void recognizesGeneralLayoutWithoutPublishingUnverifiedSpeech();
+    void logsOnlyGeneralMetadataAfterSynchronization();
     void synchronizesAnEstablishedPacketFlow();
     void dropsPartialFrameOnEndAndTimeout();
     void requiresNewConnectionAfterOversizedFrame();
@@ -237,10 +242,17 @@ void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
     constexpr quint16 fixturePublic = 0x1001;
     constexpr quint16 fixturePrivate = 0x1002;
     constexpr quint16 fixtureUnverified = 0x1003;
+    constexpr quint16 fixtureOtherSpeakers = 0x1004;
     cact::OpcodeRegistry registry;
     QVERIFY(registry.registerDecoder(fixturePublic, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
         return cact::ChatEvent{QStringLiteral("Synthetic"), QString::fromUtf8(body), cact::ChatChannel::Normal,
-                               cact::MessageKind::Chat, cact::MessageOrigin::Server};
+                               cact::MessageKind::Chat, cact::MessageOrigin::Server, cact::SpeakerKind::Player};
+    }));
+    QVERIFY(registry.registerDecoder(fixtureOtherSpeakers, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
+        const auto speaker = body == "npc" ? cact::SpeakerKind::Npc :
+            body == "anima" ? cact::SpeakerKind::Anima : cact::SpeakerKind::Unknown;
+        return cact::ChatEvent{QStringLiteral("Synthetic"), QStringLiteral("A public line"), cact::ChatChannel::Normal,
+                               cact::MessageKind::Chat, cact::MessageOrigin::Server, speaker};
     }));
     QVERIFY(registry.registerDecoder(fixturePrivate, [](QByteArrayView body) -> cact::OpcodeRegistry::Result {
         return cact::ChatEvent{{}, QString::fromUtf8(body), cact::ChatChannel::Private,
@@ -256,7 +268,10 @@ void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
     constexpr quint32 first = 42;
     const auto frame = cact::fixture::frame(fixturePublic, "A public line");
     const auto bytes = frame + cact::fixture::frame(fixturePrivate, "private fixture content") +
-        cact::fixture::frame(fixtureUnverified, "unverified fixture content") + frame;
+        cact::fixture::frame(fixtureUnverified, "unverified fixture content") +
+        cact::fixture::frame(fixtureOtherSpeakers, "npc") +
+        cact::fixture::frame(fixtureOtherSpeakers, "anima") +
+        cact::fixture::frame(fixtureOtherSpeakers, "unknown") + frame;
     const QByteArrayView view(bytes);
     stream.feed({first - 20, frame, false, false, false}, Start, collect);
     QVERIFY(records.isEmpty());
@@ -270,6 +285,7 @@ void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
         QVERIFY(record.endsWith('\n'));
         const auto json = QJsonDocument::fromJson(record).object();
         QCOMPARE(json.value("channel").toString(), QStringLiteral("normal"));
+        QCOMPARE(json.value("speaker").toString(), QStringLiteral("player"));
         QCOMPARE(json.value("sender").toString(), QStringLiteral("Synthetic"));
         QCOMPARE(json.value("message").toString(), QStringLiteral("A public line"));
         QCOMPARE(json.value("source").toString(), QStringLiteral("packet"));
@@ -278,6 +294,134 @@ void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
     stream.feed({after, {}, false, true, false}, Start + 63s, collect);
     stream.feed({after, frame, false, false, false}, Start + 64s, collect);
     QCOMPARE(records.size(), 2);
+}
+
+void ReceiveTest::recognizesGeneralLayoutWithoutPublishingUnverifiedSpeech()
+{
+    const auto protocol = cact::verifiedPacketChatProtocol();
+    const auto message = QStringLiteral("Synthetic 一般 chat");
+    const auto text = message.toUtf8();
+    QByteArray body(6, 'x'); // The first four bytes are opaque, not a verified player identifier.
+    qToLittleEndian(static_cast<quint16>(text.size()), body.data() + 4);
+    body.append(text);
+    const auto decoded = protocol.opcodes.decode(0x001f, body);
+    const auto *event = std::get_if<cact::ChatEvent>(&decoded);
+    QVERIFY(event);
+    QCOMPARE(event->channel, cact::ChatChannel::Normal);
+    QCOMPARE(event->message, message);
+    QCOMPARE(event->origin, cact::MessageOrigin::Unverified);
+    QCOMPARE(event->speaker, cact::SpeakerKind::Unknown);
+    QVERIFY(event->sender.isEmpty());
+    QVERIFY(std::holds_alternative<DecodeIssue>(protocol.opcodes.decode(0x001f, body + "!")));
+
+    const auto normal = cact::fixture::frame(0x001f, body);
+    const auto world = cact::fixture::chatFrame("Synthetic", "Public fixture");
+    const auto bytes = normal + world;
+    const QByteArrayView view(bytes);
+    for (qsizetype split = 1; split <= normal.size(); ++split) {
+        cact::PacketChatStream stream(protocol);
+        int candidates = 0;
+        QList<QByteArray> published;
+        const auto feed = [&](quint32 sequence, QByteArrayView part) {
+            stream.feed({sequence, part, false, false, false}, Start,
+                        [&](QByteArrayView line) { published.append(line.toByteArray()); },
+                        [&] { ++candidates; });
+        };
+        feed(100, view.first(split));
+        QCOMPARE(candidates, 0);
+        feed(100 + static_cast<quint32>(split), view.sliced(split));
+        feed(100, view); // retransmission
+        QVERIFY(stream.isSynchronized());
+        QCOMPARE(candidates, 1);
+        QCOMPARE(published.size(), 1);
+        const auto output = QJsonDocument::fromJson(published.front()).object();
+        QCOMPARE(output.value("channel").toString(), QStringLiteral("world"));
+        QCOMPARE(output.value("message").toString(), QStringLiteral("Public fixture"));
+    }
+}
+
+void ReceiveTest::logsOnlyGeneralMetadataAfterSynchronization()
+{
+    QTemporaryDir profile;
+    QVERIFY(profile.isValid());
+    const auto old = qgetenv("CACT_001F_LOG_DIR");
+    const auto restore = qScopeGuard([&] {
+        if (old.isNull()) {
+            qunsetenv("CACT_001F_LOG_DIR");
+        } else {
+            qputenv("CACT_001F_LOG_DIR", old);
+        }
+    });
+    qunsetenv("CACT_001F_LOG_DIR");
+    const auto normal = [](QByteArray prefix, QByteArrayView text) {
+        prefix.resize(6);
+        qToLittleEndian(static_cast<quint16>(text.size()), prefix.data() + 4);
+        prefix.append(text);
+        return cact::fixture::frame(0x001f, prefix);
+    };
+    const auto first = normal("ABCD", "CACT normal abc12345");
+    const auto world = cact::fixture::chatFrame("OtherSender", "OtherMessage");
+    const auto path = profile.filePath(QStringLiteral("normal-001f.jsonl"));
+    const auto ignore = [](QByteArrayView) {};
+    {
+        cact::PacketChatStream disabled(cact::verifiedPacketChatProtocol());
+        disabled.feed({1, first + world, false, false, false}, Start, ignore);
+        QVERIFY(!QFile::exists(path));
+    }
+    qputenv("CACT_001F_LOG_DIR", profile.path().toUtf8());
+    {
+        cact::PacketChatStream stream(cact::verifiedPacketChatProtocol());
+        stream.feed({1, first, false, false, false}, Start, ignore);
+        QVERIFY(!stream.isSynchronized());
+        QCOMPARE(QFileInfo(path).size(), 0);
+        const auto rest = world + normal("ABCD", "SyntheticSecret") + normal("EFGH", "SyntheticSecret") +
+            cact::fixture::frame(0x001f, "bad") + first.left(8);
+        const auto next = 1u + static_cast<quint32>(first.size());
+        stream.feed({next, rest, false, false, false}, Start, ignore);
+        stream.feed({next, rest, false, false, false}, Start, ignore);
+        QVERIFY(stream.isSynchronized());
+        stream.feed({10000, normal("EFGH", "NewConnection") + world, true, false, false}, Start, ignore);
+    }
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+#ifndef Q_OS_WIN
+    QVERIFY(!(file.permissions() & (QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther)));
+#endif
+    const auto bytes = file.readAll();
+    file.close();
+    for (const auto *sensitive : {"ABCD", "EFGH", "abc12345", "OtherSender", "OtherMessage",
+                                  "SyntheticSecret", "NewConnection", "1145258561"}) {
+        QVERIFY(!bytes.contains(sensitive));
+    }
+    const auto lines = bytes.trimmed().split('\n');
+    QCOMPARE(lines.size(), 5);
+    QList<QJsonObject> entries;
+    for (const auto &line : lines) {
+        const auto row = QJsonDocument::fromJson(line).object();
+        QCOMPARE(row.value("opcode").toString(), QStringLiteral("0x001F"));
+        QCOMPARE(row.value("speaker").toString(), QStringLiteral("unknown"));
+        QVERIFY(QDateTime::fromString(row.value("time").toString(), Qt::ISODateWithMs).isValid());
+        entries.append(row);
+    }
+    QCOMPARE(entries[0].value("prefix_group").toInt(), 1);
+    QCOMPARE(entries[1].value("prefix_group").toInt(), 1);
+    QCOMPARE(entries[2].value("prefix_group").toInt(), 2);
+    QCOMPARE(entries[2].value("sequence").toInt(), 3);
+    QVERIFY(entries[0].value("test_format").toBool());
+    QVERIFY(!entries[1].value("test_format").toBool());
+    QVERIFY(!entries[3].value("layout_valid").toBool());
+    QVERIFY(!entries[3].contains("prefix_group"));
+    QCOMPARE(entries[4].value("prefix_group").toInt(), 1);
+    QVERIFY(entries[0].value("session") != entries[4].value("session"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.resize(cact::NormalFrameLog::MaxBytes));
+    file.close();
+    {
+        cact::PacketChatStream rotated(cact::verifiedPacketChatProtocol());
+        rotated.feed({1, first + world, false, false, false}, Start, ignore);
+    }
+    QCOMPARE(QFileInfo(path + QStringLiteral(".1")).size(), cact::NormalFrameLog::MaxBytes);
+    QVERIFY(QFileInfo(path).size() > 0 && QFileInfo(path).size() < 1024);
 }
 
 void ReceiveTest::synchronizesAnEstablishedPacketFlow()

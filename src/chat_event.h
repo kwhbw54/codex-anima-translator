@@ -21,6 +21,8 @@ enum class ChatChannel {
 
 enum class MessageKind { Unknown, Chat, Notification, Announcement, Mail };
 enum class MessageOrigin { Unverified, Server, Client, Synthetic, PublicScreen };
+// A server-originated message does not by itself identify a player.
+enum class SpeakerKind { Unknown, Player, Npc, Anima };
 
 [[nodiscard]] constexpr bool isPublicChatChannel(ChatChannel channel)
 {
@@ -38,6 +40,7 @@ struct ChatEvent {
     ChatChannel channel = ChatChannel::Unknown;
     MessageKind kind = MessageKind::Unknown;
     MessageOrigin origin = MessageOrigin::Unverified;
+    SpeakerKind speaker = SpeakerKind::Unknown;
 };
 
 } // namespace cact

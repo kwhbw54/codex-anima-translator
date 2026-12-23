@@ -8,6 +8,8 @@
 
 namespace cact {
 
+class NormalFrameLog;
+
 class StreamDecoder {
 public:
     static constexpr qsizetype HeaderBytes = 6;
@@ -20,7 +22,8 @@ public:
     explicit StreamDecoder(OpcodeRegistry registry = candidateOpcodes());
 
     // Sinks run synchronously in stream order and must not re-enter this decoder.
-    void feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue);
+    void feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue,
+              NormalFrameLog *normalLog = nullptr);
 
     // Report any partial frame and reset before the next stream.
     [[nodiscard]] std::optional<DecodeIssue> finish();

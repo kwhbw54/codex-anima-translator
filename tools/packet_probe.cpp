@@ -1,5 +1,4 @@
-#include "decoder.h"
-#include "tcp_reassembler.h"
+#include "packet_chat.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -25,7 +24,6 @@ constexpr qsizetype MaxStreamBytes = 256 * 1024;
 constexpr qsizetype MaxSnapshotBytes = 65535;
 constexpr qsizetype NameSearchBytes = 256;
 constexpr qsizetype MaxMarkerTrailerBytes = 16;
-constexpr quint16 ChatOpcodeCandidate = 0x0277;
 constexpr cact::ConnectionId ProbeConnection = 1;
 
 struct Endpoint {
@@ -108,7 +106,11 @@ struct Result {
     int markers = 0;
     int chatCandidates = 0;
     int namedCandidates = 0;
-    qsizetype markerOffset = -1;
+    int normalCandidates = 0;
+    quint16 normalOpcode = 0;
+    qsizetype normalTextOffset = 0;
+    qsizetype normalBodyStart = 0;
+    qsizetype normalBodyBytes = 0;
 };
 
 void reportHeaderCandidate(FILE *output, quint16 opcode, qsizetype bodyBytes, qsizetype markerOffset,
@@ -125,6 +127,7 @@ Result inspectMarker(const QByteArray &bytes, const QString &marker, FILE *outpu
 {
     Result result;
     const QByteArray needle = marker.toUtf8();
+    const auto protocol = cact::verifiedPacketChatProtocol();
     qsizetype cursor = 0;
     int reportedHeaders = 0;
     while (cursor < bytes.size() && result.markers < 16) {
@@ -133,7 +136,6 @@ Result inspectMarker(const QByteArray &bytes, const QString &marker, FILE *outpu
             break;
         }
         ++result.markers;
-        result.markerOffset = offset;
         cursor = offset + needle.size();
         // The existing candidate decoder validates field lengths and UTF-8.
         // An exact marker at the end of a candidate frame is the only probe input it sees.
@@ -148,36 +150,51 @@ Result inspectMarker(const QByteArray &bytes, const QString &marker, FILE *outpu
             if (opcode == 0 || end < cursor || end > bytes.size() || end - cursor > MaxMarkerTrailerBytes) {
                 continue;
             }
-            if (reportedHeaders < 16) {
+            if (output && reportedHeaders < 16) {
                 reportHeaderCandidate(output, opcode, bodyBytes, offset - bodyStart, end - cursor,
                                       QByteArrayView(bytes).sliced(bodyStart, offset - bodyStart), needle.size());
                 ++reportedHeaders;
             }
-            if (opcode != ChatOpcodeCandidate || end != cursor) {
+            if (end != cursor) {
                 continue;
             }
-            const auto frame = QByteArrayView(bytes).sliced(start, end - start);
-            cact::StreamDecoder decoder;
-            decoder.feed(frame, [&](const cact::ChatEvent &event) {
-                if (event.message == marker) {
-                    ++result.chatCandidates;
-                    result.namedCandidates += !event.sender.isEmpty();
-                }
-            }, [](cact::DecodeIssue) {});
+            // Match the whole decoded field, not a substring of a longer message.
+            const auto decoded = protocol.opcodes.decode(opcode, QByteArrayView(bytes).sliced(bodyStart, bodyBytes));
+            const auto *event = std::get_if<cact::ChatEvent>(&decoded);
+            if (!event || event->message != marker || event->kind != cact::MessageKind::Chat) {
+                continue;
+            }
+            if (event->channel == cact::ChatChannel::Normal && event->origin == cact::MessageOrigin::Unverified) {
+                ++result.normalCandidates;
+                result.normalOpcode = opcode;
+                result.normalTextOffset = offset - bodyStart;
+                result.normalBodyStart = bodyStart;
+                result.normalBodyBytes = bodyBytes;
+            } else if (opcode == cact::NamedChatCandidateOpcode) {
+                ++result.chatCandidates;
+                result.namedCandidates += !event->sender.isEmpty();
+            }
         }
     }
     return result;
 }
 
-int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, const QString &marker, bool forward)
+int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, const QString &marker, bool forward,
+              bool normalTest)
 {
     const int linkType = pcap_datalink(&capture);
     if ((linkType != DLT_EN10MB && linkType != DLT_RAW) || pcap_snapshot(&capture) > MaxSnapshotBytes) {
         return fail("Use a routed Ethernet or raw IPv4 capture with a snapshot of at most 65535 bytes.");
     }
-    cact::TcpReassembler tcp;
+    if (normalTest) {
+        std::fputs("受信準備完了。一般チャットにテスト文を1回だけ送ってください。\n", stderr);
+        std::fflush(stderr);
+    }
+    cact::TcpReassembler tcp(normalTest ? cact::TcpReassembler::IdlePolicy::Keep
+                                        : cact::TcpReassembler::IdlePolicy::Expire);
     QByteArray observed;
     int selected = 0;
+    bool interrupted = false;
     for (int count = 0; count < MaxPackets; ++count) {
         pcap_pkthdr *header = nullptr;
         const unsigned char *data = nullptr;
@@ -186,6 +203,10 @@ int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, c
             break;
         }
         if (read != 1) {
+            if (normalTest && !observed.isEmpty()) {
+                interrupted = true;
+                break;
+            }
             return fail("Packet probe could not read the local stream.");
         }
         const QByteArrayView packet(reinterpret_cast<const char *>(data), header->caplen);
@@ -209,20 +230,45 @@ int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, c
             observed.append(contiguous.data(), contiguous.size());
         });
         if (issue || exhausted) {
+            if (normalTest && !observed.isEmpty()) {
+                interrupted = true;
+                break;
+            }
             return fail("Packet probe stopped at a TCP reconstruction or byte limit.");
         }
     }
     FILE *diagnostics = forward ? stderr : stdout;
-    const auto result = inspectMarker(observed, marker, diagnostics);
+    const auto result = inspectMarker(observed, marker, normalTest ? nullptr : diagnostics);
+    if (normalTest) {
+        QJsonObject report{
+            {QStringLiteral("selected_packets"), selected},
+            {QStringLiteral("marker_occurrences"), result.markers},
+            {QStringLiteral("normal_candidates"), result.normalCandidates},
+        };
+        if (result.markers == 1 && result.normalCandidates == 1 && result.chatCandidates == 0) {
+            report.insert(QStringLiteral("opcode"), QStringLiteral("0x%1").arg(result.normalOpcode, 4, 16, QChar('0')));
+            report.insert(QStringLiteral("body_text_offset"), static_cast<qint64>(result.normalTextOffset));
+            report.insert(QStringLiteral("trailer_bytes"), 0);
+            report.insert(QStringLiteral("sender_verified"), false);
+            if (result.normalOpcode == cact::NormalChatCandidateOpcode) {
+                cact::NormalFrameLog log;
+                log.record(QByteArrayView(observed).sliced(result.normalBodyStart, result.normalBodyBytes), true);
+            }
+        }
+        const auto line = QJsonDocument(report).toJson(QJsonDocument::Compact);
+        if (std::printf("%s\n", line.constData()) < 0) {
+            return 1;
+        }
+        return interrupted ? 2 : 0;
+    }
     std::fprintf(diagnostics, "selected_packets=%d marker_occurrences=%d chat_candidates=%d candidates_with_sender=%d\n",
                  selected, result.markers, result.chatCandidates, result.namedCandidates);
-    if (forward && result.markers == 1) {
+    if (forward && result.markers == 1 && result.chatCandidates + result.normalCandidates == 1) {
         // The player explicitly supplies this one public test message. The probe does not classify other messages.
-        const auto text = QString::fromUtf8(observed.constData() + result.markerOffset, marker.toUtf8().size());
         const QJsonObject entry{
             {QStringLiteral("channel"), QStringLiteral("normal")},
             {QStringLiteral("sender"), QStringLiteral("")},
-            {QStringLiteral("message"), text},
+            {QStringLiteral("message"), marker},
         };
         auto record = QJsonDocument(entry).toJson(QJsonDocument::Compact);
         record.append('\n');
@@ -244,6 +290,9 @@ int main(int argc, char *argv[])
     const QCommandLineOption forwardOption(QStringLiteral("forward-marker"),
                                            QStringLiteral("Forward one exact test marker to the local overlay pipe."));
     parser.addOption(forwardOption);
+    const QCommandLineOption normalOption(QStringLiteral("normal-test"),
+                                          QStringLiteral("Report only general chat test counts and matched layout."));
+    parser.addOption(normalOption);
     parser.addPositionalArgument(QStringLiteral("server-ip"), QStringLiteral("Source IPv4 address."));
     parser.addPositionalArgument(QStringLiteral("server-port"), QStringLiteral("Source TCP port."));
     parser.addPositionalArgument(QStringLiteral("client-ip"), QStringLiteral("Destination IPv4 address."));
@@ -265,6 +314,10 @@ int main(int argc, char *argv[])
         return fail("Run unprivileged with a valid flow, a synthetic marker and a packet pipe.");
     }
     const bool forward = parser.isSet(forwardOption);
+    const bool normalTest = parser.isSet(normalOption);
+    if (forward && normalTest) {
+        return fail("The general chat diagnostic cannot forward messages.");
+    }
     if (forward && (fstat(STDOUT_FILENO, &output) != 0 || !S_ISFIFO(output.st_mode))) {
         return fail("Forwarding the test marker requires output to a pipe.");
     }
@@ -274,5 +327,5 @@ int main(int argc, char *argv[])
     if (!capture) {
         return fail("Packet probe could not open the input pipe.");
     }
-    return readProbe(*capture, *server, *client, marker, forward);
+    return readProbe(*capture, *server, *client, marker, forward, normalTest);
 }

@@ -136,7 +136,9 @@ void ReceivePipe::deliverPublicChatLine()
     }
     const auto record = document.object();
     const auto channel = packetChatChannel(record.value(QStringLiteral("channel")).toString());
-    const bool fromPacket = record.size() == 4 &&
+    const bool general = channel == ChatChannel::Normal;
+    const bool fromPacket = record.size() == (general ? 5 : 4) &&
+        (!general || record.value(QStringLiteral("speaker")).toString() == QLatin1StringView("player")) &&
         record.value(QStringLiteral("source")).toString() == QLatin1StringView("packet");
     if (channel == ChatChannel::Unknown || (!fromPacket && (record.size() != 3 || !isPublicChatChannel(channel)))) {
         return;
@@ -154,6 +156,9 @@ void ReceivePipe::deliverPublicChatLine()
     }
     ChatEvent event{fromPacket ? std::move(sender) : sender.trimmed(), message.trimmed(), channel, MessageKind::Chat,
                     fromPacket ? MessageOrigin::Server : MessageOrigin::Unverified};
+    if (fromPacket && general) {
+        event.speaker = SpeakerKind::Player;
+    }
     if (isPartyControlMessage(event)) {
         return;
     }

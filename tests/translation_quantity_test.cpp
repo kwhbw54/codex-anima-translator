@@ -30,6 +30,23 @@ void TranslationQuantityTest::checksQuantities_data()
 
     QTest::newRow("no quantity") << Korean << QStringLiteral("광장에서 봐요.")
                                   << QStringLiteral("広場で会いましょう。") << Preserved;
+    const auto perBundle = QStringLiteral("수정 12개당 토큰 1개로 교환돼요.");
+    QTest::newRow("per bundle and result") << Korean << perBundle
+        << QStringLiteral("水晶12個につきトークン1個に交換できます。") << Preserved;
+    QTest::newRow("per bundle changed") << Korean << perBundle
+        << QStringLiteral("水晶11個につきトークン1個に交換できます。") << Mismatch;
+    QTest::newRow("per bundle missing") << Korean << perBundle
+        << QStringLiteral("トークン1個に交換できます。") << Mismatch;
+    QTest::newRow("per bundle reversed") << Korean << perBundle
+        << QStringLiteral("水晶1個につきトークン12個に交換できます。") << Mismatch;
+    QTest::newRow("per bundle native and attached numbers") << Korean
+        << QStringLiteral("한 개당 두 개씩") << QStringLiteral("1つあたり2個ずつ") << Preserved;
+    QTest::newRow("per person") << Korean
+        << QStringLiteral("1명당 3개") << QStringLiteral("1人につき3個") << Preserved;
+    QTest::newRow("compact per bundle") << Korean
+        << QStringLiteral("12개당1개") << QStringLiteral("12個あたり1個") << Preserved;
+    QTest::newRow("per bundle cannot be simplified") << Korean
+        << QStringLiteral("12개당 2개") << QStringLiteral("6個あたり1個") << Mismatch;
     QTest::newRow("Korean solo expression with a Japanese person counter") << Korean
         << QStringLiteral("혼자서도 갈 수 있어요.") << QStringLiteral("一人でも行けます。") << Preserved;
     QTest::newRow("Korean solo expression with an actual item count") << Korean
@@ -155,6 +172,24 @@ void TranslationQuantityTest::checksQuantities_data()
         << QStringLiteral("3周します。先に橋のそばで集合しましょう。") << Mismatch;
     QTest::newRow("English run count cannot become an item count") << English << twoRuns
         << QStringLiteral("2個取ります。先に橋のそばで集合しましょう。") << Mismatch;
+    const auto bossRuns = QStringLiteral("We can do 5 VG boss runs after lunch.");
+    QTest::newRow("dungeon before run counter") << English << bossRuns
+        << QStringLiteral("昼食後に猛毒のボスを5周できるよ。") << Preserved;
+    QTest::newRow("dungeon run count may use times") << English << bossRuns
+        << QStringLiteral("昼食後に猛毒のボスを5回倒せるよ。") << Preserved;
+    QTest::newRow("dungeon runs are not items") << English << bossRuns
+        << QStringLiteral("猛毒のボスから5個取れるよ。") << Mismatch;
+    QTest::newRow("dungeon runs are not people") << English << bossRuns
+        << QStringLiteral("猛毒のボスに5人で行ける。") << Mismatch;
+    QTest::newRow("dungeon run count cannot change") << English << bossRuns
+        << QStringLiteral("昼食後に猛毒のボスを2周できるよ。") << Mismatch;
+    QTest::newRow("dungeon run count cannot disappear") << English << bossRuns
+        << QStringLiteral("昼食後に猛毒のボスに行けるよ。") << Unverifiable;
+    QTest::newRow("mixed dungeon runs and items") << English
+        << QStringLiteral("Two Venom Ground full runs, one boss run, bring 3 potions.")
+        << QStringLiteral("猛毒を通しで2周、ボスを1周、ポーションを3個持参。") << Preserved;
+    QTest::newRow("a dungeon name alone is not a run counter") << English
+        << QStringLiteral("Trade 4 VG boxes.") << QStringLiteral("猛毒を4周する。") << Mismatch;
     const auto compactTanks = QStringLiteral("3tanks ㅋㅋㅋ");
     QTest::newRow("compact English count in Korean chat") << Korean << compactTanks
         << QStringLiteral("タンク3人（笑）") << Preserved;
@@ -299,6 +334,36 @@ void TranslationQuantityTest::checksQuantities_data()
     QTest::newRow("Korean role and a headcount without an invitation verb") << Korean
         << QStringLiteral("어영보탐.. 저격 제외 딜러 한분")
         << QStringLiteral("英雄ハードのボス攻略、スナイパー以外の火力役をあと1人募集。") << Preserved;
+    const auto lastPlayer = QStringLiteral("맹독 갈 아무나 [ 쉬움 ] 마지막 한 분!");
+    QTest::newRow("last player after a difficulty marker") << Korean << lastPlayer
+        << QStringLiteral("猛毒（イージー）、誰でも参加可、あと1人募集！") << Preserved;
+    QTest::newRow("last player count cannot change") << Korean << lastPlayer
+        << QStringLiteral("猛毒（イージー）、誰でも参加可、あと2人募集！") << Mismatch;
+    QTest::newRow("last player count cannot disappear") << Korean << lastPlayer
+        << QStringLiteral("猛毒（イージー）、誰でも参加可！") << Unverifiable;
+    QTest::newRow("last player count cannot become runs") << Korean << lastPlayer
+        << QStringLiteral("猛毒（イージー）、誰でも参加可、あと1周！") << Mismatch;
+    QTest::newRow("last players with native Korean numerals") << Korean
+        << QStringLiteral("서문 앞에서 마지막 두분 모셔요")
+        << QStringLiteral("西門前であと2名募集") << Preserved;
+    const auto gathering = QStringLiteral("영던 아무나 [쉬움] 마지막 한분 미션을 받고 모이는 중");
+    QTest::newRow("native headcount before gathering details") << Korean << gathering
+        << QStringLiteral("英雄イージー、あと1人募集。ミッションを受けて集合中") << Preserved;
+    QTest::newRow("headcount before gathering details cannot change") << Korean << gathering
+        << QStringLiteral("英雄イージー、あと3人募集。ミッションを受けて集合中") << Mismatch;
+    QTest::newRow("native headcount before other details") << Korean
+        << QStringLiteral("맹독 갈 아무나 마지막 두 분 북문 앞에서 만나자")
+        << QStringLiteral("猛毒にあと2人。北門前で会おう") << Preserved;
+    QTest::newRow("numeric minutes before departure") << Korean
+        << QStringLiteral("아무나 [쉬움] 마지막 1분 뒤에 출발")
+        << QStringLiteral("誰でも可（イージー）、あと1分で出発") << Preserved;
+    QTest::newRow("last player with a numeric count in open recruitment") << Korean
+        << QStringLiteral("영던 아무나 [쉬움] 마지막 1분 (5/6)")
+        << QStringLiteral("英雄（イージー）、あと1人募集（5/6人）") << Preserved;
+    QTest::newRow("final minute is not a player") << Korean
+        << QStringLiteral("마지막 1분") << QStringLiteral("最後の1分") << Preserved;
+    QTest::newRow("final minute cannot become a player") << Korean
+        << QStringLiteral("마지막 1분") << QStringLiteral("最後の1人") << Mismatch;
     QTest::newRow("minutes after a group label are not a headcount") << Korean
         << QStringLiteral("동굴에 가실 분 2분 뒤에 오세요.")
         << QStringLiteral("洞窟に行く方、2分後に来てください。") << Preserved;

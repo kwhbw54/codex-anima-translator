@@ -10,7 +10,6 @@
 #include "receive_records.h"
 #include "synthetic_chat.h"
 #include "term_dictionary_fixture.h"
-#include "translation_quantity.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -48,17 +47,19 @@ private slots:
     void requestsSelectedOutgoingLanguages();
     void translatesAdditionalWorldChatLanguages();
     void rendersPublicChatShorthand();
-    void rendersDungeonRecruitmentWithOriginalCounts();
+    void passesRecruitmentToModelUnchanged();
     void fallsBackForPublicChatOnly();
+    void recoversKoreanAfterInvalidChatGptReply_data();
+    void recoversKoreanAfterInvalidChatGptReply();
     void fallsBackWithoutOllamaDuringCredentialRestore();
     void fallsBackWhenOllamaStopsOrModelIsMissing();
     void fallsBackForMultilingualPacketChat();
     void streamsChatGptPlanFallback();
     void rotatesDiagnosticLog();
-    void keepsOriginalVisibleWhenQuantityIsUnverified();
+    void displaysTranslationWithQuantityWarning();
     void verifiesJapaneseOutput_data();
     void verifiesJapaneseOutput();
-    void retriesRejectedLiveKoreanQuantityOnce();
+    void keepsLiveKoreanQuantityWithoutRetry();
     void retriesUntranslatedChatHistoryLocally();
     void keepsOriginalVisibleWhenOllamaStops();
     void translatesRegionWithJapaneseLabelsAndALongerDeadline();
@@ -97,6 +98,7 @@ void OllamaTest::requestsSelectedOutgoingLanguages()
         QTRY_COMPARE(ollama.requests.size(), index + 1);
         const auto messages = ollama.requests.at(index).body.value("messages").toArray();
         const auto instructions = messages.at(0).toObject().value("content").toString();
+        QVERIFY(instructions.contains(u"MMORPGのチャットの翻訳"));
         QCOMPARE(instructions.contains(cact::DefaultOutgoingTone), index == 0);
         QCOMPARE(instructions.contains(u"No emoji"), index != 0);
         QVERIFY(messages.at(0).toObject().value("content").toString().contains(
@@ -124,7 +126,7 @@ void OllamaTest::translatesAdditionalWorldChatLanguages()
         {"還缺兩位補師（4/6）。", "補師", "Taiwanese Traditional Chinese", "回復役があと2人必要です（4/6人）。"},
         {"Necesitamos 2 sanadores (4/6).", "sanadores", "Spanish", "回復役があと2人必要です（4/6人）。"},
         {"On cherche deux soigneurs (4/6).", "soigneurs", "French", "回復役があと2人必要です（4/6人）。"},
-        {"Нужны два лекаря (4/6).", "лекаря", "Russian to Japanese", "回復役があと2人必要です（4/6人）。"},
+        {"Нужны два лекаря (4/6).", "лекаря", "Russian", "回復役があと2人必要です（4/6人）。"},
         {"Wir suchen zwei Heiler (4/6).", "heiler", "German", "回復役があと2人必要です（4/6人）。"},
     };
     for (const auto &example : cases) {
@@ -137,6 +139,7 @@ void OllamaTest::translatesAdditionalWorldChatLanguages()
         const auto messages = ollama.requests.last().body.value("messages").toArray();
         const auto instruction = messages.first().toObject().value("content").toString();
         QVERIFY(instruction.contains(QString::fromUtf8(example.instruction)));
+        QVERIFY(!instruction.contains(u"from English to Japanese"));
         QVERIFY(instruction.contains(QString::fromUtf8(example.term)));
         QVERIFY(instruction.contains(QStringLiteral("回復役")));
         QCOMPARE(messages.at(1).toObject().value("content").toString(), original);
@@ -176,7 +179,7 @@ void OllamaTest::sharesOneRequestPerEvent()
     const auto messages = body.value("messages").toArray();
     QCOMPARE(messages.size(), 2);
     QCOMPARE(messages.at(0).toObject().value("role").toString(), QStringLiteral("system"));
-    QVERIFY(messages.at(0).toObject().value("content").toString().contains(QStringLiteral("English to Japanese")));
+    QVERIFY(messages.at(0).toObject().value("content").toString().contains(QStringLiteral("entire user message into Japanese")));
     QCOMPARE(messages.at(1).toObject().value("role").toString(), QStringLiteral("user"));
     QCOMPARE(messages.at(1).toObject().value("content").toString(), event.message);
     QVERIFY(!QJsonDocument(body).toJson().contains(event.sender.toUtf8()));
@@ -221,6 +224,7 @@ void OllamaTest::sendsOnlyMatchingGlossaryHints()
     QTRY_COMPARE(ollama.requests.size(), 1);
     const auto messages = ollama.requests.first().body.value("messages").toArray();
     const auto system = messages.at(0).toObject().value("content").toString();
+    QVERIFY(system.contains(u"MMORPGのチャットの翻訳"));
     QVERIFY(system.contains(QStringLiteral("translate copper as 銅")));
     QVERIFY(system.contains(QStringLiteral("healing potions")));
     QVERIFY(system.contains(QStringLiteral("回復薬")));
@@ -247,34 +251,23 @@ void OllamaTest::rendersPublicChatShorthand()
         const char *body;
         const char *expected;
     } cases[] = {
-        {"inv me-", "招待してください"},
-        {"ＰＬＺ　ＩＮＶ　ＭＥ!", "招待してください"},
-        {"invite me, pls", "招待してください"},
-        {" /ALL\tinv me", "招待してください"},
-        {"add me to your party", "PTに入れて"},
-        {"61+ inv me", "Lv61以上のPTに入れて"},
-        {"me", "参加希望です"},
-        {"/all me, pls!", "参加希望です"},
-        {"ＭＥ!", "参加希望です"},
-        {"thx!", "ありがとう"},
-        {"np!", "大丈夫！"},
+        {"thx!", "thx!（ありがと！）"},
+        {"np!", "np!（大丈夫！）"},
         {" OK! ", "了解！"},
-        {" /all GG :)", "おつかれさま！ :)"},
+        {" /all GG :)", "GG :)（楽しかった！）"},
+        {"GG", "GG（おつ！）"},
+        {"gg", "gg（おつ！）"},
+        {"ＧＧ！", "ＧＧ！（おつ！）"},
+        {"ggWP", "ggWP（おつ、ナイス！）"},
+        {"GGs", "GGs（楽しかった！）"},
+        {"GG EZ", "GG EZ（楽勝ｗ ※煽り）"},
+        {"gl", "gl（がんば！）"},
+        {"ty", "ty（ありがと！）"},
+        {"You too", "You too（そっちもね！）"},
         {" Key ", "鍵"},
-        {"brb", "すぐ戻ります"},
-        {"omw", "向かっています"},
+        {"brb", "brb（すぐ戻る！）"},
+        {"omw", "omw（今向かってる！）"},
         {" /all  가유!", "行きますよ"},
-        {"ㅎㅎㅎ", "（笑）"},
-        {" /all ㅠㅠㅠ ", "（泣）"},
-        {"ㅊㅊㅊ!", "おめでとう！"},
-        {" /all ㅗㅗ", "（中指を立てるジェスチャー）"},
-        {"사, 사… 사랑해요오!!", "あ、あ……愛してますー！！"},
-        {"사 사 사랑해애!", "あ、あ、愛してるー！"},
-        {"사사사...사랑합니다아아!", "あ、あ、あ……愛してますー！"},
-        {"별빛님 업 ㅊㅊㅊ", "별빛さん、レベルアップおめでとうございます"},
-        {"Nova 님 59렙 업 ᄎᄎ!", "Novaさん、Lv59到達おめでとうございます"},
-        {"합성별 67업 ㅊㅊㅊㅊ", "합성별さん、Lv67到達おめでとうございます"},
-        {"레벨 66 업 ㅊㅊ", "Lv66到達おめでとうございます"},
     };
     for (const auto &example : cases) {
         const auto original = QString::fromUtf8(example.body);
@@ -316,7 +309,7 @@ void OllamaTest::rendersPublicChatShorthand()
     QTRY_VERIFY(!history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationPendingRole).toBool());
 }
 
-void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
+void OllamaTest::passesRecruitmentToModelUnchanged()
 {
     const QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -330,31 +323,51 @@ void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
     }));
     auto dictionary = cact::TermDictionary::load(path);
     QVERIFY(dictionary);
-    LocalOllama ollama;
-    QVERIFY(ollama.server.listen(QHostAddress::LocalHost));
-    OllamaTranslationBackend backend(QStringLiteral("synthetic-test"), ollama.server.serverPort(), 5s,
-                                     std::move(*dictionary));
-    ChatHistory history;
-    cact::ChatTranslation translation(history, backend, &backend.dictionary());
+    class Model final : public cact::TranslationBackend {
+    public:
+        void submit(quint64 id, cact::TranslationRequest input) override
+        {
+            requestId = id;
+            last = std::move(input.text);
+            ++requests;
+        }
 
+        quint64 requestId = 0;
+        int requests = 0;
+        QString last;
+    } backend;
+    ChatHistory history;
+    cact::ChatTranslation translation(history, backend, &*dictionary);
     const auto appendNotice = [&translation](const QString &notice) {
         return translation.appendReceivedChat({QStringLiteral("Synthetic sender"), notice,
-                                             cact::ChatChannel::World, cact::MessageKind::Chat});
+                                              cact::ChatChannel::World, cact::MessageKind::Chat});
     };
-    QVERIFY(appendNotice(QStringLiteral("ＣＣ　ＮＥＥＤ　２ＤＰＳ")));
-    QCOMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(),
-             QStringLiteral("合成の洞窟（CC）、火力役あと2人募集"));
-    QVERIFY(appendNotice(QStringLiteral("cc Full Run NEED 2 DPS 4/6")));
-    QCOMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(),
-             QStringLiteral("合成の洞窟（CC）の通し攻略、火力役あと2人募集（4/6人）"));
-    QVERIFY(appendNotice(QStringLiteral("ToH 40+ DPS 4/6")));
-    QCOMPARE(history.index(2, 0).data(ChatHistory::TranslationRole).toString(),
-             QStringLiteral("英雄、Lv40以上の火力役募集（4/6人）"));
-    QVERIFY(appendNotice(QStringLiteral("TOH Lv40+ need 1 healer 4/6")));
-    QCOMPARE(history.index(3, 0).data(ChatHistory::TranslationRole).toString(),
-             QStringLiteral("英雄、Lv40以上の回復役あと1人募集（4/6人）"));
-
+    // These synthetic pairs are inputs and simulated model replies, not production templates.
     const QList<std::pair<QString, QString>> recruitment = {
+        {QStringLiteral("inv me-"), QStringLiteral("招待してください")},
+        {QStringLiteral("ＰＬＺ　ＩＮＶ　ＭＥ!"), QStringLiteral("招待してください")},
+        {QStringLiteral("invite me, pls"), QStringLiteral("招待してください")},
+        {QStringLiteral(" /ALL\tinv me"), QStringLiteral("招待してください")},
+        {QStringLiteral("add me to your party"), QStringLiteral("PTに入れて")},
+        {QStringLiteral("61+ inv me"), QStringLiteral("Lv61以上のPTに入れて")},
+        {QStringLiteral("me"), QStringLiteral("参加希望です")},
+        {QStringLiteral("/all me, pls!"), QStringLiteral("参加希望です")},
+        {QStringLiteral("ＭＥ!"), QStringLiteral("参加希望です")},
+        {QStringLiteral("ㅎㅎㅎ"), QStringLiteral("（笑）")},
+        {QStringLiteral(" /all ㅠㅠㅠ "), QStringLiteral("（泣）")},
+        {QStringLiteral("ㅊㅊㅊ!"), QStringLiteral("おめでとう！")},
+        {QStringLiteral(" /all ㅗㅗ"), QStringLiteral("（中指を立てるジェスチャー）")},
+        {QStringLiteral("사, 사… 사랑해요오!!"), QStringLiteral("あ、あ……愛してますー！！")},
+        {QStringLiteral("사 사 사랑해애!"), QStringLiteral("あ、あ、愛してるー！")},
+        {QStringLiteral("사사사...사랑합니다아아!"), QStringLiteral("あ、あ、あ……愛してますー！")},
+        {QStringLiteral("별빛님 업 ㅊㅊㅊ"), QStringLiteral("별빛さん、レベルアップおめでとうございます")},
+        {QStringLiteral("Nova 님 59렙 업 ᄎᄎ!"), QStringLiteral("Novaさん、Lv59到達おめでとうございます")},
+        {QStringLiteral("합성별 67업 ㅊㅊㅊㅊ"), QStringLiteral("합성별さん、Lv67到達おめでとうございます")},
+        {QStringLiteral("레벨 66 업 ㅊㅊ"), QStringLiteral("Lv66到達おめでとうございます")},
+        {QStringLiteral("ＣＣ　ＮＥＥＤ　２ＤＰＳ"), QStringLiteral("合成の洞窟（CC）、火力役あと2人募集")},
+        {QStringLiteral("cc Full Run NEED 2 DPS 4/6"), QStringLiteral("合成の洞窟（CC）の通し攻略、火力役あと2人募集（4/6人）")},
+        {QStringLiteral("ToH 40+ DPS 4/6"), QStringLiteral("英雄、Lv40以上の火力役募集（4/6人）")},
+        {QStringLiteral("TOH Lv40+ need 1 healer 4/6"), QStringLiteral("英雄、Lv40以上の回復役あと1人募集（4/6人）")},
         {QStringLiteral("vmhard - vghard 46-49 tank (4/6)"),
          QStringLiteral("ビシャス邸宅ハード（VM）・猛毒ハード、Lv46〜49のタンク役募集（4/6人）")},
         {QStringLiteral("ＶＧ ＨＡＲＤ Lv.44–48 NEED 2 HEALERS（3 / 6）"),
@@ -371,7 +384,6 @@ void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
         {QStringLiteral("IC 37+ req 2/6"),
          QStringLiteral("背徳、Lv37以上の参加者募集（2/6人）")},
         {QStringLiteral("toh REQ 3/6"), QStringLiteral("英雄、参加者募集（3/6人）")},
-        {QStringLiteral("TOHも行きますか？"), QStringLiteral("英雄も行きますか？")},
         {QStringLiteral("Ic"), QStringLiteral("背徳")},
         {QStringLiteral("+44 VG hard +51 IC hard boss run healer come on3/6"),
          QStringLiteral("猛毒ハード Lv44以上・背徳ハード Lv51以上のボス攻略、回復役募集（3/6人）")},
@@ -533,6 +545,10 @@ void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
          QStringLiteral("台湾ギルドに入りたい方は、霧星098にフレンド申請してください")},
         {QStringLiteral("어배 가실 힐러님 4/6 / +54 HARD IC 4/6"),
          QStringLiteral("背徳ハード、Lv54以上の回復役募集（4/6人）")},
+        {QStringLiteral("어맹가실 탱커님 3/6 // +48 HARD VG tank 3/6 클래스 안겹치게 갈게요"),
+         QStringLiteral("猛毒ハード、Lv48以上のタンク役募集（3/6人）。職が重ならないように組みます")},
+        {QStringLiteral("어배 갈 힐러님 2/6 // +53 HARD IC healer 3/6 클래스 안 겹치게요"),
+         QStringLiteral("背徳ハード、Lv53以上の回復役募集（2/6人）／追記（3/6人）。職が重ならないように組みます")},
         {QStringLiteral("38+ IC 배덕가실 탱커 한분 (4/6)"),
          QStringLiteral("背徳、Lv38以上のタンク役をあと1人募集（4/6人）")},
         {QStringLiteral("58+ HARD IC 어배가실 힐러 1분 5/6"),
@@ -723,15 +739,25 @@ void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
         {QStringLiteral("영던 배덕 갈 분 구합니다 40,35 dun (2/6) ^^✨"),
          QStringLiteral("英雄（Lv40）・背徳（Lv35）に行く方募集（2/6人） ^^✨")},
     };
-    for (const auto &[original, expected] : recruitment) {
+    QVERIFY(appendNotice(QStringLiteral("TOHも行きますか？")));
+    QCOMPARE(backend.requests, 0);
+    QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+    int requests = 0;
+    for (const auto &[original, reply] : recruitment) {
         QVERIFY(appendNotice(original));
         const auto row = history.index(history.rowCount() - 1, 0);
         QCOMPARE(row.data(ChatHistory::MessageRole).toString(), original);
-        QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), expected);
+        QVERIFY2(row.data(ChatHistory::TranslationPendingRole).toBool(), qPrintable(original));
+        ++requests;
+        QCOMPARE(backend.requests, requests);
+        const auto body = original.trimmed().startsWith(u"/all", Qt::CaseInsensitive)
+            ? original.trimmed().sliced(4).trimmed() : original;
+        QCOMPARE(backend.last, body);
+        emit backend.finished(backend.requestId, reply, true);
+        QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), reply);
+        QCOMPARE(backend.requests, requests);
     }
-    QVERIFY(ollama.requests.isEmpty());
 
-    qsizetype requests = 0;
     for (const auto &notice : {
              QStringLiteral("CC full run need 3 DPS 5/6"),
              QStringLiteral("CC 55+ last 2 spots 5/6"),
@@ -819,9 +845,10 @@ void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
         const auto pending = history.index(history.rowCount() - 1, 0);
         QVERIFY2(pending.data(ChatHistory::TranslationPendingRole).toBool(), qPrintable(notice));
         ++requests;
-        QTRY_COMPARE(ollama.requests.size(), requests);
-        ollama.respond(requests - 1, {}, "503 Service Unavailable");
-        QTRY_VERIFY(!pending.data(ChatHistory::TranslationPendingRole).toBool());
+        QCOMPARE(backend.requests, requests);
+        QCOMPARE(backend.last, notice);
+        emit backend.finished(backend.requestId, {}, false);
+        QVERIFY(pending.data(ChatHistory::TranslationFailedRole).toBool());
     }
 }
 
@@ -853,7 +880,7 @@ void OllamaTest::fallsBackForPublicChatOnly()
                                          cact::ChatChannel::World, cact::MessageKind::Chat}));
     QTRY_COMPARE(local.requests.size(), 2);
     local.respond(1, QByteArrayLiteral(
-        R"({"done":true,"message":{"role":"assistant","content":"回復薬 두 개をください。"}})"));
+        R"({"done":true,"message":{"role":"assistant","content":"두 개를 주세요."}})"));
     QTRY_COMPARE(remote.requests.size(), 1);
     const auto &request = remote.requests.first();
     QCOMPARE(request.requestLine, QByteArrayLiteral("POST /v1/responses HTTP/1.1"));
@@ -884,8 +911,9 @@ void OllamaTest::fallsBackForPublicChatOnly()
     auto incorrect = verified;
     incorrect.replace("2個", "3個");
     remote.respond(1, incorrect);
-    QTRY_VERIFY(history.index(2, 0).data(ChatHistory::TranslationFailedRole).toBool());
-    QVERIFY(history.index(2, 0).data(ChatHistory::TranslationRole).toString().isEmpty());
+    QTRY_COMPARE(history.index(2, 0).data(ChatHistory::TranslationRole).toString(),
+                 QStringLiteral("回復薬を3個と旗を3本ください。"));
+    QVERIFY(!history.index(2, 0).data(ChatHistory::TranslationFailedRole).toBool());
 
     const cact::ChatEvent privateChat{QStringLiteral("Private test sender"),
         QStringLiteral("CACT_SYNTHETIC_PRIVATE_BODY"), cact::ChatChannel::Whisper, cact::MessageKind::Chat};
@@ -928,7 +956,7 @@ void OllamaTest::fallsBackForPublicChatOnly()
     const auto entries = log.readAll();
     QVERIFY(entries.contains("Trying OpenAI fallback (unexpected writing system)"));
     QVERIFY(entries.contains("Chat translation accepted after OpenAI fallback"));
-    QVERIFY(entries.contains("Showing original chat (quantity mismatch) after OpenAI fallback"));
+    QVERIFY(entries.contains("Possible quantity mismatch in displayed chat translation"));
     QVERIFY(!entries.contains(original.toUtf8()));
     QVERIFY(!entries.contains("回復薬を2個と旗を3本ください"));
     QVERIFY(!entries.contains("test sender"));
@@ -936,6 +964,84 @@ void OllamaTest::fallsBackForPublicChatOnly()
     QVERIFY(!entries.contains(partyBody.toUtf8()));
     QVERIFY(!entries.contains(QStringLiteral("합성").toUtf8()));
     QVERIFY(!entries.contains("synthetic-api-key"));
+}
+
+void OllamaTest::recoversKoreanAfterInvalidChatGptReply_data()
+{
+    QTest::addColumn<bool>("cloudCorrect");
+    QTest::addColumn<bool>("restore");
+    QTest::addColumn<bool>("switchService");
+    QTest::addColumn<bool>("recoverLocally");
+    QTest::newRow("verified cloud response") << true << false << false << false;
+    QTest::newRow("verified local retry") << false << false << false << true;
+    QTest::newRow("restoration preserves local retry") << false << true << false << true;
+    QTest::newRow("reject non-Japanese replies after one retry") << false << false << false << false;
+    QTest::newRow("no retry after a provider switch") << false << false << true << false;
+}
+
+void OllamaTest::recoversKoreanAfterInvalidChatGptReply()
+{
+    QFETCH(bool, cloudCorrect);
+    QFETCH(bool, restore);
+    QFETCH(bool, switchService);
+    QFETCH(bool, recoverLocally);
+    LocalOllama local, remote;
+    QVERIFY(local.server.listen(QHostAddress::LocalHost));
+    QVERIFY(remote.server.listen(QHostAddress::LocalHost));
+    OllamaTranslationBackend ollama(QStringLiteral("synthetic-test"), local.server.serverPort(), 5s);
+    cact::OpenAiTranslationBackend plan({},
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/responses").arg(remote.server.serverPort())), 5s);
+    QVERIFY(plan.setChatGptSession("synthetic-plan-token", QStringLiteral("test-model")));
+    ChatHistory history;
+    cact::ChatTranslation translation(history, ollama, nullptr, &plan);
+    const auto source = QStringLiteral("수정 12개당 토큰 1개로 교환돼요.");
+    const auto target = QStringLiteral("水晶12個につきトークン1個に交換できます。");
+    const auto localReply = QByteArrayLiteral(
+        R"({"done":true,"message":{"role":"assistant","content":"水晶12個につきトークン1個に交換できます。"}})");
+    const auto cloudReply = QByteArrayLiteral(
+        R"(data: {"type":"response.completed","response":{"status":"completed","output":[)"
+        R"({"type":"message","role":"assistant","status":"completed","content":[)"
+        R"({"type":"output_text","text":"水晶12個につきトークン1個に交換できます。"}]}]}})" "\n\n");
+    const auto wrong = [](QByteArray data) { return data.replace("水晶12個につきトークン1個に交換できます。", "I cannot translate this."); };
+    QSignalSpy localFinished(&ollama, &cact::TranslationBackend::finished);
+    translation.setCloudRestoring(restore);
+    QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic"), QStringLiteral("/all ") + source,
+        cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    const auto row = history.index(0, 0);
+    QTRY_COMPARE(local.requests.size(), 1);
+    local.respond(0, wrong(localReply));
+    if (restore) {
+        QTRY_COMPARE(localFinished.size(), 1);
+        QVERIFY(remote.requests.isEmpty());
+        translation.setCloudRestoring(false);
+    }
+    QTRY_COMPARE(remote.requests.size(), 1);
+    const auto request = remote.requests.first().body;
+    QCOMPARE(request.value("input").toArray().first().toObject().value("content").toString(), source);
+    QVERIFY(request.value("instructions").toString().contains(u"個につき"));
+    QVERIFY(request.value("instructions").toString().contains(u"MMORPGのチャットの翻訳"));
+    QVERIFY(!QJsonDocument(request).toJson().contains("Synthetic"));
+    if (switchService) {
+        translation.setDirectCloudTranslation(true);
+    }
+    remote.respond(0, cloudCorrect ? cloudReply : wrong(cloudReply));
+    const bool retry = !cloudCorrect && !switchService;
+    if (retry) {
+        QTRY_COMPARE(local.requests.size(), 2);
+        QVERIFY(row.data(ChatHistory::TranslationPendingRole).toBool());
+        const auto messages = local.requests.last().body.value("messages").toArray();
+        QCOMPARE(messages.at(1).toObject().value("content").toString(), source);
+        const auto instructions = messages.at(0).toObject().value("content").toString();
+        QVERIFY(instructions.contains(u"カタカナ") && instructions.contains(u"個につき"));
+        QVERIFY(instructions.contains(u"MMORPGのチャットの翻訳"));
+        local.respond(1, recoverLocally ? localReply : wrong(localReply));
+    }
+    QTRY_VERIFY(!row.data(ChatHistory::TranslationPendingRole).toBool());
+    const bool accepted = cloudCorrect || recoverLocally;
+    QCOMPARE(row.data(ChatHistory::TranslationFailedRole).toBool(), !accepted);
+    QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), accepted ? target : QString{});
+    QCOMPARE(remote.requests.size(), 1);
+    QCOMPARE(local.requests.size(), retry ? 2 : 1);
 }
 
 void OllamaTest::fallsBackWithoutOllamaDuringCredentialRestore()
@@ -1042,16 +1148,11 @@ void OllamaTest::fallsBackForMultilingualPacketChat()
     } cases[] = {
         {"還有人要去南門嗎？", "還有人要去南門嗎？", "ほかに南門へ行く人はいますか？"},
         {"Собираемся у северных ворот.", "", "北門に集合します。"},
-        {"사던에서 새 장비 테스트해요. LF PARTY FOR TOEH", "邪悪な英雄の墓で新しい装備を試します。LF PARTY FOR TOEH",
+        {"사던에서 새 장비 테스트해요. LF PARTY FOR TOEH", "LF PARTY FOR TOEH",
          "邪悪な英雄の墓で新装備を試します。一緒に行く方を募集します。"},
-        {"북문에서 기다릴게요. /a Come join the river patrol.", "北門で待っています。 /a Come Join the river patrol.",
+        {"북문에서 기다릴게요. /a Come join the river patrol.", "Translation: 北門で待っています。",
          "北門で待っています。川の見回りに参加してください。"},
-        {"We are at the north gate. 둘이 기다려요.", "北門で3人待っています。", "北門で2人待っています。"},
-        {"VG 33+ 맹독 가실 분 3/6 힐러 dps. 북문에서 출발해요.", "猛毒、Lv33以上の回復役／火力役募集（4/6人）。北門から出発します。",
-         "猛毒、Lv33以上の回復役／火力役募集（3/6人）。北門から出発します。"},
-        {"Meet at the north gate. 힐러 없이 갈 두 분 또는 힐러님 (3/6).",
-         "北門に集合してください。回復役なしで行ける方をあと1人、または回復役募集（3/6人）。",
-         "北門に集合してください。回復役なしで行ける方をあと2人、または回復役募集（3/6人）。"},
+        {"We are at the north gate. 둘이 기다려요.", "我們在這裡等你。", "北門で2人待っています。"},
     };
     for (const auto &example : cases) {
         const auto original = QString::fromUtf8(example.original);
@@ -1123,8 +1224,7 @@ void OllamaTest::streamsChatGptPlanFallback()
         const auto entry = history.index(row, 0);
         if (row == 0) {
             remote.respond(row, "event: response.completed\r\ndata: " + event + "\r\n\r\n");
-            QTRY_COMPARE(entry.data(ChatHistory::TranslationRole).toString(),
-                         QStringLiteral("一人で回復薬を用意します。ランタンも持ってきてください。 +□+"));
+            QTRY_COMPARE(entry.data(ChatHistory::TranslationRole).toString(), translated);
         } else {
             if (row == 1) {
                 remote.respond(row, R"(data: {"type":"response.output_text.delta","delta":"合成の訳文"})" "\n\n");
@@ -1163,7 +1263,7 @@ void OllamaTest::rotatesDiagnosticLog()
     QCOMPARE(QFile(path + QStringLiteral(".1")).size(), static_cast<qint64>(256 * 1024));
 }
 
-void OllamaTest::keepsOriginalVisibleWhenQuantityIsUnverified()
+void OllamaTest::displaysTranslationWithQuantityWarning()
 {
     LocalOllama ollama;
     QVERIFY(ollama.server.listen(QHostAddress::LocalHost));
@@ -1204,9 +1304,9 @@ void OllamaTest::keepsOriginalVisibleWhenQuantityIsUnverified()
     ollama.respond(0, QByteArrayLiteral(
         R"({"done":true,"message":{"role":"assistant","content":"回復薬を3個ください。"}})"));
     const auto first = history.index(0, 0);
-    QTRY_VERIFY(first.data(ChatHistory::TranslationFailedRole).toBool());
-    QVERIFY(first.data(ChatHistory::TranslationRole).toString().isEmpty());
-    QTRY_COMPARE(primary->property("text").toString(), originalText);
+    const auto response = QStringLiteral("回復薬を3個ください。");
+    QTRY_COMPARE(first.data(ChatHistory::TranslationRole).toString(), response);
+    QTRY_COMPARE(primary->property("text").toString(), response);
     QVERIFY(!translated->isVisible());
 
     QVERIFY(input.feed(receiveRecord(ReceiveRecord::Segment, 1, static_cast<quint32>(frame.size()), frame) +
@@ -1215,7 +1315,7 @@ void OllamaTest::keepsOriginalVisibleWhenQuantityIsUnverified()
     ollama.respond(1, QByteArrayLiteral(
         R"({"done":true,"message":{"role":"assistant","content":"回復薬を2個ください。"}})"));
     QTRY_COMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("回復薬を2個ください。"));
-    QVERIFY(first.data(ChatHistory::TranslationFailedRole).toBool());
+    QCOMPARE(first.data(ChatHistory::TranslationRole).toString(), response);
 }
 
 void OllamaTest::verifiesJapaneseOutput_data()
@@ -1225,28 +1325,25 @@ void OllamaTest::verifiesJapaneseOutput_data()
     QTest::addColumn<QString>("expected");
     const auto english = QStringLiteral("Bring two red lanterns to Mira.");
     const auto correct = QStringLiteral("Miraに赤いランタンを二つ持ってきてください。");
-    QTest::newRow("mixed-cyrillic") << english << QStringLiteral("赤いランタンを二つ привези。") << QString{};
-    QTest::newRow("mixed-hangul") << english << QStringLiteral("赤いランタンを二つ 가져와。") << QString{};
+    QTest::newRow("mixed-cyrillic") << english << QStringLiteral("赤いランタンを二つ привези。") << QStringLiteral("赤いランタンを二つ привези。");
+    QTest::newRow("mixed-hangul") << english << QStringLiteral("赤いランタンを二つ 가져와。") << QStringLiteral("赤いランタンを二つ 가져와。");
     QTest::newRow("latin-name") << english << correct << correct;
     QTest::newRow("dungeon code left in Japanese output") << QStringLiteral("Meet at ToH.")
-        << QStringLiteral("TOHで会いましょう。") << QStringLiteral("英雄で会いましょう。");
+        << QStringLiteral("TOHで会いましょう。") << QStringLiteral("TOHで会いましょう。");
     QTest::newRow("expanded dungeon code in Japanese output") << QStringLiteral("Meet at ICHARD.")
-        << QStringLiteral("背徳の洞窟ハード（IC）で会いましょう。") << QStringLiteral("背徳ハードで会いましょう。");
+        << QStringLiteral("背徳の洞窟ハード（IC）で会いましょう。") << QStringLiteral("背徳の洞窟ハード（IC）で会いましょう。");
     QTest::newRow("hard before a dungeon code in Japanese output") << QStringLiteral("Meet at HARD IC.")
-        << QStringLiteral("HARD ICで会いましょう。") << QStringLiteral("背徳ハードで会いましょう。");
+        << QStringLiteral("HARD ICで会いましょう。") << QStringLiteral("HARD ICで会いましょう。");
     QTest::newRow("dungeon code expanded by the model") << QStringLiteral("Meet at VG.")
-        << QStringLiteral("猛毒の教練場で会いましょう。") << QStringLiteral("猛毒で会いましょう。");
+        << QStringLiteral("猛毒の教練場で会いましょう。") << QStringLiteral("猛毒の教練場で会いましょう。");
     QTest::newRow("dungeon code boundaries") << QStringLiteral("Meet ICARUS at the gate.")
         << QStringLiteral("門でICARUSと会いましょう。") << QStringLiteral("門でICARUSと会いましょう。");
     const auto korean = QStringLiteral("드디어 보물 찾았네 ㅎㅎㅎ");
-    QTest::newRow("Korean laughter") << korean << QStringLiteral("ついに宝物を見つけたねㅎㅎㅎ")
-        << QStringLiteral("ついに宝物を見つけたね（笑）");
-    QTest::newRow("untranslated Korean and laughter") << korean << QStringLiteral("ついに 보물 찾았네 ㅎㅎ")
-        << QString{};
+    QTest::newRow("Korean laughter") << korean << QStringLiteral("ついに宝物を見つけたねㅎㅎㅎ") << QStringLiteral("ついに宝物を見つけたねㅎㅎㅎ");
+    QTest::newRow("untranslated Korean and laughter") << korean << QStringLiteral("ついに 보물 찾았네 ㅎㅎ") << QStringLiteral("ついに 보물 찾았네 ㅎㅎ");
     QTest::newRow("laughter replaces meaningful text") << korean << QStringLiteral("ㅎㅎㅎ") << QString{};
-    const auto mixedTranslation = QStringLiteral("旗を2本持ってきてください。南門で待っています（笑）");
     QTest::newRow("mixed Korean and English chat") << QStringLiteral("Bring two flags. 남문에서 기다릴게요 ㅎㅎ")
-        << QStringLiteral("旗を2本持ってきてください。南門で待っていますㅎㅎ") << mixedTranslation;
+        << QStringLiteral("旗を2本持ってきてください。南門で待っていますㅎㅎ") << QStringLiteral("旗を2本持ってきてください。南門で待っていますㅎㅎ");
     const auto placeName = QStringLiteral("The Island of Giantsで会いましょう。");
     QTest::newRow("Latin place name in mixed Korean and English chat")
         << QStringLiteral("The Island of Giants 에서 만나요.") << placeName << placeName;
@@ -1264,11 +1361,11 @@ void OllamaTest::verifiesJapaneseOutput_data()
         << QStringLiteral("Moon Vault [48+] 2/6 (one of the slots is reserved so 3/6)")
         << reservedSeats << reservedSeats;
     QTest::newRow("Korean crying") << QStringLiteral("보물을 잃어버렸어 ㅠㅠ")
-        << QStringLiteral("宝物をなくした ㅠㅠ") << QStringLiteral("宝物をなくした （泣）");
+        << QStringLiteral("宝物をなくした ㅠㅠ") << QStringLiteral("宝物をなくした ㅠㅠ");
     QTest::newRow("Korean chat face") << QStringLiteral("재밌네요 +ㅁ+")
-        << QStringLiteral("面白いですね +ㅁ+") << QStringLiteral("面白いですね +□+");
+        << QStringLiteral("面白いですね +ㅁ+") << QStringLiteral("面白いですね +ㅁ+");
     QTest::newRow("chat face absent from Korean source") << QStringLiteral("재밌네요")
-        << QStringLiteral("面白いですね +ㅁ+") << QString{};
+        << QStringLiteral("面白いですね +ㅁ+") << QStringLiteral("面白いですね +ㅁ+");
     const auto party = QStringLiteral("タンクを1人募集しています（3/6人）。");
     QTest::newRow("Korean party occupancy") << QStringLiteral("탱커 한 명 모집해요 (3/6).") << party << party;
     const auto runs = QStringLiteral("北側の洞窟を2回回って終わりにします。");
@@ -1297,7 +1394,6 @@ void OllamaTest::verifiesJapaneseOutput()
     cact::OverlayManager manager(engine, history);
     const auto source = cact::inferSourceLanguage(originalText);
     QVERIFY(source);
-    QCOMPARE(cact::checkTranslationQuantities(originalText, *source, response), cact::QuantityCheck::Preserved);
     QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic sender"), originalText, cact::ChatChannel::World,
                                          cact::MessageKind::Chat, cact::MessageOrigin::Server}));
     auto *window = manager.openWindow();
@@ -1343,7 +1439,7 @@ void OllamaTest::verifiesJapaneseOutput()
     QTRY_COMPARE(primary->property("text").toString(), expected.isEmpty() ? originalText : expected);
 }
 
-void OllamaTest::retriesRejectedLiveKoreanQuantityOnce()
+void OllamaTest::keepsLiveKoreanQuantityWithoutRetry()
 {
     LocalOllama local;
     QVERIFY(local.server.listen(QHostAddress::LocalHost));
@@ -1357,29 +1453,12 @@ void OllamaTest::retriesRejectedLiveKoreanQuantityOnce()
             {"done", true}, {"message", QJsonObject{{"role", "assistant"}, {"content", text}}},
         }).toJson(QJsonDocument::Compact);
     };
-    const auto incorrect = result(QStringLiteral("洞窟に行く回復役を募集（3/6人）。初心者も可。"));
-    const auto correct = QStringLiteral("洞窟に行く回復役を募集（2/6人）。初心者も可。");
+    const auto reply = QStringLiteral("洞窟に行く回復役を募集（3/6人）。初心者も可。");
     QVERIFY(translation.appendReceivedChat(notice));
     QTRY_COMPARE(local.requests.size(), 1);
-    local.respond(0, incorrect);
-    QTRY_COMPARE(local.requests.size(), 2);
-    QVERIFY(history.index(0, 0).data(ChatHistory::TranslationPendingRole).toBool());
-    const auto retry = local.requests.last().body.value("messages").toArray();
-    QCOMPARE(retry.at(1).toObject().value("content").toString(), notice.message);
-    QVERIFY(retry.at(0).toObject().value("content").toString().contains(QStringLiteral("カタカナ")));
-    local.respond(1, result(correct));
-    QTRY_COMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), correct);
-
-    QVERIFY(translation.appendReceivedChat(notice));
-    QTRY_COMPARE(local.requests.size(), 3);
-    local.respond(2, incorrect);
-    QTRY_COMPARE(local.requests.size(), 4);
-    local.respond(3, incorrect);
-    const auto untranslated = history.index(1, 0);
-    QTRY_VERIFY(untranslated.data(ChatHistory::TranslationFailedRole).toBool());
-    QCOMPARE(untranslated.data(ChatHistory::MessageRole).toString(), notice.message);
-    QVERIFY(untranslated.data(ChatHistory::TranslationRole).toString().isEmpty());
-    QCOMPARE(local.requests.size(), 4);
+    local.respond(0, result(reply));
+    QTRY_COMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), reply);
+    QCOMPARE(local.requests.size(), 1);
 }
 
 void OllamaTest::retriesUntranslatedChatHistoryLocally()
@@ -1423,7 +1502,7 @@ void OllamaTest::retriesUntranslatedChatHistoryLocally()
     QCOMPARE(first.at(1).toObject().value("content").toString(), message);
     QVERIFY(first.at(0).toObject().value("content").toString().contains(QStringLiteral("귓속말")));
     const auto badResult = QByteArrayLiteral(
-        R"({"done":true,"message":{"role":"assistant","content":"猛毒ハードを1回クリアする方は귓で連絡ください。（4/6）。"}})");
+        R"({"done":true,"message":{"role":"assistant","content":"The user message is: 参加希望。"}})");
     local.respond(0, badResult);
     QTRY_COMPARE(local.requests.size(), 2);
     const auto retry = local.requests.last().body.value("messages").toArray();
@@ -1490,7 +1569,7 @@ void OllamaTest::keepsOriginalVisibleWhenOllamaStops()
     QCOMPARE(primary->property("text").toString(), event.message);
     QTRY_COMPARE(ollama.requests.size(), 1);
     const auto messages = ollama.requests.first().body.value("messages").toArray();
-    QVERIFY(messages.at(0).toObject().value("content").toString().contains(QStringLiteral("Korean to Japanese")));
+    QVERIFY(messages.at(0).toObject().value("content").toString().contains(QStringLiteral("entire user message into Japanese")));
 
     ollama.server.close();
     QVERIFY(ollama.requests.first().socket);

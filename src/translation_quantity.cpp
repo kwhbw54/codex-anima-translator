@@ -67,16 +67,20 @@ const QRegularExpression &englishQuantities(bool withKorean)
         return QStringLiteral("(?:(?:%1)(?=\\h+(?:%2|%3)\\b))")
             .arg(alternatives.join(u'|'), localizedPeople, localizedItems);
     }();
+    // A known dungeon and run type may separate the number from "runs".
+    // Keep the actual unit in the capture, and never skip a modifier before other counters.
+    static const auto runModifier = QStringLiteral(R"((?:(?i:%1)(?:\h+(?:boss|full))?|boss|full)\h+(?=runs?\b))")
+        .arg(englishDungeonPattern());
     // A numeral can adjoin a known counter without making digits inside a name into a quantity.
     static const auto pattern = QStringLiteral(
         R"rx((?<![\p{L}\p{M}\p{N}_])(?<amount>%1(?:(?=%4\b)|%3(?![\p{L}\p{M}\p{N}_]))|%2(?![\p{L}\p{M}\p{N}_])|%5))rx"
         R"rx((?<unsupported>\h+(?:hundred|thousand|million|billion|dozen|and\h+a\h+half|(?:to|or)\h+(?:%1|%2))\b)?)rx"
-        R"rx((?:\h*(?:of\h+(?:the\h+)?)?(?<unit>%4)\b)?)rx");
-    static const QRegularExpression expression(pattern.arg(digits, words, QString{}, units, localizedWords),
+        R"rx((?:\h*(?:of\h+(?:the\h+)?)?(?:%6)?(?<unit>%4)\b)?)rx");
+    static const QRegularExpression expression(pattern.arg(digits, words, QString{}, units, localizedWords, runModifier),
                                                 QRegularExpression::UseUnicodePropertiesOption);
     // A digit token without an English word after it may belong to a Korean counter or party status.
     static const QRegularExpression mixedExpression(
-        pattern.arg(digits, words, QStringLiteral(R"((?=\h+\p{sc=Latin}))"), units, localizedWords),
+        pattern.arg(digits, words, QStringLiteral(R"((?=\h+\p{sc=Latin}))"), units, localizedWords, runModifier),
         QRegularExpression::UseUnicodePropertiesOption);
     return withKorean ? mixedExpression : expression;
 }
@@ -88,20 +92,23 @@ const QRegularExpression &koreanQuantities()
     static const QRegularExpression expression(QStringLiteral(
         R"rx((?<amount>(?<![\p{N}])(?=[-+−]?\p{Nd})%1|(?<![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])(?:%1|%2(?:\h*[-~〜～–−]\h*(?:%1|%2))?))\h*)rx"
         R"rx((?<unit>종류|가지|상자|자리|개|병|종|명|마리|번|칸|판|바퀴|클리어|클)(?<unsupported>\h*반|째)?)rx"
-        R"rx((?=$|[^\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_]|(?:에서|으로|부터|까지|에게|보다|만큼|밖에|입니다|이에요|예요|이라도|이나|더(?:요)?|[은는이가을를도만와과에씩로의랑면])(?![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])))rx")
+        // The distributive suffix can touch the next count, as in 12개당1개.
+        R"rx((?=$|[^\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_]|당(?=\p{Nd})|(?:에서|으로|부터|까지|에게|보다|만큼|밖에|입니다|이에요|예요|이라도|이나|더(?:요)?|[은는이가을를도만와과에씩로의랑면당])(?![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])))rx")
         .arg(numberToken(koreanNumerals), native));
     return expression;
 }
 
 const QRegularExpression &koreanRecruitmentQuantities()
 {
-    // An invitation or an alternative role can disambiguate 분 as a person counter.
+    // A native numeral such as 한 in 마지막 한 분 still counts people when more text follows.
+    // Digits in 1분 can mean minutes, so require both recruitment context and a compatible ending.
+    static const auto ending = QStringLiteral(
+        R"rx((?:\h*(?:%1|%2\h+%3(?:\h+님)?)(?![\p{sc=Hangul}\p{sc=Latin}\p{N}_])|[\h.!?~〜()\[\]]*%4\z))rx")
+        .arg(KoreanRecruitmentInvitation, KoreanRecruitmentAlternative, koreanRecruitmentRolePattern(), PartySizeDecoration);
     static const QRegularExpression expression(QStringLiteral(
-        R"rx((?:(?:가실|갈)\h*(?:분)?|(?<![\p{sc=Hangul}\p{sc=Latin}\p{N}_])(?:아무나|%1\h*(?:포함\h*(?:외\h*)?)?)))rx"
-        R"rx(\h*(?<amount>%2)\h*(?<unit>분))rx"
-        R"rx((?=\h*(?:%3|%5\h+%1(?:\h+님)?)(?![\p{sc=Hangul}\p{sc=Latin}\p{N}_])|[\h.!?~〜()\[\]]*%4\z))rx")
-        .arg(koreanRecruitmentRolePattern(), KoreanRecruitmentHeadcount, KoreanRecruitmentInvitation,
-             PartySizeDecoration, KoreanRecruitmentAlternative));
+        R"rx((?:(?:가실|갈)\h*(?:분)?|(?<![\p{sc=Hangul}\p{sc=Latin}\p{N}_])(?:%1|마지막(?=\h*[가-힣])|%2\h*(?:포함\h*(?:외\h*)?)?)))rx"
+        R"rx(\h*(?<amount>%3)(?:(?<=[가-힣])(?=\h*분(?![\p{L}\p{M}\p{N}_]))|(?=\h*분%4))\h*(?<unit>분))rx")
+        .arg(koreanOpenRecruitmentPattern(), koreanRecruitmentRolePattern(), KoreanRecruitmentHeadcount, ending));
     return expression;
 }
 

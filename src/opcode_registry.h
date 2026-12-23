@@ -10,6 +10,7 @@
 namespace cact {
 
 inline constexpr quint16 NamedChatCandidateOpcode = 0x0277;
+inline constexpr quint16 NormalChatCandidateOpcode = 0x001f;
 
 enum class DecodeIssue {
     UnknownOpcode,

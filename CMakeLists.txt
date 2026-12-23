@@ -17,7 +17,7 @@ if(NOT WIN32)
         @ONLY NEWLINE_STYLE LF)
 endif()
 
-add_library(cact_decoder STATIC src/decoder.cpp src/opcode_registry.cpp)
+add_library(cact_decoder STATIC src/decoder.cpp src/normal_frame_log.cpp src/opcode_registry.cpp)
 target_include_directories(cact_decoder PUBLIC src)
 target_link_libraries(cact_decoder PUBLIC Qt6::Core)
 
@@ -204,7 +204,9 @@ if(BUILD_TESTING)
         add_executable(cact-overlay-controls-test tests/overlay_controls_test.cpp)
         target_link_libraries(cact-overlay-controls-test PRIVATE cact_overlay_ui Qt6::Test)
         if(WIN32)
-            add_test(NAME cact-overlay-controls COMMAND cact-overlay-controls-test -platform offscreen)
+            # Qt's Windows GUI entry point can leave CTest's captured stdout empty.
+            add_test(NAME cact-overlay-controls COMMAND cact-overlay-controls-test -platform offscreen
+                     -o -,txt -o overlay-controls.txt,txt)
             add_test(NAME cact-windows-transparency
                 COMMAND cact-overlay-controls-test -platform windows
                         backgroundOpacity regionBackgroundOpacity desktopComposition sharedColorPicker)
@@ -273,13 +275,16 @@ if(BUILD_TESTING AND NOT WIN32)
         add_test(NAME cact-translation-summary COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/translation_summary_test.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/summarize_translation_quality.py")
+        add_test(NAME cact-normal-summary COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/normal_summary_test.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/summarize_normal_frames.py")
         add_test(NAME cact-external-chat-rules COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/chat_rules_test.py" $<TARGET_FILE:cact-overlay>)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_test(NAME cact-ollama-runtime COMMAND "${Python3_EXECUTABLE}" -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ollama_runtime_test.py")
         endif()
-        set_tests_properties(cact-translation-evaluation cact-translation-summary
+        set_tests_properties(cact-translation-evaluation cact-translation-summary cact-normal-summary
             cact-external-chat-rules PROPERTIES TIMEOUT 25)
         if(CACT_BUILD_PACKET_PROBE)
             add_test(NAME cact-packet-probe COMMAND "${Python3_EXECUTABLE}" -B

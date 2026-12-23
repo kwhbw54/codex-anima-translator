@@ -14,6 +14,7 @@
         <file>OutgoingComposer.qml</file>
         <file>OutgoingStylePanel.qml</file>
         <file>RegionSelector.qml</file>
+        <file>FriendChatWindow.qml</file>
         <file>RegionResult.qml</file>
         <file alias="screen_chat_ocr.py">../../tools/screen_chat_ocr.py</file>
     </qresource>

@@ -1,4 +1,5 @@
 #include "chat_history.h"
+#include "chat_rules.h"
 #include "chat_translation.h"
 #include "cloud_translation_prompt.h"
 #include "local_chat.h"
@@ -6,6 +7,9 @@
 #include "openai_connection.h"
 #include "outgoing_translation.h"
 #include "public_screen.h"
+#include "receive_pipe.h"
+#include "region_translation.h"
+#include "term_dictionary.h"
 
 #include <QJsonArray>
 #include <QSettings>
@@ -48,6 +52,311 @@ QByteArray reply(bool ollama)
 class LocalChatTest final : public QObject {
     Q_OBJECT
 private slots:
+    void rejectsChineseRepliesForJapaneseChat()
+    {
+        const auto source = QStringLiteral("성문 앞에서 기다릴게요.");
+        const auto echoed = QStringLiteral("北門 앞에서 기다릴게요.");
+        QVERIFY(translationVerificationFailure(echoed, Language::Korean, echoed, true));
+        QVERIFY(translationVerificationFailure(source, Language::Korean, QStringLiteral("   "), true));
+        const auto simplified = QStringLiteral("我进过城了，在城门口等你。");
+        const auto traditional = QStringLiteral("我會在這裡等你。");
+        for (const auto &value : {simplified, traditional, QStringLiteral("我进过那里了。"),
+                                  QStringLiteral("你們在哪裡？"), QStringLiteral("已经到了。")}) {
+            QVERIFY(translationVerificationFailure(source, Language::Korean, value, true));
+        }
+        for (const auto &value : {QStringLiteral("了解"), QStringLiteral("北門集合"), QStringLiteral("準備完了！"),
+                                  QStringLiteral("参加可能"), QStringLiteral("王さんを待っています。")}) {
+            QVERIFY(!translationVerificationFailure(source, Language::Korean, value, true));
+        }
+
+        ChatHistory history;
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        QVERIFY(chat.appendReceivedChat(message(source)));
+        QCOMPARE(local.messages, QStringList{source});
+        emit local.finished(local.ids.first(), simplified, true);
+        QCOMPARE(fallback.messages, QStringList{source});
+        const auto row = history.index(0, 0);
+        QVERIFY(row.data(ChatHistory::TranslationRole).toString().isEmpty());
+        emit fallback.finished(fallback.ids.first(), traditional, true);
+        QCOMPARE(local.ids.size(), 2);
+        const auto japanese = QStringLiteral("城門前で待ってるよ。");
+        emit local.finished(local.ids.last(), japanese, true);
+        QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), japanese);
+        QCOMPARE(fallback.ids.size(), 1);
+    }
+
+    void restoresWrongLanguageOnlyThroughLocalRetry()
+    {
+        QTemporaryDir profile;
+        ChatLog log(profile.path());
+        const auto original = message(QStringLiteral("성문 앞에서 기다릴게요."));
+        const auto loc = log.append(original, QStringLiteral("我进过城了，在城门口等你。"));
+        QVERIFY(loc.id > 0);
+        const auto correct = log.append(original, QStringLiteral("北門集合"));
+        ChatHistory history;
+        history.restoreChatLog(log);
+        QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+        QVERIFY(log.isUntranslated(loc));
+        QVERIFY(!log.isUntranslated(correct));
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        chat.retryRestoredChat();
+        QTRY_COMPARE(local.messages, QStringList{original.message});
+        const auto japanese = QStringLiteral("城門の前で待ってる。");
+        emit local.finished(local.ids.first(), japanese, true);
+        QVERIFY(fallback.messages.isEmpty());
+        QVERIFY(!log.isUntranslated(loc));
+        log.saveTranslation(loc, QStringLiteral("上書き禁止"));
+        const auto rows = log.recent(2);
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first().translation, japanese);
+        QCOMPARE(rows.last().translation, QStringLiteral("北門集合"));
+    }
+
+    void modelOwnsRecruitmentAndSavedText()
+    {
+        QTemporaryDir profile;
+        ChatLog log(profile.path(), true);
+        ChatHistory history;
+        history.restoreChatLog(log, formatArchivedChat);
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        const QList<QPair<QString, QString>> cases{
+            {QStringLiteral("영던 가실 분 아무나 [쉬움] 마지막 한분"), QStringLiteral("英雄イージー、あと1人来ない？")},
+            {QStringLiteral("영던 가실 아무나 [쉬움] 마지막 1분 뒤에 출발"), QStringLiteral("あと1分で出発だよ")},
+            {QStringLiteral("일반 맹독넷피 벌러 3 판 가실분"), QStringLiteral("VGでNeffy稼ぎ、3周行かない？")},
+            {QStringLiteral("넷피벌러 비셔스 후딱 갈분 (3/6)"), QStringLiteral("VMでさくっと稼ごう（3/6）")},
+            {QStringLiteral("Anyone up for 4 VG boss runs to farm Neffy?"), QStringLiteral("VGのボスを4周して稼ごう！")},
+            {QStringLiteral("Bring 3 lanterns"), QStringLiteral("ランタンをお願い")},
+            {QStringLiteral("Bring 3 flags"), QStringLiteral("旗を2本お願い")},
+            {QStringLiteral("맹독 갈래요? ㅋㅋ"), QStringLiteral("VG行く？ ㅋㅋ")},
+            {QStringLiteral("add me to your party"), QStringLiteral("そっちのPT入れて！")},
+        };
+        for (const auto &[body, reply] : cases) {
+            const auto original = QStringLiteral("/all ") + body;
+            const auto index = history.rowCount();
+            QVERIFY(chat.appendReceivedChat(message(original)));
+            QCOMPARE(local.messages.size(), index + 1);
+            QCOMPARE(local.messages.last(), body);
+            const auto row = history.index(index, 0);
+            QVERIFY(row.data(ChatHistory::TranslationPendingRole).toBool());
+            emit local.finished(local.ids.last(), reply, true);
+            QCOMPARE(row.data(ChatHistory::MessageRole).toString(), original);
+            QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), reply);
+            QVERIFY(!row.data(ChatHistory::TranslationFailedRole).toBool());
+            QCOMPARE(local.messages.size(), index + 1);
+            QVERIFY(fallback.messages.isEmpty());
+        }
+        ChatHistory restored;
+        restored.restoreChatLog(log, formatArchivedChat);
+        QCOMPARE(restored.rowCount(), cases.size());
+        for (int i = 0; i < restored.rowCount(); ++i) {
+            QCOMPARE(restored.index(i, 0).data(ChatHistory::TranslationRole).toString(), cases.at(i).second);
+        }
+    }
+
+    void partyLaughterIsLocalAndRepairsHistoryDisplay()
+    {
+        const auto laughter = message(QStringLiteral("ｗｗｗ!"), ChatChannel::Party);
+        const auto expected = QStringLiteral("ｗｗｗ!（笑）");
+        const auto explanation = QStringLiteral("**The input is ambiguous.**\n\n- Example A\n- Example B\n> 笑");
+        QTemporaryDir profile;
+        ChatLog log(profile.path(), true);
+        QVERIFY(log.append(laughter, explanation).id > 0);
+        const auto normal = QStringLiteral("北門で合流しよう。");
+        QVERIFY(log.append(message(QStringLiteral("Meet at the north gate."), ChatChannel::Party), normal).id > 0);
+        ChatHistory history;
+        history.restoreChatLog(log, formatArchivedChat);
+        QCOMPARE(history.rowCount(), 2);
+        QCOMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
+        const auto page = history.archivePage({}, ChatLog::Direction::Older, 10, ~quint32{0});
+        QCOMPARE(page.size(), 2);
+        QCOMPARE(page.first().translation, expected);
+        QCOMPARE(page.last().translation, normal);
+        QCOMPARE(log.recent(2).first().translation, explanation);
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        chat.retryRestoredChat();
+        QVERIFY(chat.appendReceivedChat(message(QStringLiteral("ww"), ChatChannel::Party)));
+        QCOMPARE(history.index(2, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("ww（笑）"));
+        QCOMPARE(log.recent(1).first().translation, QStringLiteral("ww（笑）"));
+        QVERIFY(local.messages.isEmpty());
+        QVERIFY(fallback.messages.isEmpty());
+        QVERIFY(formatArchivedChat(u"www.example.org", {}).isEmpty());
+        QVERIFY(formatArchivedChat(u"ww near the gate", {}).isEmpty());
+    }
+
+    void rejectChatExplanationsWithoutSendingPartyChatToFallback()
+    {
+        const auto source = QStringLiteral("Meet at the west gate.");
+        const auto explanation = QStringLiteral("**The input is ambiguous.** It could mean 西門集合.");
+        QTemporaryDir profile;
+        ChatLog log(profile.path(), true);
+        QVERIFY(log.append(message(source, ChatChannel::Party), explanation).id > 0);
+        ChatHistory history;
+        history.restoreChatLog(log);
+        QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        QVERIFY(chat.appendReceivedChat(message(source, ChatChannel::Party)));
+        QCOMPARE(local.messages, QStringList{source});
+        emit local.finished(local.ids.first(), explanation, true);
+        QVERIFY(fallback.messages.isEmpty());
+        QVERIFY(history.index(1, 0).data(ChatHistory::TranslationRole).toString().isEmpty());
+        QVERIFY(log.recent(1).first().translation.isEmpty());
+        QVERIFY(chat.appendReceivedChat(message(source)));
+        emit local.finished(local.ids.last(), QStringLiteral("**Translation:** 西門集合。"), true);
+        QCOMPARE(fallback.messages, QStringList{source});
+        const auto normal = QStringLiteral("**西門**で集合しよう。");
+        emit fallback.finished(fallback.ids.first(), normal, true);
+        QCOMPARE(history.index(2, 0).data(ChatHistory::TranslationRole).toString(), normal);
+    }
+
+    void slangDictionaryMatchesWholeMessages()
+    {
+        const auto &rules = chatRules();
+        QVERIFY(rules.slang.size() >= 1000);
+        for (auto it = rules.slang.cbegin(); it != rules.slang.cend(); ++it) {
+            const auto expected = it.key() + u'（' + it->japanese + u'）';
+            QCOMPARE(rules.translateSlang(it.key()), expected);
+            QCOMPARE(formatArchivedChat(it.key(), {}), expected);
+            for (auto reply = it->after.cbegin(); reply != it->after.cend(); ++reply) {
+                QCOMPARE(rules.slang.value(reply.key()).id, reply.key());
+                QCOMPARE(rules.translateSlang(it.key(), reply.key()), it.key() + u'（' + reply.value() + u'）');
+            }
+        }
+        for (const auto text : {u"egg", u"GGuild", u"ty for a quest", u"gg?", u"gl\nty", u"not gg"}) {
+            QVERIFY(rules.translateSlang(text).isEmpty());
+        }
+        QCOMPARE(formatArchivedChat(u" /all  Gg   Wp! ", {}), QStringLiteral("Gg   Wp!（おつ、ナイス！）"));
+        QCOMPARE(formatArchivedChat(u"Ty <3", {}), QStringLiteral("Ty <3（ありがとね！）"));
+        QVERIFY(formatArchivedChat(u"Ic", {}).isEmpty());
+        QCOMPARE(formatArchivedChat(u"I see", {}), QStringLiteral("I see（なるほど）"));
+    }
+
+    void slangRepliesStayLocalAndInChannel()
+    {
+        ChatHistory history;
+        Recorder cloud;
+        ChatTranslation translation(history, cloud, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        auto say = [&](QStringView text, QStringView expected, QStringView sender = u"SenderA",
+                       ChatChannel channel = ChatChannel::World, MessageOrigin origin = MessageOrigin::Server) {
+            QVERIFY(translation.appendReceivedChat({sender.toString(), text.toString(), channel, MessageKind::Chat, origin}));
+            const auto index = history.index(history.rowCount() - 1, 0);
+            QCOMPARE(index.data(ChatHistory::MessageRole).toString(), text.toString());
+            QCOMPARE(index.data(ChatHistory::TranslationRole).toString(), expected.toString());
+            QVERIFY2(!index.data(ChatHistory::TranslationPendingRole).toBool(), qPrintable(text.toString()));
+        };
+        say(u"/all GL!", u"GL!（がんば！）");
+        say(u"You too", u"You too（そっちもね！）", u"SenderB", ChatChannel::Shout);
+        say(u"You too", u"You too（そっちもがんば！）", u"SenderB");
+        say(u"gl", u"gl（がんば！）");
+        say(u"You too", u"You too（そっちもね！）");
+        say(u"gn", u"gn（おやすみ！）");
+        say(u"u2", u"u2（そっちもおやすみ！）", u"SenderB");
+        say(u"gg", u"gg（おつ！）");
+        say(u"GG", u"GG（楽しかった！）", u"SenderB");
+        say(u"ty", u"ty（ありがと！）");
+        say(u"np", u"np（どういたしまして！）", u"SenderB");
+        say(u"sry", u"sry（ごめん！）");
+        say(u"np", u"np（気にすんな！）", u"SenderB");
+        say(u"gl", u"gl（がんば！）");
+        say(u"了解です", u"");
+        say(u"You too", u"You too（そっちもね！）", u"SenderB");
+        say(u"gl", u"gl（がんば！）", u"");
+        say(u"You too", u"You too（そっちもね！）", u"SenderB");
+        say(u"gl", u"gl（がんば！）");
+        say(u"You too", u"You too（そっちもね！）", u"SenderB", ChatChannel::World, MessageOrigin::Synthetic);
+        say(u"ty", u"", u"SenderA", ChatChannel::Whisper);
+        QVERIFY(cloud.ids.isEmpty());
+        const auto reply = QStringLiteral("You too（そっちもがんば！）");
+        QCOMPARE(formatArchivedChat(u"You too", reply), reply);
+        QCOMPARE(formatArchivedChat(u"You too", u"You too（別の訳）"), QStringLiteral("You too（別の訳）"));
+
+        RegionTranslation task(cloud, nullptr, RegionTranslation::Mode::ReviewFirst);
+        task.setReviewDestination(cloud, QStringLiteral("ChatGPT"), true);
+        task.translateReviewed(QStringLiteral("gg"), {});
+        QCOMPARE(task.translation(), QStringLiteral("gg（おつ！）"));
+        QVERIFY(cloud.ids.isEmpty());
+    }
+
+    void friendReviewNeverFallsBackOrReusesApproval()
+    {
+        Recorder local;
+        Recorder cloud;
+        RegionTranslation task(local, nullptr, RegionTranslation::Mode::ReviewFirst);
+        const auto body = QStringLiteral("Meet me by the north gate.");
+        task.setReviewDestination(local, QStringLiteral("Ollama"), false);
+        task.translateReviewed(body, {});
+        QCOMPARE(local.messages, QStringList{body});
+        emit local.finished(local.ids.first(), {}, false);
+        QVERIFY(cloud.ids.isEmpty());
+        QVERIFY(task.translation().isEmpty());
+        task.translateReviewed(body, {});
+        task.setReviewDestination(cloud, QStringLiteral("ChatGPT"), true);
+        QCOMPARE(local.canceled, QList<quint64>{local.ids.last()});
+        emit local.finished(local.ids.last(), QStringLiteral("古い訳"), true);
+        QVERIFY(task.translation().isEmpty());
+        task.translateReviewed(body, {});
+        task.translateReviewed(body, QStringLiteral("Gemini"));
+        task.translateReviewed(QString(2049, u'a'), QStringLiteral("ChatGPT"));
+        QVERIFY(cloud.ids.isEmpty());
+        task.translateReviewed(body, QStringLiteral("ChatGPT"));
+        QCOMPARE(cloud.messages, QStringList{body});
+        task.clear();
+        QCOMPARE(cloud.canceled, cloud.ids);
+        emit cloud.finished(cloud.ids.last(), QStringLiteral("古い訳"), true);
+        task.translateReviewed(body, {});
+        QCOMPARE(cloud.ids.size(), 1);
+        QVERIFY(task.original().isEmpty());
+        QVERIFY(task.translation().isEmpty());
+        task.setReviewDestination(cloud, QStringLiteral("Gemini"), true);
+        task.translateReviewed(body, QStringLiteral("ChatGPT"));
+        QCOMPARE(cloud.ids.size(), 1);
+    }
+
+    void generalPacketRequiresPlayer()
+    {
+        QList<ChatEvent> events;
+        ReceivePipe input([&](ChatEvent event) { events.append(std::move(event)); },
+                          ReceivePipe::Mode::PublicChatLines);
+        QJsonObject row{{"channel", "normal"}, {"sender", "Synthetic"}, {"message", "Wait here."}, {"source", "packet"}};
+        const auto feed = [&] { return input.feedPublicChatLines(QJsonDocument(row).toJson(QJsonDocument::Compact) + '\n'); };
+        QVERIFY(feed());
+        for (const auto &speaker : {"npc", "anima", "unknown", "", "Player"}) {
+            row.insert("speaker", QString::fromLatin1(speaker));
+            QVERIFY(feed());
+        }
+        QVERIFY(events.isEmpty());
+        row.insert("speaker", "player");
+        QVERIFY(feed());
+        QCOMPARE(events.size(), 1);
+        QCOMPARE(events.front().speaker, SpeakerKind::Player);
+        QCOMPARE(events.front().origin, MessageOrigin::Server);
+        row.remove("source");
+        QVERIFY(feed());
+        QCOMPARE(events.size(), 1);
+
+        ChatHistory history;
+        Recorder backend;
+        ChatTranslation chat(history, backend, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        for (auto speaker : {SpeakerKind::Unknown, SpeakerKind::Npc, SpeakerKind::Anima}) {
+            auto excluded = events.front();
+            excluded.speaker = speaker;
+            QVERIFY(!chat.appendReceivedChat(excluded));
+            if (speaker != SpeakerKind::Unknown) {
+                excluded.origin = MessageOrigin::PublicScreen;
+                QVERIFY(!chat.appendReceivedChat(excluded));
+            }
+        }
+        QCOMPARE(history.rowCount(), 0);
+        QVERIFY(backend.messages.isEmpty());
+        QVERIFY(chat.appendReceivedChat(events.front()));
+        QCOMPARE(history.rowCount(), 1);
+        QCOMPARE(backend.messages, QStringList{QStringLiteral("Wait here.")});
+    }
+
     void publicScreenChannels()
     {
         GeneralScreenRows rows;
@@ -156,6 +465,42 @@ private slots:
         restored.reload();
         QVERIFY(restored.warning().isEmpty());
         QCOMPARE(restored.instructions(), DefaultOutgoingTone.toString());
+    }
+
+    void sharedMmorpgContextIsForChatOnly()
+    {
+        using Kind = TranslationRequest::Kind;
+        const auto context = chatTranslationContext(Kind::Outgoing);
+        QVERIFY(context.contains(u"MMORPGのチャットの翻訳"));
+        QVERIFY(context.contains(u"Codex Anima"));
+        QVERIFY(!context.contains(u"VG boss runs"));
+        QVERIFY(!context.contains(u"CACT 開発規約"));
+        const TermDictionary dictionary;
+        for (const auto kind : {Kind::Standard, Kind::KoreanChatRetry, Kind::Outgoing, Kind::Region}) {
+            const bool outgoing = kind == Kind::Outgoing;
+            const TranslationRequest request{outgoing ? QStringLiteral("北門集合") : QStringLiteral("맹독 앞에서 모여요"),
+                outgoing ? Language::Japanese : Language::Korean, outgoing ? Language::English : Language::Japanese, kind};
+            const auto copies = kind == Kind::Region ? 0 : 1;
+            const auto cloud = cloudTranslationInstructions(request, &dictionary);
+            QCOMPARE(cloud.count(context), copies);
+            const bool incoming = !outgoing && kind != Kind::Region;
+            QCOMPARE(cloud.contains(u"VG boss runs"), incoming);
+            QCOMPARE(cloud.contains(u"마지막 한분"), incoming);
+            QVERIFY(!cloud.contains(request.text));
+            for (const auto engine : {LocalChatConfig::LlamaCpp, LocalChatConfig::Strata, LocalChatConfig::Ollama}) {
+                const auto payload = LocalChatConfig{engine}.encode(request, &dictionary);
+                const auto messages = QJsonDocument::fromJson(payload).object().value("messages").toArray();
+                QCOMPARE(messages.size(), 1);
+                const auto prompt = messages.first().toObject().value("content").toString();
+                QCOMPARE(prompt.count(context), copies);
+                QCOMPARE(prompt.contains(u"VG boss runs"), incoming);
+                QCOMPARE(prompt.contains(u"마지막 한분"), incoming);
+                if (!outgoing) {
+                    QVERIFY(prompt.contains(u"맹독 translates to 猛毒"));
+                }
+                QVERIFY(prompt.endsWith(request.text));
+            }
+        }
     }
 
     void styleIsOnlyForOwnDrafts()

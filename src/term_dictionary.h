@@ -36,6 +36,7 @@ public:
     [[nodiscard]] QString lookup(QStringView term, TranslationLanguage source, TranslationLanguage target) const;
     [[nodiscard]] QList<Hint> hints(QStringView text, TranslationLanguage source, TranslationLanguage target) const;
     void loadLearnedDungeonAliases(const QString &path);
+    void observePublicDungeonAlias(const QString &message);
     void observeDungeonAlias(const DungeonAliasObservation &observation);
     [[nodiscard]] QStringView learnedDungeon(QStringView alias) const;
 

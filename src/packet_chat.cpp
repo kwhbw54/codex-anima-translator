@@ -81,7 +81,7 @@ struct ChatDecoder {
 constexpr std::array ChatDecoders{
     ChatDecoder{NamedChatCandidateOpcode, ChatChannel::World, QLatin1StringView("world"), decodeNamedChat<ChatChannel::World>},
     // The observed layout establishes a frame boundary. Its speaker class is still ambiguous.
-    ChatDecoder{0x001f, ChatChannel::Normal, QLatin1StringView("normal"),
+    ChatDecoder{NormalChatCandidateOpcode, ChatChannel::Normal, QLatin1StringView("normal"),
                 decodeObservedChat<ChatChannel::Normal, 6, 0, MessageOrigin::Unverified>},
     ChatDecoder{0x006f, ChatChannel::Shout, QLatin1StringView("shout"), decodeObservedChat<ChatChannel::Shout, 7, 0>},
     ChatDecoder{0x007e, ChatChannel::Party, QLatin1StringView("party"),
@@ -223,6 +223,7 @@ void PacketChatStream::reset()
 {
     tcp_.reset();
     decoder_.reset();
+    normalLog_.resetGroups();
     unaligned_.clear();
     aligned_ = false;
 }
@@ -239,7 +240,7 @@ void PacketChatStream::consume(QByteArrayView bytes, const StreamDecoder::EventS
             if (issue != DecodeIssue::UnknownOpcode && issue != DecodeIssue::UnverifiedChatLayout) {
                 valid = false;
             }
-        });
+        }, &normalLog_);
         if (!valid) {
             decoder_.reset();
             aligned_ = false;
@@ -288,22 +289,29 @@ void PacketChatStream::feed(CapturedTcpSegment segment, TcpReassembler::TimePoin
     }
 
     const auto emitPublicChat = [&](ChatEvent event) {
-        if (event.origin != MessageOrigin::Server) {
-            if (event.channel == ChatChannel::Normal && onUnclassifiedNormal) {
+        if (event.channel == ChatChannel::Normal &&
+            (event.origin != MessageOrigin::Server || event.speaker != SpeakerKind::Player)) {
+            if (event.speaker == SpeakerKind::Unknown && onUnclassifiedNormal) {
                 onUnclassifiedNormal();
             }
+            return;
+        }
+        if (event.origin != MessageOrigin::Server) {
             return;
         }
         const auto channel = packetChatChannelName(event.channel);
         if (channel.isEmpty() || event.kind != MessageKind::Chat || !isValidPublicChatText(event.sender, event.message)) {
             return;
         }
-        const QJsonObject record{
+        QJsonObject record{
             {QStringLiteral("channel"), channel},
             {QStringLiteral("sender"), event.sender},
             {QStringLiteral("message"), event.message},
             {QStringLiteral("source"), QStringLiteral("packet")},
         };
+        if (event.channel == ChatChannel::Normal) {
+            record.insert(QStringLiteral("speaker"), QStringLiteral("player"));
+        }
         auto line = QJsonDocument(record).toJson(QJsonDocument::Compact);
         if (line.size() <= MaxPublicChatLineBytes) {
             line.append('\n');

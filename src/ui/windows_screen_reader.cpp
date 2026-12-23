@@ -110,6 +110,13 @@ WindowsScreenReader::WindowsScreenReader(QQmlEngine &engine, ChatTranslation &tr
                 static_cast<void>(translation_.appendReceivedChat(std::move(event)));
             }
             setStatus(tr("［一般］の行を読み取り中です。"));
+        } else if (forFriend_) {
+            // Do not put private text in the shared announcement preview or history.
+            if (owner_) {
+                owner_->setProperty("capturedText", text);
+                owner_->setProperty("composerStatus", text.isEmpty() ? tr("文字を読み取れませんでした。") : QString{});
+            }
+            restoreOwner();
         } else {
             preview_ = text;
             emit previewChanged();
@@ -136,9 +143,9 @@ void WindowsScreenReader::setStatus(const QString &message)
     emit changed();
 }
 
-void WindowsScreenReader::selectArea(QWindow *owner, bool general)
+void WindowsScreenReader::selectArea(QWindow *owner, bool general, bool forFriend)
 {
-    if (!owner || (selector_ && selector_->isVisible()) || owner_) {
+    if (!owner || (forFriend && general) || (selector_ && selector_->isVisible()) || owner_) {
         return;
     }
     QList<HWND> games;
@@ -182,7 +189,11 @@ void WindowsScreenReader::selectArea(QWindow *owner, bool general)
     GetWindowThreadProcessId(game_, &pid_);
     bounds_ = bounds;
     general_ = general;
+    forFriend_ = forFriend;
     owner_ = owner;
+    if (forFriend_) {
+        owner_->setProperty("composerStatus", tr("読み取りを完了できませんでした。範囲を選び直してください。"));
+    }
     SetForegroundWindow(game_);
     owner->showMinimized();
     selector_->setScreen(screen);
@@ -203,6 +214,7 @@ void WindowsScreenReader::restoreOwner()
         owner_.clear();
     }
     general_ = reading();
+    forFriend_ = false;
     area_ = generalArea_;
 }
 
@@ -210,6 +222,9 @@ void WindowsScreenReader::cancelRegionSelection()
 {
     selector_->setKeyboardGrabEnabled(false);
     selector_->hide();
+    if (forFriend_ && owner_) {
+        owner_->setProperty("composerStatus", tr("範囲選択をキャンセルしました。"));
+    }
     restoreOwner();
     setStatus(tr("範囲選択をキャンセルしました。"));
 }

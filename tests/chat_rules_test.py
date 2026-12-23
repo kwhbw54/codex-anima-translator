@@ -1,5 +1,7 @@
 from contextlib import closing
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 import json
 import os
 import sqlite3
@@ -37,7 +39,7 @@ class ChatRulesTest(unittest.TestCase):
         messages = b"".join(json.dumps({
             "source": "packet", "channel": "world", "sender": "Synthetic", "message": original,
         }).encode() + b"\n" for original in cases)
-        local = [] if "--no-ollama" in options else ["--ollama-port", "1"]
+        local = [] if "--no-ollama" in options or "--ollama-port" in options else ["--ollama-port", "1"]
         with self.log.open("w") as log, subprocess.Popen(
             [str(BINARY), "--receive-public-chat-stdin", "--chat-log", *local, *options],
             env=self.environment, stdin=subprocess.PIPE, stdout=log, stderr=log,
@@ -64,6 +66,76 @@ class ChatRulesTest(unittest.TestCase):
                     app.terminate()
                     app.wait(timeout=3)
 
+    def check_model_hints(self, examples, local=None):
+        received = {}
+        translated = "モデルの回答です。"
+
+        class Model(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                system, user = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["messages"]
+                received[user["content"]] = system["content"]
+                response = json.dumps({"done": True, "message": {"role": "assistant", "content": translated}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+
+        with HTTPServer(("127.0.0.1", 0), Model) as server:
+            worker = Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+            worker.start()
+            try:
+                self.receive({**dict.fromkeys(examples, translated), **(local or {})},
+                             "--ollama-port", str(server.server_port))
+            finally:
+                server.shutdown()
+                worker.join()
+        self.assertEqual(received.keys(), examples.keys())
+        for original, expected in examples.items():
+            glossary = json.loads(received[original].partition("Glossary: ")[2])
+            self.assertTrue(set(expected) <= {term["target"] for term in glossary}, original)
+
+    def test_retired_stock_patterns_do_not_override_the_model(self):
+        self.receive({"gracias": "ありがとう"})
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(rules["rules"], [])
+        old = Path(__file__).resolve().parents[1] / "data/legacy-chat-patterns.json"
+        rules["rules"] = json.loads(old.read_text(encoding="utf-8"))
+        rules["rules"][1]["ja"] = "自分の招待訳"
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"add me to your party": "", "invite me": "自分の招待訳"}, "--no-ollama")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
+    def test_bundled_slang_and_per_profile_edits(self):
+        self.receive({"GG": "GG（おつ！）", "ggs": "ggs（楽しかった！）", "gg EZ": "gg EZ（楽勝ｗ ※煽り）"},
+                     "--no-ollama")
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        rules["slang"] = {"gg": "いい勝負！", "gg ez": False, "test gl": "テスト！"}
+        rules["phrases"]["gl"] = "応援してるよ"
+        tomb = next(entry for entry in rules["dungeons"] if entry["code"] == "TOEH")
+        tomb.update({"code": "AFK", "short_ja": "合成の墓"})
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"Gg": "Gg（いい勝負！）", "gl!": "応援してるよ", "GG EZ": "", "test GL": "test GL（テスト！）",
+                      "afk": ""}, "--no-ollama")
+        self.check_model_hints({"afk 3/6": ["合成の墓"]})
+        rules["slang"]["ＧＧ"] = "重複"
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"gg!": "gg!（おつ！）"}, "--no-ollama", log_event="Using bundled chat rules")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
+    def test_legacy_stock_slang_changes_without_replacing_user_edits(self):
+        self.receive({"gracias": "ありがとう"})
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        del rules["slang"]
+        rules["phrases"].update({"ty": "ありがとう", "thx": "助かったよ", "brb": "すぐ戻ります",
+                                 "omw": "向かっています", "np": {"ja": "大丈夫", "exclamation": "大丈夫！"}})
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"ty": "ty（ありがと！）", "thx": "助かったよ", "brb": "brb（すぐ戻る！）",
+                      "omw": "omw（今向かってる！）", "np!": "np!（大丈夫！）"}, "--no-ollama")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
     def test_edit_rules_and_reload_with_the_same_binary(self):
         original_binary = BINARY.stat().st_mtime_ns
         self.receive({"gracias": "ありがとう"})
@@ -81,12 +153,10 @@ class ChatRulesTest(unittest.TestCase):
         })
         self.config.write_text(json.dumps(rules, ensure_ascii=False), encoding="utf-8")
 
-        self.receive({
-            "gracias": "助かりました",
-            "Example Vault boss run spark 4/6": "合成の墓のボス攻略、攻撃担当募集（4/6人）",
-            "Equipo de práctica 2/6": "練習PT（2/6人）",
-            "합성 초원 / 달오름 필미 하실분": "合成草原・月昇りの山のフィールドミッションに行く方募集",
-        })
+        self.check_model_hints({
+            "Example Vault boss run spark 4/6": ["合成の墓", "攻撃担当"],
+            "합성 초원 / 달오름 필미 하실분": ["合成草原", "月昇りの山", "フィールドミッション"],
+        }, local={"gracias": "助かりました", "Equipo de práctica 2/6": "練習PT（2/6人）"})
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
         self.assertEqual(BINARY.stat().st_mtime_ns, original_binary)
 
@@ -102,7 +172,33 @@ class ChatRulesTest(unittest.TestCase):
         del rules["ko_field_areas"]
         rules["terms"]["ko"]["달오름"] = "合成の山"
         self.config.write_text(json.dumps(rules, ensure_ascii=False), encoding="utf-8")
-        self.receive({"달오름 해오름 칼바람 필미 하실분": "合成の山・日の出の山・烈風の谷のフィールドミッションに行く方募集"})
+        self.check_model_hints({"달오름 해오름 칼바람 필미 하실분": ["合成の山", "日の出の山", "烈風の谷"]})
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
+    def test_legacy_dungeon_runs_keep_custom_labels_without_rewriting_the_profile(self):
+        self.receive({"gracias": "ありがとう"}, "--no-ollama")
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        mansion = next(entry for entry in rules["dungeons"] if entry["code"] == "VM")
+        del mansion["ko_aliases"], rules["terms"]["ko"]["넷피"], rules["terms"]["ko"]["비셔스"]
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.check_model_hints({"넷피 벌러 비셔스 2판 가실분": ["Neffy", "ビシャス邸宅"]})
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+        mansion.update(ko_aliases=["합성별칭"], short_ja="合成の館")
+        rules["terms"]["ko"]["넷피"] = "合成通貨"
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.check_model_hints({"넷피 벌러 합성별칭 돌분": ["合成通貨", "合成の館"],
+                                "넷피 벌러 비셔스 돌분": ["合成通貨", "ビシャス邸宅"]})
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
+    def test_legacy_heroes_tomb_aliases_respect_custom_dungeons(self):
+        self.receive({"gracias": "ありがとう"}, "--no-ollama")
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        tomb = next(entry for entry in rules["dungeons"] if entry["code"] == "TOH")
+        tomb.update(ko_aliases=["영던"], short_ja="合成の墓")
+        rules["dungeons"].append({"en": "Synthetic Cave", "ja": "合成洞窟", "ko_aliases": ["영웅의 무덤"]})
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.check_model_hints({"영웅의무덤 갈 아무나 [쉬움] 마지막 두분": ["合成の墓"],
+                                "영웅의 무덤 아무나 마지막 한분": ["合成洞窟"]})
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
 
     def test_packet_mode_accepts_fallback_without_a_key(self):
