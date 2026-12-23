@@ -28,6 +28,7 @@ public:
     [[nodiscard]] bool busy() const { return capturing_ || pending_.has_value(); }
     [[nodiscard]] QString destination() const { return destination_; }
     [[nodiscard]] bool external() const { return external_; }
+    Q_INVOKABLE bool hasSlang(const QString &text) const;
     Q_INVOKABLE void translateReviewed(const QString &text, const QString &approvedDestination);
 
     [[nodiscard]] bool available() const;
@@ -47,6 +48,7 @@ private:
     void finishCapture(int exitCode, QProcess::ExitStatus exitStatus);
     void stopCapture(const QString &status);
     void killCapture();
+    bool showSlang(const QString &body);
     void translateOriginal();
 
     const Mode mode_;

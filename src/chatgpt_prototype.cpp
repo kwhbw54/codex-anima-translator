@@ -243,7 +243,7 @@ int main(int argc, char *argv[])
         savedChat.emplace(data.filePath(QStringLiteral("chat-history")));
         if (savedChat->isOpen()) {
             history.restoreChatLog(*savedChat, [&dictionary](QStringView original, QStringView translated) {
-                const auto local = cact::translateGameChat(original, &*dictionary);
+                const auto local = cact::translateGameChat(original, &*dictionary, translated);
                 return local.isEmpty() ? cact::localizeDungeonAbbreviations(translated, original) : local;
             });
         }

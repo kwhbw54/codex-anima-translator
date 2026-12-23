@@ -35,6 +35,13 @@ struct ChatRules {
         QString japanese;
     };
 
+    struct Slang {
+        QString id;
+        QString japanese;
+        QString warm;
+        QHash<QString, QString> after;
+    };
+
     QList<DungeonTerm> dungeons;
     std::array<QHash<QString, QString>, TranslationLanguageCount> terms;
     QHash<QString, QString> roleLabels;
@@ -42,9 +49,12 @@ struct ChatRules {
     QString koreanRoles;
     QString koreanFieldAreas;
     QHash<QString, Phrase> phrases;
+    QHash<QString, Slang> slang;
     QList<Pattern> patterns;
 
     [[nodiscard]] QString translatePattern(const QString &text) const;
+    [[nodiscard]] QString translateSlang(QStringView message, const QString &previous = {},
+                                         QString *matched = nullptr, QStringView saved = {}) const;
 };
 
 // Configure once at startup, before building the dictionary or using any translation patterns.

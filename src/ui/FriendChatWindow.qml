@@ -11,6 +11,7 @@ ApplicationWindow {
     required property var task
     property string composerStatus: ""
     property string capturedText: ""
+    readonly property bool localSlang: task.hasSlang(input.text)
     readonly property var reader: root.windowManager.screenReader
     objectName: "friendChatWindow"
     title: qsTr("CACT · フレンドの個人チャット")
@@ -129,7 +130,8 @@ ApplicationWindow {
         }
         Label {
             Layout.fillWidth: true
-            text: root.task.external
+            text: root.localSlang ? qsTr("この PC の辞書だけで訳します。送信も履歴保存もしません。")
+                  : root.task.external
                   ? qsTr("送信前に毎回確認します。CACT のチャット履歴には保存しません。")
                   : qsTr("この PC で翻訳します。クラウドへの自動切り替えと履歴保存はありません。")
             wrapMode: Text.Wrap
@@ -137,11 +139,12 @@ ApplicationWindow {
         RowLayout {
             Button {
                 objectName: "translateFriendMessage"
-                text: root.task.external ? qsTr("%1 への送信を確認").arg(root.task.destination)
+                text: root.localSlang ? qsTr("辞書で翻訳")
+                     : root.task.external ? qsTr("%1 への送信を確認").arg(root.task.destination)
                                          : qsTr("%1 で翻訳").arg(root.task.destination)
                 enabled: input.text.trim().length > 0 && !root.task.busy
                 onClicked: {
-                    if (root.task.external) {
+                    if (root.task.external && !root.localSlang) {
                         confirm.destination = root.task.destination
                         confirm.body = input.text.trim()
                         confirm.open()

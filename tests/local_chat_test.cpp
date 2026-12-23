@@ -1,4 +1,5 @@
 #include "chat_history.h"
+#include "chat_rules.h"
 #include "chat_translation.h"
 #include "cloud_translation_prompt.h"
 #include "local_chat.h"
@@ -49,6 +50,74 @@ QByteArray reply(bool ollama)
 class LocalChatTest final : public QObject {
     Q_OBJECT
 private slots:
+    void slangDictionaryMatchesWholeMessages()
+    {
+        const auto &rules = chatRules();
+        QVERIFY(rules.slang.size() >= 1000);
+        for (auto it = rules.slang.cbegin(); it != rules.slang.cend(); ++it) {
+            const auto expected = it.key() + u'（' + it->japanese + u'）';
+            QCOMPARE(rules.translateSlang(it.key()), expected);
+            QCOMPARE(translateGameChat(it.key(), nullptr), expected);
+            for (auto reply = it->after.cbegin(); reply != it->after.cend(); ++reply) {
+                QCOMPARE(rules.slang.value(reply.key()).id, reply.key());
+                QCOMPARE(rules.translateSlang(it.key(), reply.key()), it.key() + u'（' + reply.value() + u'）');
+            }
+        }
+        for (const auto text : {u"egg", u"GGuild", u"ty for a quest", u"gg?", u"gl\nty", u"not gg"}) {
+            QVERIFY(rules.translateSlang(text).isEmpty());
+        }
+        QCOMPARE(translateGameChat(u" /all  Gg   Wp! ", nullptr), QStringLiteral("Gg   Wp!（おつ、ナイス！）"));
+        QCOMPARE(translateGameChat(u"Ty <3", nullptr), QStringLiteral("Ty <3（ありがとね！）"));
+        QCOMPARE(translateGameChat(u"Ic", nullptr), QStringLiteral("背徳"));
+        QCOMPARE(translateGameChat(u"I see", nullptr), QStringLiteral("I see（なるほど）"));
+    }
+
+    void slangRepliesStayLocalAndInChannel()
+    {
+        ChatHistory history;
+        Recorder cloud;
+        ChatTranslation translation(history, cloud, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        auto say = [&](QStringView text, QStringView expected, QStringView sender = u"SenderA",
+                       ChatChannel channel = ChatChannel::World, MessageOrigin origin = MessageOrigin::Server) {
+            QVERIFY(translation.appendReceivedChat({sender.toString(), text.toString(), channel, MessageKind::Chat, origin}));
+            const auto index = history.index(history.rowCount() - 1, 0);
+            QCOMPARE(index.data(ChatHistory::MessageRole).toString(), text.toString());
+            QCOMPARE(index.data(ChatHistory::TranslationRole).toString(), expected.toString());
+            QVERIFY2(!index.data(ChatHistory::TranslationPendingRole).toBool(), qPrintable(text.toString()));
+        };
+        say(u"/all GL!", u"GL!（がんば！）");
+        say(u"You too", u"You too（そっちもね！）", u"SenderB", ChatChannel::Shout);
+        say(u"You too", u"You too（そっちもがんば！）", u"SenderB");
+        say(u"gl", u"gl（がんば！）");
+        say(u"You too", u"You too（そっちもね！）");
+        say(u"gn", u"gn（おやすみ！）");
+        say(u"u2", u"u2（そっちもおやすみ！）", u"SenderB");
+        say(u"gg", u"gg（おつ！）");
+        say(u"GG", u"GG（楽しかった！）", u"SenderB");
+        say(u"ty", u"ty（ありがと！）");
+        say(u"np", u"np（どういたしまして！）", u"SenderB");
+        say(u"sry", u"sry（ごめん！）");
+        say(u"np", u"np（気にすんな！）", u"SenderB");
+        say(u"gl", u"gl（がんば！）");
+        say(u"了解です", u"");
+        say(u"You too", u"You too（そっちもね！）", u"SenderB");
+        say(u"gl", u"gl（がんば！）", u"");
+        say(u"You too", u"You too（そっちもね！）", u"SenderB");
+        say(u"gl", u"gl（がんば！）");
+        say(u"You too", u"You too（そっちもね！）", u"SenderB", ChatChannel::World, MessageOrigin::Synthetic);
+        say(u"ty", u"", u"SenderA", ChatChannel::Whisper);
+        QVERIFY(cloud.ids.isEmpty());
+        const auto reply = QStringLiteral("You too（そっちもがんば！）");
+        QCOMPARE(translateGameChat(u"You too", nullptr, reply), reply);
+        QCOMPARE(translateGameChat(u"You too", nullptr, u"You too（別の訳）"), QStringLiteral("You too（そっちもね！）"));
+
+        RegionTranslation task(cloud, nullptr, RegionTranslation::Mode::ReviewFirst);
+        task.setReviewDestination(cloud, QStringLiteral("ChatGPT"), true);
+        task.translateReviewed(QStringLiteral("gg"), {});
+        QCOMPARE(task.translation(), QStringLiteral("gg（おつ！）"));
+        QVERIFY(cloud.ids.isEmpty());
+    }
+
     void friendReviewNeverFallsBackOrReusesApproval()
     {
         Recorder local;

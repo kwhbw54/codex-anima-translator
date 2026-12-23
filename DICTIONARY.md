@@ -11,6 +11,48 @@ Batch 004では、日英韓のSQLite辞書を一度読み込み、ローカルOl
 - `TermDictionary::lookup` は完全一致の名称検索。メール添付で使う際は、空の結果を元の名称に戻し、数量と金額はそのまま利用できる。メール画面と受信処理の統合は後続工程。[#24 メール翻訳ビューアー](https://github.com/kwhbw54/codex-anima-translator/issues/24)
 - 合成チャットでは英文の単語境界と、韓国語の代表的な後置助詞を扱う。重なる候補は長い語を優先し、1メッセージの補助情報は重複を除いて8件まで。原文を保持し、一致した用語だけを同じ翻訳リクエストに加える。辞書の指定がない場合や読み込めない場合も翻訳を続ける。
 
+## 英語のチャットスラング
+
+Windows・Linux 共通の[標準スラング辞書](data/chat-slang.json)はアプリに組み込まれている。試合後のあいさつ、感謝や謝罪、離席、PT募集、戦闘、取引、ネット略語を収録。受信した短文が一致すると、翻訳サービスを呼ばずに原文と短い訳をまとめて表示する。発信用の文章には付けない。
+
+| 直前の発言 | 今回の表示 |
+| --- | --- |
+| なし | `gg（おつ！）` |
+| なし | `GG :)（楽しかった！）` |
+| なし | `GG EZ（楽勝ｗ ※煽り）` |
+| gl | `You too（そっちもがんば！）` |
+| gn | `You too（そっちもおやすみ！）` |
+| ty | `np（どういたしまして！）` |
+| sry | `np（気にすんな！）` |
+
+通常の受信チャットでは、既存の定型文と正規表現ルールを先に使う。スラングは先頭の `/all` を除いた発言全体で照合する。全角と半角、大小文字、連続する空白を揃え、末尾の感嘆符や一部の顔文字も認識する。原文の表記はそのまま残す。長文に含まれる文字列は切り出さない。
+
+一般・叫ぶ・全体・PT・ギルドで翻訳対象の発言を受けたときは、同じチャンネル・同じ取得元で20秒以内に別の発言者が話した直前の1件だけを返事の手掛かりにする。名前が不明なときや、ささやき、フレンドの小窓、手動の範囲翻訳では単独の意味を使う。チャンネルごとの手掛かりは辞書の見出しと画面上の行への参照で管理する。話者の意図や皮肉の判定は行わない。
+
+ゲームのダンジョン略称・英語名・英語の別名は標準スラングより優先する。例えば `IC` は「背徳」、`I see` は「なるほど」と表示する。
+
+### 自分用の訳を設定する
+
+設定フォルダーの `chat-translation.json` を開き、ほかの項目を残したまま `slang` を次の例のように変更して再起動する。古い設定にこの項目がなければトップレベルに追加できる。
+
+```json
+"slang": {
+  "gg": "いい勝負！",
+  "tysm": "めっちゃ感謝！",
+  "gg ez": false
+}
+```
+
+文字列で短い訳を追加・変更し、`false` でその表記の短縮表示を止める。たとえば `gg ez` を止めても `ggez` は残る。無効にした表記は通常の翻訳処理に進む。大文字・小文字だけが違う重複は登録できない。以前の設定ファイルは書き換えず、`slang` のない旧設定で標準訳のままの `ty`、`thx`、`np`、`brb`、`omw` は新しい表示に切り替える。`phrases` で個別に設定した訳があればそちらを優先する。
+
+### 参考にした用例
+
+英語の意味と使いどころを次の資料で確認し、ゲーム中に短く読める日本語を CACT 向けに作成した。
+
+- [British Council のゲーム英語](https://englishonline.britishcouncil.org/blog/articles/25-english-gaming-phrases-and-what-they-mean/) と [AFRAS の gg 関連表現](https://afras.jp/column/3336/)
+- [Warcraft Wiki の MMO 略語集](https://warcraft.wiki.gg/wiki/Acronym_Guide) と [World of Warcraft のマニュアル](https://bnetcmsus-a.akamaihd.net/cms/template_resource/263A8NGR8HLZ1556919642368.pdf#page=177)
+- Slang.net の[ゲーム用語](https://slang.net/terms/online_gaming)・[チャット用語](https://slang.net/terms/online_chat)、[BBC Learning English の You too の用例](https://downloads.bbc.co.uk/learningenglish/features/qanda/bbc_qanda_using_me_too_and_you_too.pdf)
+
 ## 韓国語のフィールド募集
 
 Linux・Windowsともに、設定フォルダーの `chat-translation.json` にある `ko_field_areas` で韓国語の地名と略称を管理する。地名を追加するときは、[標準設定](data/chat-translation.json)の同じ項目に倣い、韓国語の表記をキー、日本語の地名を値として追加してCACTを再起動する。再ビルドは不要。地名はハングルと空白で32文字まで、一覧は64件まで。

@@ -17,7 +17,10 @@ Item {
     readonly property var channelStyle: preferences.channels[channel]
     readonly property bool hasTranslationLine: !translationFailed && !originalOnly
         && (translationPending || translation.length > 0)
-    readonly property bool inlineTranslation: hasTranslationLine && !translationPending && !preferences.showOriginal
+    readonly property bool compactGloss: translation.endsWith("）")
+        && translation.startsWith(message.trim().replace(/^\/all\s+/i, "") + "（")
+    readonly property bool inlineTranslation: hasTranslationLine && !translationPending
+        && (!preferences.showOriginal || compactGloss)
     readonly property string displaySender: sender.length > 0 ? sender : qsTr("発言者不明")
     readonly property string translationText: translationPending ? qsTr("翻訳中") : translation
     readonly property color outlineColor: "#10171f"

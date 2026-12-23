@@ -64,6 +64,33 @@ class ChatRulesTest(unittest.TestCase):
                     app.terminate()
                     app.wait(timeout=3)
 
+    def test_bundled_slang_and_per_profile_edits(self):
+        self.receive({"GG": "GG（おつ！）", "ggs": "ggs（楽しかった！）", "gg EZ": "gg EZ（楽勝ｗ ※煽り）"},
+                     "--no-ollama")
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        rules["slang"] = {"gg": "いい勝負！", "gg ez": False, "test gl": "テスト！"}
+        rules["phrases"]["gl"] = "応援してるよ"
+        tomb = next(entry for entry in rules["dungeons"] if entry["code"] == "TOEH")
+        tomb.update({"code": "AFK", "short_ja": "合成の墓"})
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"Gg": "Gg（いい勝負！）", "gl!": "応援してるよ", "GG EZ": "", "test GL": "test GL（テスト！）",
+                      "afk": "合成の墓"}, "--no-ollama")
+        rules["slang"]["ＧＧ"] = "重複"
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"gg!": "gg!（おつ！）"}, "--no-ollama", log_event="Using bundled chat rules")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
+    def test_legacy_stock_slang_changes_without_replacing_user_edits(self):
+        self.receive({"gracias": "ありがとう"})
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        del rules["slang"]
+        rules["phrases"].update({"ty": "ありがとう", "thx": "助かったよ", "brb": "すぐ戻ります",
+                                 "omw": "向かっています", "np": {"ja": "大丈夫", "exclamation": "大丈夫！"}})
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.receive({"ty": "ty（ありがと！）", "thx": "助かったよ", "brb": "brb（すぐ戻る！）",
+                      "omw": "omw（今向かってる！）", "np!": "np!（大丈夫！）"}, "--no-ollama")
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
     def test_edit_rules_and_reload_with_the_same_binary(self):
         original_binary = BINARY.stat().st_mtime_ns
         self.receive({"gracias": "ありがとう"})

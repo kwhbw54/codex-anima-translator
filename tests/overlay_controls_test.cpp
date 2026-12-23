@@ -40,6 +40,34 @@ class OverlayControlsTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void compactSlangAppearsOnceWithBothDisplaySettings()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        cact::ChatHistory history;
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history, profile.filePath(QStringLiteral("overlays.json")), false);
+        auto *window = manager.openWindow();
+        QVERIFY(window);
+        auto *preferences = window->findChild<cact::OverlayPreferences *>();
+        auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+        QVERIFY(preferences && view);
+        const auto gloss = QStringLiteral("GG（おつ！）");
+        QVERIFY(history.append({QStringLiteral("Synthetic"), QStringLiteral(" /ALL GG "), cact::ChatChannel::Normal,
+                                cact::MessageKind::Chat, cact::MessageOrigin::Synthetic}, gloss));
+        QTRY_COMPARE(view->property("count").toInt(), 1);
+        QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
+        auto *row = view->property("currentItem").value<QQuickItem *>();
+        auto *primary = row->findChild<QQuickItem *>(QStringLiteral("primaryChatText"));
+        auto *secondary = row->findChild<QQuickItem *>(QStringLiteral("translatedChatText"));
+        QVERIFY(primary && secondary);
+        for (bool show : {true, false}) {
+            preferences->setShowOriginal(show);
+            QTRY_COMPARE(primary->property("text").toString(), gloss);
+            QVERIFY(!secondary->isVisible());
+        }
+    }
+
     void friendChatRequiresReviewAndClearsOnClose()
     {
         QTemporaryDir profile;
@@ -68,7 +96,15 @@ private slots:
         auto *review = window->findChild<QObject *>(QStringLiteral("friendCloudReview"));
         QVERIFY(input && translate && review);
         QVERIFY(!translate->isEnabled());
+        input->setProperty("text", QStringLiteral("GGWP"));
+        QTRY_COMPARE(translate->property("text").toString(), QStringLiteral("辞書で翻訳"));
+        click(translate);
+        auto *result = window->findChild<QQuickItem *>(QStringLiteral("friendResult"));
+        QVERIFY(result);
+        QTRY_COMPARE(result->property("text").toString(), QStringLiteral("GGWP（おつ、ナイス！）"));
+        QVERIFY(!review->property("visible").toBool());
         window->setProperty("capturedText", QStringLiteral("Synthetic: Wait at the gate."));
+        QVERIFY(result->property("text").toString().isEmpty());
         QCOMPARE(input->property("text").toString(), QStringLiteral("Synthetic: Wait at the gate."));
         input->setProperty("text", QStringLiteral("Wait at the gate."));
         QTRY_VERIFY(translate->isEnabled());

@@ -356,7 +356,8 @@ QString translateKoreanAffection(const QString &message)
                        .replace(u'.', u'。').replace(u'!', u'！').replace(u'~', u'〜');
 }
 
-QString translateChatShorthand(QStringView message)
+QString translateChatShorthand(QStringView message, const QString &previous = {}, QString *matched = nullptr,
+                               QStringView saved = {})
 {
     const auto normalized = message.trimmed().toString().normalized(QString::NormalizationForm_KC);
     auto phrase = normalized.simplified().toCaseFolded();
@@ -376,10 +377,8 @@ QString translateChatShorthand(QStringView message)
         return configuredPattern;
     }
 
-    static const QRegularExpression goodGame(QStringLiteral(
-        R"(\Agg[.!~]*(?:\h*(?<face>[:;]-?[)D]))?\z)"), QRegularExpression::CaseInsensitiveOption);
-    if (const auto match = goodGame.match(normalized); match.hasMatch()) {
-        return addChatDecoration(QStringLiteral("おつかれさま！"), match.capturedView(u"face"));
+    if (auto slang = rules.translateSlang(message, previous, matched, saved); !slang.isEmpty()) {
+        return slang;
     }
     if (const auto reaction = koreanReaction.match(phrase); reaction.capturedStart() == 0) {
         return reaction.capturedStart(u"laugh") >= 0 ? QStringLiteral("（笑）") : QStringLiteral("（泣）");
@@ -1992,10 +1991,10 @@ QString formatGameChat(QStringView text, const TermDictionary *dictionary, Dunge
 
 } // namespace
 
-QString translateGameChat(QStringView text, const TermDictionary *dictionary)
+QString translateGameChat(QStringView text, const TermDictionary *dictionary, QStringView saved)
 {
     const auto body = publicChatBody(text.toString());
-    if (auto shorthand = translateChatShorthand(body); !shorthand.isEmpty()) {
+    if (auto shorthand = translateChatShorthand(body, {}, nullptr, saved); !shorthand.isEmpty()) {
         return shorthand;
     }
     return formatGameChat(body, dictionary, nullptr);
@@ -2334,6 +2333,8 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
 
 bool ChatTranslation::appendReceivedChat(ChatEvent event)
 {
+    // Consume the previous cue even if this line has to be shown verbatim.
+    auto previous = slangContexts_.take(event.channel);
     const bool notice = isScreenNotice(event);
     const bool publicChat = isPublicChatChannel(event.channel) || notice;
     const bool translatable = notice || (liveLocal_ ? event.kind == MessageKind::Chat && publicChat
@@ -2346,9 +2347,25 @@ bool ChatTranslation::appendReceivedChat(ChatEvent event)
     const auto body = publicChatBody(event.message);
     const auto *channelLabel = publicChat ? "Public" : (routing_ == Routing::Local ? "Party" : "Private");
     qCInfo(activityLog, "%s chat received", channelLabel);
-    if (auto shorthand = translateChatShorthand(body); !shorthand.isEmpty()) {
+    const bool conversational = (isPublicChatChannel(event.channel) || event.channel == ChatChannel::Party ||
+                                 event.channel == ChatChannel::Guild) && !event.sender.trimmed().isEmpty();
+    if (!conversational || !previous.row.isValid() || previous.age.hasExpired(20000) ||
+        previous.row.data(ChatHistory::OriginRole).toInt() != static_cast<int>(event.origin) ||
+        previous.row.data(ChatHistory::SenderRole).toString() == event.sender) {
+        previous.cue.clear();
+    }
+    QString matched;
+    if (auto shorthand = translateChatShorthand(body, previous.cue, &matched); !shorthand.isEmpty()) {
         qCInfo(activityLog, "Chat translated by shorthand rule");
-        return history_.append(std::move(event), std::move(shorthand));
+        const auto channel = event.channel;
+        const bool appended = history_.append(std::move(event), std::move(shorthand));
+        if (appended && conversational && !matched.isEmpty()) {
+            auto &recent = slangContexts_[channel];
+            recent.cue = std::move(matched);
+            recent.row = history_.index(history_.rowCount() - 1, 0);
+            recent.age.start();
+        }
+        return appended;
     }
     DungeonAliasObservation observation;
     auto localized = formatGameChat(body, dictionary_, publicChat && fromPacket && dictionary_ ? &observation : nullptr);

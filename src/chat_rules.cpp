@@ -15,11 +15,16 @@
 #include <optional>
 #include <utility>
 
-static QByteArray defaultChatRules()
+static QByteArray bundledRules(const QString &name)
 {
     Q_INIT_RESOURCE(cact_chat_rules);
-    QFile file(QStringLiteral(":/cact/chat-translation.json"));
+    QFile file(QStringLiteral(":/cact/") + name);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+}
+
+static QByteArray defaultChatRules()
+{
+    return bundledRules(QStringLiteral("chat-translation.json"));
 }
 
 namespace cact {
@@ -60,6 +65,81 @@ bool readAliases(const QJsonValue &value, QStringList &aliases)
             return false;
         }
         aliases.append(std::move(text));
+    }
+    return true;
+}
+
+QHash<QString, ChatRules::Slang> bundledSlang()
+{
+    QHash<QString, ChatRules::Slang> entries;
+    const auto groups = QJsonDocument::fromJson(bundledRules(QStringLiteral("chat-slang.json"))).object();
+    for (const auto &group : groups) {
+        const auto terms = group.toObject();
+        if (terms.isEmpty()) {
+            return {};
+        }
+        for (auto term = terms.begin(); term != terms.end(); ++term) {
+            const auto detail = term.value().toObject();
+            const auto gloss = field(term.value().isString() ? term.value() : detail.value("ja"));
+            ChatRules::Slang entry{key(term.key()), gloss, field(detail.value("warm")), {}};
+            const auto replies = detail.value("after").toObject();
+            for (auto reply = replies.begin(); reply != replies.end(); ++reply) {
+                const auto phrase = field(reply.value());
+                if (phrase.isEmpty()) {
+                    return {};
+                }
+                entry.after.insert(key(reply.key()), phrase);
+            }
+            QStringList aliases{entry.id};
+            if (gloss.isEmpty() || !readAliases(detail.value("aliases"), aliases)) {
+                return {};
+            }
+            for (const auto &alias : aliases) {
+                const auto name = key(alias);
+                if (name.isEmpty() || name.size() > MaxTermLength || entries.contains(name)) {
+                    return {};
+                }
+                entries.insert(name, entry);
+            }
+        }
+    }
+    return entries;
+}
+
+bool readSlang(const QJsonValue &overrides, ChatRules &rules)
+{
+    static const auto defaults = bundledSlang();
+    const auto edits = overrides.toObject();
+    if (defaults.isEmpty() || (!overrides.isUndefined() && !overrides.isObject()) || edits.size() > 2048) {
+        return false;
+    }
+    rules.slang = defaults;
+    // A dungeon code (e.g. IC) takes precedence over the bundled internet meaning.
+    for (const auto &dungeon : std::as_const(rules.dungeons)) {
+        auto names = dungeon.englishAliases + dungeon.englishHardAliases;
+        names << dungeon.abbreviation << dungeon.english;
+        for (const auto &name : std::as_const(names)) {
+            const auto normalized = key(name);
+            if (defaults.contains(normalized)) {
+                rules.slang.remove(normalized);
+            }
+        }
+    }
+    QSet<QString> seen;
+    for (auto it = edits.begin(); it != edits.end(); ++it) {
+        const auto name = key(it.key());
+        if (name.isEmpty() || name.size() > MaxTermLength || seen.contains(name)) {
+            return false;
+        }
+        seen.insert(name);
+        if (it.value().isBool() && !it.value().toBool()) {
+            rules.slang.remove(name);
+        } else if (const auto gloss = field(it.value()); !gloss.isEmpty()) {
+            const auto id = rules.slang.contains(name) ? rules.slang.value(name).id : name;
+            rules.slang.insert(name, {id, gloss, {}, {}});
+        } else {
+            return false;
+        }
     }
     return true;
 }
@@ -249,6 +329,10 @@ std::optional<ChatRules> parseRules(const QByteArray &bytes, QString &error)
         return std::nullopt;
     }
     const auto phrases = root.value("phrases").toObject();
+    if (!readSlang(root.value("slang"), rules)) {
+        error = QStringLiteral("Invalid slang dictionary or overrides");
+        return std::nullopt;
+    }
     for (auto entry = phrases.begin(); entry != phrases.end(); ++entry) {
         auto original = key(entry.key());
         const auto detail = entry.value().toObject();
@@ -258,6 +342,14 @@ std::optional<ChatRules> parseRules(const QByteArray &bytes, QString &error)
             (detail.contains("exclamation") && exclamation.isEmpty())) {
             error = QStringLiteral("Invalid or duplicate phrase");
             return std::nullopt;
+        }
+        // Retire only the five unchanged defaults in pre-slang profiles. Keep user translations.
+        if (!root.contains("slang") &&
+            (((original == u"ty" || original == u"thx") && japanese == u"ありがとう" && exclamation.isEmpty()) ||
+             (original == u"np" && japanese == u"大丈夫" && exclamation == u"大丈夫！") ||
+             (original == u"brb" && japanese == u"すぐ戻ります" && exclamation.isEmpty()) ||
+             (original == u"omw" && japanese == u"向かっています" && exclamation.isEmpty()))) {
+            continue;
         }
         rules.phrases.insert(std::move(original), {std::move(japanese), std::move(exclamation)});
     }
@@ -332,6 +424,43 @@ QString initializeChatRules(const QString &path, bool createIfMissing)
         activeRules() = std::move(*result);
     }
     return error;
+}
+
+QString ChatRules::translateSlang(QStringView message, const QString &previous, QString *matched, QStringView saved) const
+{
+    const auto original = message.trimmed();
+    if (original.isEmpty() || original.size() > MaxTermLength + 16 || original.contains(u'\n') || original.contains(u'\r')) {
+        return {};
+    }
+    auto normalized = key(original);
+    auto entry = slang.constFind(normalized);
+    bool warm = false;
+    if (entry == slang.cend()) {
+        // Match the whole utterance. Keep punctuation and faces in the displayed original.
+        static const QRegularExpression ending(QStringLiteral(
+            R"rx([.!~…]*(?:\h*(?<face>[:;=]-?[)d]|<3|\^\^|😊|😄|❤\x{fe0f}?))?[.!~…]*\z)rx"));
+        const auto suffix = ending.match(normalized);
+        if (!suffix.hasMatch() || suffix.capturedLength() == 0) {
+            return {};
+        }
+        warm = suffix.capturedStart(u"face") >= 0;
+        normalized = normalized.first(suffix.capturedStart()).trimmed();
+        entry = slang.constFind(normalized);
+    }
+    if (entry == slang.cend() || phrases.contains(normalized)) {
+        return {};
+    }
+    if (matched) {
+        *matched = entry->id;
+    }
+    const auto prefix = original.toString() + u'（';
+    // A restored reply may have been on the previous history page.
+    if (!saved.isEmpty() && saved.startsWith(prefix) && saved.endsWith(u'）') &&
+        entry->after.values().contains(saved.sliced(prefix.size(), saved.size() - prefix.size() - 1).toString())) {
+        return saved.toString();
+    }
+    const auto gloss = entry->after.value(previous, warm && !entry->warm.isEmpty() ? entry->warm : entry->japanese);
+    return prefix + gloss + u'）';
 }
 
 QString ChatRules::translatePattern(const QString &text) const

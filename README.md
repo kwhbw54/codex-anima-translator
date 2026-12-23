@@ -4,6 +4,8 @@ Codex Animaのゲーム内コミュニケーションを翻訳するアプリ。
 
 Linux版はUbuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う。翻訳バックエンドは交換可能で、OllamaとLocal AI Fabric（LAF）は任意。モデルは速度と品質を実測して決める。
 
+開発版では、よく使う英語の短い発言を `gg（おつ！）` や `ty（ありがと！）` と1行で表示します。辞書に一致した発言はこのPCだけで訳します。[スラング辞書の内容と変更方法](DICTIONARY.md#英語のチャットスラング)
+
 ## プレリリース版を入手する
 
 [GitHub Releases](https://github.com/kwhbw54/codex-anima-translator/releases) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。

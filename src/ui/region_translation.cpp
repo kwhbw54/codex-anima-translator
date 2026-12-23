@@ -1,5 +1,6 @@
 #include "region_translation.h"
 
+#include "chat_rules.h"
 #include "chat_translation.h"
 #include "diagnostic_log.h"
 #include "translation_http.h"
@@ -155,7 +156,9 @@ void RegionTranslation::finishCapture(int exitCode, QProcess::ExitStatus exitSta
         emit previewReady(text);
         return;
     }
-    translateOriginal();
+    if (!showSlang(original_)) {
+        translateOriginal();
+    }
 }
 
 void RegionTranslation::setReviewDestination(TranslationBackend &backend, const QString &name, bool external)
@@ -170,10 +173,34 @@ void RegionTranslation::setReviewDestination(TranslationBackend &backend, const 
     emit destinationChanged();
 }
 
+bool RegionTranslation::hasSlang(const QString &text) const
+{
+    return !chatRules().translateSlang(text).isEmpty();
+}
+
+bool RegionTranslation::showSlang(const QString &body)
+{
+    auto gloss = chatRules().translateSlang(body);
+    if (gloss.isEmpty()) {
+        return false;
+    }
+    original_ = body;
+    status_.clear();
+    translation_ = std::move(gloss);
+    emit changed();
+    return true;
+}
+
 void RegionTranslation::translateReviewed(const QString &text, const QString &approvedDestination)
 {
-    if (mode_ != Mode::ReviewFirst || busy() || destination_.isEmpty() ||
-        (external_ ? approvedDestination != destination_ : !approvedDestination.isEmpty())) {
+    if (mode_ != Mode::ReviewFirst || busy()) {
+        return;
+    }
+    const auto body = text.trimmed();
+    if (showSlang(body)) {
+        return;
+    }
+    if (destination_.isEmpty() || (external_ ? approvedDestination != destination_ : !approvedDestination.isEmpty())) {
         return;
     }
     clear();
@@ -182,7 +209,6 @@ void RegionTranslation::translateReviewed(const QString &text, const QString &ap
         emit changed();
         return;
     }
-    const auto body = text.trimmed();
     if (body.isEmpty() || body.toUtf8().size() > HttpTranslationBackend::MaxRequestBytes) {
         status_ = tr("翻訳したい発言を1件ずつ入力してください。");
         emit changed();
