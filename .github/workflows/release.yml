@@ -3,17 +3,32 @@ name: CACT prerelease
 on:
   push:
     tags: ['v0.1.0rc']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Completed v0.1.0rc tag run with both build jobs successful'
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   linux:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/linux.yml
   windows:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/windows.yml
   publish:
     needs: [linux, windows]
+    if: >-
+      always() && !cancelled() &&
+      ((github.event_name == 'push' && needs.linux.result == 'success' && needs.windows.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    env:
+      RELEASE_TAG: v0.1.0rc
+      BUILD_RUN: ${{ inputs.run_id || github.run_id }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -22,17 +37,33 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
+          ref: refs/tags/v0.1.0rc
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the tagged commit and collect only this run's tested files
+      - name: Verify the tagged commit and both build jobs before collecting artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git merge-base --is-ancestor HEAD origin/main
-          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")"
-          gh run download "$GITHUB_RUN_ID" -n linux-release -D dist
-          gh run download "$GITHUB_RUN_ID" -n windows-release -D dist
-          cmp doc/index.html dist/CACT-Windows-Guide.html
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            api="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN"
+            gh api "$api" | jq -e --arg sha "$(git rev-parse HEAD)" --arg tag "$RELEASE_TAG" '
+              .status == "completed" and .event == "push" and .head_branch == $tag and
+              .head_sha == $sha and .path == ".github/workflows/release.yml"'
+            gh api "$api/jobs" | jq -e '
+              [.jobs[] | select(.conclusion == "success") | .name] |
+              contains(["linux / build", "windows / build"])'
+          fi
+          gh run download "$BUILD_RUN" -n linux-release -D dist
+          gh run download "$BUILD_RUN" -n windows-release -D dist
+          python3 - <<'PY'
+          from pathlib import Path
+          guide = Path('dist/CACT-Windows-Guide.html').read_bytes()
+          if guide.replace(b'\r\n', b'\n') != Path('doc/index.html').read_bytes():
+              raise SystemExit('The Windows guide does not match the release tag')
+          PY
           cd dist
           test -s CACT-Windows-x64-Setup.exe
           gzip -t CACT-Linux-x86_64.tgz
@@ -41,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
-            --title "CACT $GITHUB_REF_NAME" --notes-file doc/release-v0.1.0rc.md \
+          gh release create "$RELEASE_TAG" --verify-tag --prerelease --latest=false \
+            --title "CACT $RELEASE_TAG" --notes-file doc/release-v0.1.0rc.md \
             dist/CACT-Windows-x64-Setup.exe dist/CACT-Windows-Guide.html \
             dist/CACT-Linux-x86_64.tgz dist/SHA256SUMS.txt
