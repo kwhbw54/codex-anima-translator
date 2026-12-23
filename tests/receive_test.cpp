@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QtTest/QTest>
+#include <QtEndian>
 
 #include <limits>
 #include <utility>
@@ -74,6 +75,7 @@ private slots:
     void expiresStalledGapsAndIdleStreams();
     void decodesFragmentedAndCombinedFrames();
     void emitsOnlyVerifiedPublicPacketChat();
+    void recognizesGeneralLayoutWithoutPublishingUnverifiedSpeech();
     void synchronizesAnEstablishedPacketFlow();
     void dropsPartialFrameOnEndAndTimeout();
     void requiresNewConnectionAfterOversizedFrame();
@@ -278,6 +280,49 @@ void ReceiveTest::emitsOnlyVerifiedPublicPacketChat()
     stream.feed({after, {}, false, true, false}, Start + 63s, collect);
     stream.feed({after, frame, false, false, false}, Start + 64s, collect);
     QCOMPARE(records.size(), 2);
+}
+
+void ReceiveTest::recognizesGeneralLayoutWithoutPublishingUnverifiedSpeech()
+{
+    const auto protocol = cact::verifiedPacketChatProtocol();
+    const auto message = QStringLiteral("Synthetic 一般 chat");
+    const auto text = message.toUtf8();
+    QByteArray body(6, 'x'); // The first four bytes are opaque, not a verified player identifier.
+    qToLittleEndian(static_cast<quint16>(text.size()), body.data() + 4);
+    body.append(text);
+    const auto decoded = protocol.opcodes.decode(0x001f, body);
+    const auto *event = std::get_if<cact::ChatEvent>(&decoded);
+    QVERIFY(event);
+    QCOMPARE(event->channel, cact::ChatChannel::Normal);
+    QCOMPARE(event->message, message);
+    QCOMPARE(event->origin, cact::MessageOrigin::Unverified);
+    QVERIFY(event->sender.isEmpty());
+    QVERIFY(std::holds_alternative<DecodeIssue>(protocol.opcodes.decode(0x001f, body + "!")));
+
+    const auto normal = cact::fixture::frame(0x001f, body);
+    const auto world = cact::fixture::chatFrame("Synthetic", "Public fixture");
+    const auto bytes = normal + world;
+    const QByteArrayView view(bytes);
+    for (qsizetype split = 1; split <= normal.size(); ++split) {
+        cact::PacketChatStream stream(protocol);
+        int candidates = 0;
+        QList<QByteArray> published;
+        const auto feed = [&](quint32 sequence, QByteArrayView part) {
+            stream.feed({sequence, part, false, false, false}, Start,
+                        [&](QByteArrayView line) { published.append(line.toByteArray()); },
+                        [&] { ++candidates; });
+        };
+        feed(100, view.first(split));
+        QCOMPARE(candidates, 0);
+        feed(100 + static_cast<quint32>(split), view.sliced(split));
+        feed(100, view); // retransmission
+        QVERIFY(stream.isSynchronized());
+        QCOMPARE(candidates, 1);
+        QCOMPARE(published.size(), 1);
+        const auto output = QJsonDocument::fromJson(published.front()).object();
+        QCOMPARE(output.value("channel").toString(), QStringLiteral("world"));
+        QCOMPARE(output.value("message").toString(), QStringLiteral("Public fixture"));
+    }
 }
 
 void ReceiveTest::synchronizesAnEstablishedPacketFlow()

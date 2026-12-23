@@ -186,9 +186,11 @@ int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, c
         std::fputs("受信準備完了。一般チャットにテスト文を1回だけ送ってください。\n", stderr);
         std::fflush(stderr);
     }
-    cact::TcpReassembler tcp;
+    cact::TcpReassembler tcp(normalTest ? cact::TcpReassembler::IdlePolicy::Keep
+                                        : cact::TcpReassembler::IdlePolicy::Expire);
     QByteArray observed;
     int selected = 0;
+    bool interrupted = false;
     for (int count = 0; count < MaxPackets; ++count) {
         pcap_pkthdr *header = nullptr;
         const unsigned char *data = nullptr;
@@ -197,6 +199,10 @@ int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, c
             break;
         }
         if (read != 1) {
+            if (normalTest && !observed.isEmpty()) {
+                interrupted = true;
+                break;
+            }
             return fail("Packet probe could not read the local stream.");
         }
         const QByteArrayView packet(reinterpret_cast<const char *>(data), header->caplen);
@@ -220,6 +226,10 @@ int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, c
             observed.append(contiguous.data(), contiguous.size());
         });
         if (issue || exhausted) {
+            if (normalTest && !observed.isEmpty()) {
+                interrupted = true;
+                break;
+            }
             return fail("Packet probe stopped at a TCP reconstruction or byte limit.");
         }
     }
@@ -238,7 +248,10 @@ int readProbe(pcap_t &capture, const Endpoint &server, const Endpoint &client, c
             report.insert(QStringLiteral("sender_verified"), false);
         }
         const auto line = QJsonDocument(report).toJson(QJsonDocument::Compact);
-        return std::printf("%s\n", line.constData()) < 0 ? 1 : 0;
+        if (std::printf("%s\n", line.constData()) < 0) {
+            return 1;
+        }
+        return interrupted ? 2 : 0;
     }
     std::fprintf(diagnostics, "selected_packets=%d marker_occurrences=%d chat_candidates=%d candidates_with_sender=%d\n",
                  selected, result.markers, result.chatCandidates, result.namedCandidates);

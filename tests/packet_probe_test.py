@@ -59,12 +59,14 @@ def inspect(checker, packets, forward=False, normal=False):
     return result.stdout.decode()
 
 
-def normal_trial(checker, sudo_tcpdump):
+def normal_trial(checker, sudo_tcpdump, capture_status=0, truncated=False):
     """Run the actual checker against a synthetic stdin pipe with no access to a live interface."""
     token = "0a1b2c3d"
     marker = b"CACT normal " + token.encode()
     normal = frame(0x001f, b"ABCD" + struct.pack("<H", len(marker)) + marker)
     fixture = capture([packet(normal, 123)])
+    if truncated:
+        fixture += b"\x01\x02"
     popen = subprocess.Popen
 
     def synthetic_source(command, **kwargs):
@@ -81,7 +83,8 @@ def normal_trial(checker, sudo_tcpdump):
         assert expression == (
             "ip and tcp and src host 198.51.100.21 and src port 9637 and dst host 192.0.2.11 and dst port 51001"
         )
-        return popen([sys.executable, "-c", f"import sys; sys.stdout.buffer.write({fixture!r})"], **kwargs)
+        script = f"import sys; sys.stdout.buffer.write({fixture!r}); sys.exit({capture_status})"
+        return popen([sys.executable, "-c", script], **kwargs)
 
     args = ["probe", "--normal-test", "--checker", checker]
     if sudo_tcpdump:
@@ -99,14 +102,18 @@ def normal_trial(checker, sudo_tcpdump):
           mock.patch.object(probe.secrets, "token_hex", return_value=token),
           mock.patch.object(subprocess, "Popen", side_effect=synthetic_source),
           contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr)):
-        assert probe.main() == 0
+        interrupted = truncated or capture_status == 137
+        assert probe.main() == int(interrupted)
         assert marker.decode() in stderr.getvalue() and token not in stdout.getvalue()
         report, = Path(folder).iterdir()
         assert report.stat().st_mode & 0o077 == 0 and report.read_text() == stdout.getvalue()
-        assert json.loads(report.read_text()) == {
+        expected = {
             "selected_packets": 1, "marker_occurrences": 1, "normal_candidates": 1,
             "opcode": "0x001f", "body_text_offset": 6, "trailer_bytes": 0, "sender_verified": False,
         }
+        if interrupted:
+            expected["capture_complete"] = False
+        assert json.loads(report.read_text()) == expected
         try:
             probe.record_normal_test(json.dumps(dict(json.loads(report.read_text()), unexpected="data")))
         except RuntimeError:
@@ -120,6 +127,9 @@ def main():
     checker = sys.argv[1]
     normal_trial(checker, False)
     normal_trial(checker, True)
+    normal_trial(checker, True, capture_status=124)
+    normal_trial(checker, True, capture_status=137)
+    normal_trial(checker, True, capture_status=137, truncated=True)
     forbidden = subprocess.run(
         [checker, "198.51.100.21", str(SERVER_PORT), "192.0.2.11", str(CLIENT_PORT), MARKER.decode(),
          "--normal-test", "--forward-marker"], input=capture([]), capture_output=True, timeout=5,

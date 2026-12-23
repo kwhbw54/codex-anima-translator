@@ -76,7 +76,7 @@ def normal_test_window():
     return windows[0]
 
 
-def record_normal_test(output):
+def record_normal_test(output, *, interrupted=False):
     # Persist only the diagnostic schema, never the checker's raw stdout or stderr.
     report = json.loads(output)
     counts = {"selected_packets": CAPTURE_PACKETS, "marker_occurrences": 16, "normal_candidates": 16}
@@ -97,6 +97,9 @@ def record_normal_test(output):
         message = "受信データにテスト文が見つかりませんでした。"
     else:
         message = "テスト文は検出しましたが、一般チャット候補を1件に絞れませんでした。"
+    if interrupted:
+        values["capture_complete"] = False
+        print("受信が途中で終了したため、終了前に読み取れた範囲の判定を示します。", file=sys.stderr)
     line = json.dumps(values, separators=(",", ":"))
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=BUILD, prefix="normal-test-",
                                      suffix=".json", delete=False) as output_file:
@@ -114,7 +117,7 @@ def probe(checker, marker, server, client, device, sudo_tcpdump, forward, normal
     if sudo_tcpdump:
         user = pwd.getpwuid(os.geteuid()).pw_name
         command = [
-            "/usr/bin/sudo", "-n", "--", "/usr/bin/timeout", "--preserve-status", "-s", "INT", "-k", "2s",
+            "/usr/bin/sudo", "-n", "--", "/usr/bin/timeout", "--foreground", "-s", "TERM", "-k", "2s",
             f"{CAPTURE_SECONDS}s", "/usr/bin/tcpdump", "-Z", user, "-U", "-n", "-p", "-i", device,
             "-s", "65535", "-B", "2048", "-c", str(CAPTURE_PACKETS), "-w", "-", expression,
         ]
@@ -126,7 +129,7 @@ def probe(checker, marker, server, client, device, sudo_tcpdump, forward, normal
     if not normal_test:
         print(f"Watching the verified inbound flow for up to {CAPTURE_SECONDS} seconds. "
               "Send the synthetic marker once in general chat.", file=sys.stderr, flush=True)
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as capture:
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as capture:
         try:
             checker_args = [checker, remote_host, str(remote_port), local_host, str(local_port), marker]
             if forward:
@@ -138,8 +141,16 @@ def probe(checker, marker, server, client, device, sudo_tcpdump, forward, normal
                 stdin=capture.stdout, stdout=subprocess.PIPE if normal_test else None, check=False, timeout=28,
             )
             capture.stdout.close()
-            status = capture.wait(timeout=3)
-            expected_timeout = sudo_tcpdump and result.returncode == 0 and status in (124, 130)
+            status = capture.wait(timeout=CAPTURE_SECONDS + 3 if normal_test else 3)
+            expected_timeout = sudo_tcpdump and status == 124
+            if normal_test and result.returncode in (0, 2) and result.stdout:
+                # A forced shutdown can still leave a complete, decoded test frame in the pipe.
+                interrupted = result.returncode != 0 or (status != 0 and not expected_timeout)
+                record_normal_test(result.stdout, interrupted=interrupted)
+                if interrupted:
+                    print(f"受信終了コード {status}、解析終了コード {result.returncode}", file=sys.stderr)
+                    return 1
+                return 0
             if status != 0 and not expected_timeout:
                 errors = capture.stderr.read(4096).lower()
                 if b"password" in errors or b"not allowed to execute" in errors:
@@ -147,8 +158,6 @@ def probe(checker, marker, server, client, device, sudo_tcpdump, forward, normal
                 if b"permission" in errors or b"not permitted" in errors:
                     raise RuntimeError("The game host denied the capture process access to the interface.")
                 raise RuntimeError(f"The capture command exited with status {status}.")
-            if normal_test and result.returncode == 0:
-                record_normal_test(result.stdout)
             return result.returncode
         finally:
             if capture.poll() is None:
