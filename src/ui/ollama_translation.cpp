@@ -22,6 +22,7 @@ QByteArray requestBody(const QString &model, const TranslationRequest &request, 
     } else if (request.kind == TranslationRequest::Kind::KoreanChatRetry) {
         instruction = QStringLiteral(
             "韓国語のゲームチャットを自然な日本語に訳し、訳文だけを返してください。"
+            "会話文の助詞と語尾はひらがなで書き、中国語の文や簡体字は使わないでください。"
             "英語が混じる場合は意味を含めて訳してください。"
             "人名や地名は用語集の訳名を使い、訳名がなければハングルの音をカタカナで表記してください。"
             "たとえば 소라별님 は「ソラビョルさん」です。"

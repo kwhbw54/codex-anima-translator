@@ -9,6 +9,8 @@
 #include <QSqlDatabase>
 #include <QTimer>
 
+#include <optional>
+
 namespace cact {
 
 class ChatLog final {
@@ -47,6 +49,7 @@ public:
     void saveTranslation(const Location &location, const QString &translation);
 
 private:
+    [[nodiscard]] std::optional<QString> replaceableTranslation(const Location &location);
     [[nodiscard]] bool canStore(const ChatEvent &event) const;
     [[nodiscard]] bool openDay(QDate day, bool create);
     void closeDay();

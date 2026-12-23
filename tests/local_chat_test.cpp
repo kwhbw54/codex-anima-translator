@@ -51,6 +51,65 @@ QByteArray reply(bool ollama)
 class LocalChatTest final : public QObject {
     Q_OBJECT
 private slots:
+    void rejectsChineseRepliesForJapaneseChat()
+    {
+        const auto source = QStringLiteral("성문 앞에서 기다릴게요.");
+        const auto simplified = QStringLiteral("我进过城了，在城门口等你。");
+        const auto traditional = QStringLiteral("我會在這裡等你。");
+        for (const auto &value : {simplified, traditional, QStringLiteral("我进过那里了。"),
+                                  QStringLiteral("你們在哪裡？"), QStringLiteral("已经到了。")}) {
+            QVERIFY(translationVerificationFailure(source, Language::Korean, value, true));
+        }
+        for (const auto &value : {QStringLiteral("了解"), QStringLiteral("北門集合"), QStringLiteral("準備完了！"),
+                                  QStringLiteral("参加可能"), QStringLiteral("王さんを待っています。")}) {
+            QVERIFY(!translationVerificationFailure(source, Language::Korean, value, true));
+        }
+
+        ChatHistory history;
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        QVERIFY(chat.appendReceivedChat(message(source)));
+        QCOMPARE(local.messages, QStringList{source});
+        emit local.finished(local.ids.first(), simplified, true);
+        QCOMPARE(fallback.messages, QStringList{source});
+        const auto row = history.index(0, 0);
+        QVERIFY(row.data(ChatHistory::TranslationRole).toString().isEmpty());
+        emit fallback.finished(fallback.ids.first(), traditional, true);
+        QCOMPARE(local.ids.size(), 2);
+        const auto japanese = QStringLiteral("城門前で待ってるよ。");
+        emit local.finished(local.ids.last(), japanese, true);
+        QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), japanese);
+        QCOMPARE(fallback.ids.size(), 1);
+    }
+
+    void restoresWrongLanguageOnlyThroughLocalRetry()
+    {
+        QTemporaryDir profile;
+        ChatLog log(profile.path());
+        const auto original = message(QStringLiteral("성문 앞에서 기다릴게요."));
+        const auto loc = log.append(original, QStringLiteral("我进过城了，在城门口等你。"));
+        QVERIFY(loc.id > 0);
+        const auto correct = log.append(original, QStringLiteral("北門集合"));
+        ChatHistory history;
+        history.restoreChatLog(log);
+        QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+        QVERIFY(log.isUntranslated(loc));
+        QVERIFY(!log.isUntranslated(correct));
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        chat.retryRestoredChat();
+        QTRY_COMPARE(local.messages, QStringList{original.message});
+        const auto japanese = QStringLiteral("城門の前で待ってる。");
+        emit local.finished(local.ids.first(), japanese, true);
+        QVERIFY(fallback.messages.isEmpty());
+        QVERIFY(!log.isUntranslated(loc));
+        log.saveTranslation(loc, QStringLiteral("上書き禁止"));
+        const auto rows = log.recent(2);
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first().translation, japanese);
+        QCOMPARE(rows.last().translation, QStringLiteral("北門集合"));
+    }
+
     void slangDictionaryMatchesWholeMessages()
     {
         const auto &rules = chatRules();

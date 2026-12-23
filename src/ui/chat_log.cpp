@@ -1,6 +1,7 @@
 #include "chat_log.h"
 
 #include "diagnostic_log.h"
+#include "japanese_output.h"
 #include "packet_chat.h"
 
 #include <QFile>
@@ -35,6 +36,15 @@ bool isGroupOrWhisper(ChatChannel channel)
     return channel == ChatChannel::Party || channel == ChatChannel::Guild || channel == ChatChannel::Whisper;
 }
 
+bool needsJapaneseRetry(ChatChannel channel, const QString &original, const QString &translated)
+{
+    // Existing local retries support Korean public chat. Do not reprocess
+    // private logs, Japanese originals or deliberate copies of the original.
+    static const QRegularExpression hangul(QStringLiteral(R"(\p{sc=Hangul})"));
+    return isPublicChatChannel(channel) && !translated.isEmpty() && original != translated &&
+           hangul.match(original).hasMatch() && looksLikeChineseReply(translated);
+}
+
 constexpr ChatChannel HistoryChannels[]{ChatChannel::Normal, ChatChannel::Shout, ChatChannel::World,
                                         ChatChannel::Party, ChatChannel::Guild, ChatChannel::Whisper};
 
@@ -53,7 +63,8 @@ ChatLog::ChatLog(const QString &directory, bool includePartyGuildWhisper)
         return;
     }
     database_ = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QUuid::createUuid().toString());
-    database_.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=0"));
+    // Allow a concurrent short history read to finish without a long GUI stall.
+    database_.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=10"));
     prune(QDate::currentDate());
     QObject::connect(&retentionTimer_, &QTimer::timeout, &retentionTimer_, [this] { prune(QDate::currentDate()); });
     retentionTimer_.start(std::chrono::hours(1));
@@ -230,7 +241,11 @@ QList<ChatLog::Message> ChatLog::page(const Location &cursor, Direction directio
                             packetChatChannel(query.value(1).toString()), MessageKind::Chat,
                             static_cast<MessageOrigin>(query.value(4).toInt())};
             if (canStore(event)) {
-                messages.append({std::move(event), query.value(5).toString(), {day, query.value(0).toLongLong()}});
+                auto translation = query.value(5).toString();
+                if (needsJapaneseRetry(event.channel, event.message, translation)) {
+                    translation.clear();
+                }
+                messages.append({std::move(event), std::move(translation), {day, query.value(0).toLongLong()}});
             }
         }
         if (messages.size() == limit) {
@@ -274,25 +289,39 @@ ChatLog::Location ChatLog::append(const ChatEvent &event, const QString &transla
 
 bool ChatLog::isUntranslated(const Location &location)
 {
+    return replaceableTranslation(location).has_value();
+}
+
+std::optional<QString> ChatLog::replaceableTranslation(const Location &location)
+{
     if (location.id <= 0 || location.day < firstRetainedDay(QDate::currentDate()) || !openDay(location.day, false)) {
-        return false;
+        return std::nullopt;
     }
     QSqlQuery query(database_);
-    query.prepare(QStringLiteral("SELECT 1 FROM messages WHERE id = ? AND translation = ''"));
+    query.prepare(QStringLiteral("SELECT channel, message, translation FROM messages WHERE id = ?"));
     query.addBindValue(location.id);
-    return query.exec() && query.next();
+    if (query.exec() && query.next()) {
+        const auto translated = query.value(2).toString();
+        if (translated.isEmpty() || needsJapaneseRetry(packetChatChannel(query.value(0).toString()),
+                                                       query.value(1).toString(), translated)) {
+            return translated;
+        }
+    }
+    return std::nullopt;
 }
 
 void ChatLog::saveTranslation(const Location &location, const QString &translation)
 {
-    if (location.id <= 0 || location.day < firstRetainedDay(QDate::currentDate()) ||
-        !openDay(location.day, false)) {
+    const auto previous = replaceableTranslation(location);
+    if (!previous || translation.isEmpty()) {
         return;
     }
     QSqlQuery query(database_);
-    query.prepare(QStringLiteral("UPDATE messages SET translation = ? WHERE id = ? AND translation = ''"));
+    // Keep the old value intact until a validated replacement is available.
+    query.prepare(QStringLiteral("UPDATE messages SET translation = ? WHERE id = ? AND translation = ?"));
     query.addBindValue(translation);
     query.addBindValue(location.id);
+    query.addBindValue(*previous);
     if (!query.exec()) {
         qCWarning(activityLog, "Could not write a chat history translation");
     }

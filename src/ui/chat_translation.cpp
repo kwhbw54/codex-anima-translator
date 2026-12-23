@@ -4,6 +4,7 @@
 #include "chat_history.h"
 #include "diagnostic_log.h"
 #include "dungeon_terms.h"
+#include "japanese_output.h"
 #include "term_dictionary.h"
 #include "translation_http.h"
 #include "translation_quantity.h"
@@ -121,6 +122,9 @@ const char *translationVerificationFailure(const QString &original, TranslationL
     if (source != TranslationLanguage::Japanese &&
         (!hasJapaneseWriting(text) || (source == TranslationLanguage::Chinese && text.trimmed() == original.trimmed()))) {
         return "unexpected writing system";
+    }
+    if (source != TranslationLanguage::Japanese && looksLikeChineseReply(text)) {
+        return "Chinese instead of Japanese";
     }
     switch (checkTranslationQuantities(original, source, text)) {
     case QuantityCheck::Preserved:
