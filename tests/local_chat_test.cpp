@@ -5,6 +5,7 @@
 #include "local_translation_server.h"
 #include "openai_connection.h"
 #include "outgoing_translation.h"
+#include "public_screen.h"
 
 #include <QJsonArray>
 #include <QSettings>
@@ -47,6 +48,44 @@ QByteArray reply(bool ollama)
 class LocalChatTest final : public QObject {
     Q_OBJECT
 private slots:
+    void publicScreenChannels()
+    {
+        GeneralScreenRows rows;
+        const auto general = QStringLiteral("［ 一 般 ］[Synthetic]：Please bring two flags.");
+        const auto other = QStringLiteral("[システム]: Log in\n[ささやき][Synthetic]: Hello\n[個人]: Hello\n"
+                                          "[ギルド]: Hello\n[全体]: Hello\n[叫ぶ]: Hello\nNo label");
+        QVERIFY(rows.update(other).isEmpty());
+        const auto batch = rows.update(other + u'\n' + general);
+        QCOMPARE(batch.size(), 1);
+        QCOMPARE(batch.first().channel, ChatChannel::Normal);
+        QCOMPARE(batch.first().sender, QStringLiteral("Synthetic"));
+        QVERIFY(rows.update(general).isEmpty());
+        QVERIFY(rows.update({}).isEmpty());
+        QVERIFY(rows.update(general).isEmpty());
+        QCOMPARE(rows.update(general + u'\n' + general).size(), 1);
+        QCOMPARE(rows.update(QStringLiteral("[一般]: Follow the path.")).size(), 1);
+        rows.clear();
+        QVERIFY(rows.update(QStringLiteral("[一般] [S]: bad\x01")).isEmpty());
+        QVERIFY(!isScreenNotice(screenNotice(QString(2049, u'a'))));
+
+        ChatHistory history;
+        Recorder backend;
+        ChatTranslation chat(history, backend, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        QVERIFY(chat.appendReceivedChat(batch.first()));
+        QVERIFY(chat.appendReceivedChat(message(QStringLiteral("Please wait by the gate."), ChatChannel::World)));
+        QVERIFY(chat.appendReceivedChat(message(QStringLiteral("The door is open."), ChatChannel::Shout)));
+        const auto notice = screenNotice(QStringLiteral("The server will restart\nin ten minutes."));
+        QVERIFY(isScreenNotice(notice));
+        QVERIFY(chat.appendReceivedChat(notice));
+        QCOMPARE(backend.messages, QStringList({QStringLiteral("Please bring two flags."),
+            QStringLiteral("Please wait by the gate."), QStringLiteral("The door is open."), notice.message}));
+        QVERIFY(chat.appendReceivedChat(screenNotice(QStringLiteral("まもなくメンテナンスを開始します。"))));
+        QVERIFY(chat.appendReceivedChat(message(QStringLiteral("Unknown system message"), ChatChannel::System)));
+        QVERIFY(chat.appendReceivedChat({{}, notice.message, ChatChannel::Normal, MessageKind::Chat, MessageOrigin::Unverified}));
+        QVERIFY(chat.appendReceivedChat({{}, notice.message, ChatChannel::Private, MessageKind::Chat, MessageOrigin::PublicScreen}));
+        QCOMPARE(backend.messages.size(), 4);
+    }
+
     void outgoingStyleProfiles()
     {
         using Service = OutgoingStyle::Service;

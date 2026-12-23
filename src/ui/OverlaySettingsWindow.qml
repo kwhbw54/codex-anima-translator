@@ -108,6 +108,65 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
             }
 
+            Loader {
+                Layout.fillWidth: true
+                active: !!root.windowManager.screenReader
+                visible: active
+                sourceComponent: ColumnLayout {
+                    id: ocr
+                    readonly property var reader: root.windowManager.screenReader
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("一般は［一般］の行を自動翻訳します。告知は読み取った後に本文を確認できます。クラウド利用時は翻訳する本文を送信します。")
+                    }
+                    RowLayout {
+                        Button {
+                            objectName: "selectGeneralArea"
+                            text: ocr.reader.reading ? qsTr("一般の読み取りを停止") : qsTr("一般の範囲を選ぶ")
+                            onClicked: ocr.reader.reading ? ocr.reader.stop() : ocr.reader.selectArea(root, true)
+                        }
+                        Button {
+                            objectName: "selectNoticeArea"
+                            text: qsTr("運営告知の範囲を選ぶ")
+                            onClicked: ocr.reader.selectArea(root, false)
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: ocr.reader.status
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 98
+                        visible: ocr.reader.preview.length > 0
+                        TextArea {
+                            id: notice
+                            objectName: "noticePreview"
+                            text: ocr.reader.preview
+                            textFormat: Text.PlainText
+                            wrapMode: TextEdit.Wrap
+                            selectByMouse: true
+                        }
+                    }
+                    RowLayout {
+                        visible: ocr.reader.preview.length > 0
+                        Button {
+                            text: qsTr("この本文を翻訳")
+                            enabled: notice.text.trim().length > 0
+                            onClicked: ocr.reader.translateNotice(notice.text)
+                        }
+                        Button {
+                            text: qsTr("破棄")
+                            onClicked: ocr.reader.discardPreview()
+                        }
+                    }
+                }
+            }
+
             CheckBox {
                 objectName: "historyModeSetting"
                 text: qsTr("履歴モード")

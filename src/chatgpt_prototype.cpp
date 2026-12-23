@@ -20,6 +20,7 @@
 
 #ifdef Q_OS_WIN
 #include "windows_game_window.h"
+#include "windows_screen_reader.h"
 
 #include <QAbstractNativeEventFilter>
 #endif
@@ -251,8 +252,16 @@ int main(int argc, char *argv[])
                                       cact::ChatTranslation::Routing::ChatGptOnly);
     connection.bindTranslation(translation);
     QQmlEngine engine;
+#ifdef Q_OS_WIN
+    cact::WindowsScreenReader screenReader(engine, translation);
+#endif
     cact::OverlayManager windows(engine, history, profile.filePath(QStringLiteral("overlays.json")),
                                  demo, connection.backend(), 0, &connection);
+#ifdef Q_OS_WIN
+    if (!demo || selfTest) {
+        windows.setScreenReader(&screenReader);
+    }
+#endif
     if (connectionTest) {
         windows.showOpenAiConnection();
         auto *dialog = windows.findChild<QWindow *>(QStringLiteral("openAiConnectionWindow"));

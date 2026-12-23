@@ -32,6 +32,7 @@ class OverlayManager final : public QObject {
     Q_PROPERTY(bool canSelectRegion READ canSelectRegion CONSTANT)
     Q_PROPERTY(bool canConfigureOpenAi READ canConfigureOpenAi CONSTANT)
     Q_PROPERTY(QString receiveStatus READ receiveStatus NOTIFY receiveStatusChanged)
+    Q_PROPERTY(QObject *screenReader READ screenReader CONSTANT)
 
 public:
     OverlayManager(QQmlEngine &engine, ChatHistory &history, QString settingsPath = {},
@@ -48,6 +49,8 @@ public:
     [[nodiscard]] bool canSelectRegion() const;
     [[nodiscard]] bool canConfigureOpenAi() const { return openAi_ != nullptr; }
     [[nodiscard]] QString receiveStatus() const { return receiveStatus_; }
+    [[nodiscard]] QObject *screenReader() const { return screenReader_; }
+    void setScreenReader(QObject *reader) { screenReader_ = reader; }
     void setReceiveStatus(const QString &status);
     void showFirstSettings();
     void showFirstComposer(WId foregroundGame = 0, bool gameDraft = true);
@@ -84,6 +87,7 @@ signals:
     void archiveRowsChanged();
 
 private:
+    QObject *screenReader_ = nullptr;
     struct WindowEntry {
         QQuickWindow *overlay;
         OverlayPreferences *preferences;

@@ -16,6 +16,9 @@ test -s "$out/CACT-Windows-Prototype.exe"
 test -s "$out/cact-windows-chat-capture.exe"
 test -s "$out/python/python.exe"
 test -s "$out/doc/index.html"
+cp "$bin/tesseract.exe" "$out/"
+mkdir "$out/tessdata"
+cp "$bin"/../share/tessdata/{jpn,eng,kor,chi_tra}.traineddata "$out/tessdata/"
 mkdir "$out/qml"
 for module in QtQml QtQuick QtCore Qt; do
     cp -R "$qt/qml/$module" "$out/qml/"
@@ -57,7 +60,8 @@ for dll in libgcc_s_seh-1 libstdc++-6 libwinpthread-1; do
 done
 if [[ ${MSYSTEM:-} == UCRT64 ]]; then
     mkdir "$out/licenses"
-    pacman -Qoq "${sources[@]}" | sort -u > "$out/licenses/packages.txt"
+    pacman -Qoq "${sources[@]}" "$bin/tesseract.exe" "$MINGW_PREFIX"/share/tessdata/{jpn,eng,kor,chi_tra}.traineddata \
+        | sort -u > "$out/licenses/packages.txt"
     while read -r package; do
         folder="$MINGW_PREFIX/share/licenses/${package#mingw-w64-ucrt-x86_64-}"
         if [[ -d $folder ]]; then cp -R "$folder" "$out/licenses/"; fi

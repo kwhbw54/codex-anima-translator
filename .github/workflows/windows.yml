@@ -8,6 +8,7 @@ on:
       - 'dev/**'
       - 'fix/**'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -35,6 +36,11 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-tesseract-ocr
+            mingw-w64-ucrt-x86_64-tesseract-data-jpn
+            mingw-w64-ucrt-x86_64-tesseract-data-eng
+            mingw-w64-ucrt-x86_64-tesseract-data-kor
+            mingw-w64-ucrt-x86_64-tesseract-data-chi_tra
 
       - name: Prepare the Npcap SDK headers
         shell: pwsh
@@ -94,6 +100,7 @@ jobs:
           $process = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$compiler`""
           if ($process.ExitCode -ne 0) { throw 'Failed to install Inno Setup' }
           $revision = $env:GITHUB_SHA.Substring(0, 12)
+          if ($env:GITHUB_REF -eq 'refs/tags/v0.1.0rc') { $revision = 'v0.1.0rc' }
           & "$compiler\ISCC.exe" "/DRevision=$revision" "/DPayload=$PWD\build\CACT" "/O$PWD\build" packaging/windows/CACT.iss
           if ($LASTEXITCODE -ne 0) { throw 'Failed to compile installer' }
           Copy-Item doc/index.html build/CACT-Windows-Guide.html
@@ -104,6 +111,7 @@ jobs:
         run: ./tests/windows_installer.ps1 -Installer "$PWD\build\CACT-Windows-x64-Setup.exe"
 
       - name: Upload Windows installer
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: build/CACT-Windows-x64-Setup.exe
@@ -111,8 +119,19 @@ jobs:
           if-no-files-found: error
 
       - name: Upload the standalone guide
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: build/CACT-Windows-Guide.html
           archive: false
+          if-no-files-found: error
+
+      - name: Stage the tested Windows release
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release
+          path: |
+            build/CACT-Windows-x64-Setup.exe
+            build/CACT-Windows-Guide.html
           if-no-files-found: error

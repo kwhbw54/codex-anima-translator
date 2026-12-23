@@ -1,4 +1,5 @@
 #include "chat_translation.h"
+#include "public_screen.h"
 
 #include "chat_history.h"
 #include "diagnostic_log.h"
@@ -2063,11 +2064,15 @@ bool ChatTranslation::append(ChatEvent event, TranslationLanguage source)
 
 bool ChatTranslation::allowsCloudChat(const ChatEvent &event) const
 {
+    if (isScreenNotice(event)) {
+        return true;
+    }
     if (event.kind != MessageKind::Chat) {
         return false;
     }
     if (isPublicChatChannel(event.channel)) {
-        return event.origin == MessageOrigin::Server || event.origin == MessageOrigin::Synthetic;
+        return event.origin == MessageOrigin::Server || event.origin == MessageOrigin::Synthetic ||
+               (event.origin == MessageOrigin::PublicScreen && event.channel == ChatChannel::Normal);
     }
     return privateChatTranslationEnabled_ && event.origin == MessageOrigin::Server &&
         (event.channel == ChatChannel::Party || event.channel == ChatChannel::Guild || event.channel == ChatChannel::Whisper);
@@ -2102,7 +2107,7 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
                                         bool allowLocalRetry)
 {
     const bool cloudOnly = !liveLocal_ && routing_ == Routing::ChatGptOnly;
-    const bool publicChat = isPublicChatChannel(event.channel);
+    const bool publicChat = isPublicChatChannel(event.channel) || isScreenNotice(event);
     const bool waitForSession = cloudOnly && cloudRestoring_ && publicChat;
     if (cloudOnly && (!allowsCloudChat(event) || (!waitForSession && !backend_.isAvailable()))) {
         return history_.appendOriginal(std::move(event));
@@ -2329,10 +2334,11 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
 
 bool ChatTranslation::appendReceivedChat(ChatEvent event)
 {
-    const bool publicChat = isPublicChatChannel(event.channel);
-    const bool translatable = liveLocal_ ? event.kind == MessageKind::Chat && publicChat
+    const bool notice = isScreenNotice(event);
+    const bool publicChat = isPublicChatChannel(event.channel) || notice;
+    const bool translatable = notice || (liveLocal_ ? event.kind == MessageKind::Chat && publicChat
         : routing_ == Routing::ChatGptOnly ? allowsCloudChat(event)
-        : event.kind == MessageKind::Chat && isTranslatableChatChannel(event.channel, event.origin);
+        : event.kind == MessageKind::Chat && isTranslatableChatChannel(event.channel, event.origin));
     if (!translatable) {
         return history_.appendOriginal(std::move(event));
     }
@@ -2358,7 +2364,7 @@ bool ChatTranslation::appendReceivedChat(ChatEvent event)
             *source == TranslationLanguage::Korean ? "ko" : "latin";
         qCInfo(activityLog, "%s chat source language (%s)", channelLabel, language);
         const bool allowFallback = routing_ == Routing::Local && publicChat &&
-            (fromPacket || event.origin == MessageOrigin::Unverified);
+            (fromPacket || event.origin == MessageOrigin::Unverified || event.origin == MessageOrigin::PublicScreen);
         const bool allowLocalRetry = routing_ == Routing::Local && *source == TranslationLanguage::Korean;
         return appendTranslation(std::move(event), *source, allowFallback, allowLocalRetry);
     }

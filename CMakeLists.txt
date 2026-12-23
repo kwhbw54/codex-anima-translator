@@ -66,6 +66,7 @@ add_library(cact_overlay_ui OBJECT
     src/ui/overlay.qrc
     src/ui/overlay_preferences.cpp
     src/ui/overlay_preferences.h
+    src/ui/public_screen.cpp
     src/ui/receive_pipe.cpp
     src/ui/region_translation.cpp
     src/ui/region_translation.h
@@ -75,7 +76,9 @@ target_include_directories(cact_overlay_ui PUBLIC src/ui)
 target_link_libraries(cact_overlay_ui PUBLIC cact_receive cact_translation Qt6::Quick Qt6::Sql PRIVATE cact_fixtures)
 
 if(WIN32)
-    target_sources(cact_overlay_ui PRIVATE src/ui/windows_game_focus.cpp src/ui/windows_game_focus.h)
+    target_sources(cact_overlay_ui PRIVATE src/ui/windows_game_focus.cpp src/ui/windows_game_focus.h
+        src/ui/windows_screen_reader.cpp src/ui/windows_screen_reader.h)
+    target_link_libraries(cact_overlay_ui PUBLIC gdi32)
 endif()
 
 if(NOT WIN32)
@@ -134,6 +137,12 @@ if(CACT_BUILD_SCREEN_OCR)
     add_executable(cact-window-region tools/window_region.cpp)
     target_link_libraries(cact-window-region PRIVATE X11::X11 X11::Xcomposite)
     add_dependencies(cact-overlay cact-window-region)
+    install(TARGETS cact-overlay cact-window-region RUNTIME DESTINATION . COMPONENT LinuxApp)
+    install(PROGRAMS tools/CACT "${CMAKE_CURRENT_BINARY_DIR}/CACT-Local-LLM.sh"
+        DESTINATION . COMPONENT LinuxApp)
+    install(FILES tools/screen_chat_ocr.py "${CMAKE_CURRENT_BINARY_DIR}/cact-openai-connection.py"
+        DESTINATION . COMPONENT LinuxApp)
+    install(FILES doc/linux.html DESTINATION doc COMPONENT LinuxApp)
 endif()
 
 option(CACT_BUILD_PACKET_PROBE "Build the bounded, read-only game packet probe" OFF)

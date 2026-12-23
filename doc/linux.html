@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CACT ｜ Linux での使い方</title>
+<style>
+  body{margin:auto;max-width:48rem;padding:2rem 1.2rem 5rem;background:#101b26;color:#e7f1f7;font:1rem/1.85 system-ui,sans-serif}
+  h1,h2{line-height:1.4} h1{margin-top:.3rem} h2{margin-top:2rem;border-top:1px solid #365269;padding-top:1.2rem}
+  b,strong,small{color:#79e2cd} code,kbd,pre{background:#1d3244;color:#fff;border-radius:.4em;padding:.16em .4em}
+  pre{line-height:1.55;overflow:auto;padding:1rem} pre code{padding:0} li{margin:.5rem 0}
+  @media print{body,b,strong,small,pre,code,kbd{background:white;color:black}pre{white-space:pre-wrap}}
+</style>
+<main>
+<small>CACT　/　Ubuntu 26.04　·　x86_64　·　X11 / XWayland</small>
+<h1>ゲームの一般チャットを日本語で読む</h1>
+<p>この配布版はゲーム画面の左下を読み取ります。ゲームを開く前に、翻訳に使うサービスを選べます。管理者権限が必要なのは、下のパッケージを導入するときだけです。</p>
+<h2>1　初回だけ、必要なソフトを入れる</h2>
+<p>展開した <code>CACT</code> フォルダーを開き、空いているところを右クリックして「端末で開く」を選びます。次のコマンドをまとめて実行します。</p>
+<pre><code>sudo apt update
+sudo apt install qt6-qpa-plugins libqt6sql6-sqlite libqt6quick6 libqt6opengl6 \
+  qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+  qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-controls \
+  qml6-module-qtquick-templates qml6-module-qtquick-dialogs qml6-module-qtquick-layouts \
+  libxcomposite1 libxcb-cursor0 xdotool fonts-noto-cjk python3 python3-pil \
+  python3-jwt python3-cryptography libsecret-tools gnome-keyring \
+  tesseract-ocr tesseract-ocr-eng tesseract-ocr-jpn tesseract-ocr-kor tesseract-ocr-chi-tra</code></pre>
+<h2>2　翻訳に使う AI を選ぶ</h2>
+<pre><code>./CACT --setup</code></pre>
+<p>「設定」→「翻訳サービス連携」で ChatGPT、Gemini API、ローカルLLM などを設定します。接続を確認したら CACT を閉じます。表示だけを確認する場合は <code>./CACT --demo</code> でサンプルが出ます。</p>
+<p>クラウド翻訳では対象の文章を選んだサービスに送ります。サービスによって利用料がかかります。端末内で翻訳する場合は、お使いのローカルLLMを起動してください。llama.cpp 導入済みの場合は、別の端末で <code>./CACT-Local-LLM.sh</code> を実行すると、初回に約 1.35 GB のモデルを取得します。</p>
+<h2>3　ゲームを開いて、翻訳を始める</h2>
+<pre><code>./CACT</code></pre>
+<p>「Codex Anima」のゲーム画面を1つだけ開いて実行します。左下の <b>［一般］</b> と表示された新しい発言が対象です。「移動」をドラッグして、読み取り範囲に翻訳が重ならない位置へ移します。文字が途切れたり、誤認識することがあります。</p>
+<p>「送信用翻訳」に日本語を入力して <kbd>Enter</kbd> で翻訳し、訳文を確認します。ゲーム内での送信操作は自分で行います。翻訳の雰囲気は初期設定ではラフなゲーマー口調です。</p>
+<h2>困ったとき</h2>
+<ul>
+<li><b>読み取る位置がずれている</b>　ゲーム画面の左上を基準に、左端、上端、幅、高さをピクセルで指定して起動します。例は <code>./CACT --region 3 890 332 177</code> です。個人の会話が入る範囲は指定しないでください。</li>
+<li><b>ゲーム画面が見つからない</b>　同じユーザーで起動した X11 または XWayland のゲーム画面が必要です。最小化を解除してから再度起動してください。</li>
+<li><b>全体・PT・ギルド・ささやきが出ない</b>　この Linux 配布版の自動読み取りは一般チャットのみです。通信の受信ツールは含みません。</li>
+<li><b>終了・削除したい</b>　CACT を終了し、展開したフォルダーを削除します。設定や保存したキーは残るため、必要なら先に「翻訳サービス連携」で解除してください。</li>
+</ul>
+</main>
+</html>

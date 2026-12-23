@@ -18,6 +18,8 @@ $html = Join-Path $install 'doc/index.html'
 $uninstall = Join-Path $install 'unins000.exe'
 try {
     foreach ($file in @('CACT-Windows-Prototype.exe', 'cact-windows-chat-capture.exe', 'CACT-Local-LLM.cmd',
+            'tesseract.exe', 'tessdata/jpn.traineddata', 'tessdata/eng.traineddata',
+            'tessdata/kor.traineddata', 'tessdata/chi_tra.traineddata',
             'CACT-ChatGPT-Test.cmd', 'cact-openai-connection.py', 'python/python.exe', 'plugins/platforms/qwindows.dll',
             'plugins/sqldrivers/qsqlite.dll', 'plugins/tls/qschannelbackend.dll', 'qml/QtQuick/Controls/Basic/qmldir',
             'Qt6Quick.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'qt.conf', 'doc/index.html')) {
@@ -32,6 +34,42 @@ try {
     Remove-Item Env:QT_PLUGIN_PATH,Env:QML_IMPORT_PATH,Env:QML2_IMPORT_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
     $env:QT_QUICK_BACKEND = 'software'
     Invoke-CheckedProgram $exe '--self-test -platform windows'
+    Push-Location $install
+    try {
+        $languages = & .\tesseract.exe --tessdata-dir tessdata --list-langs
+        if ($LASTEXITCODE -ne 0) { throw 'Installed Tesseract failed to start' }
+        foreach ($language in 'jpn','eng','kor','chi_tra') {
+            if ($languages -notcontains $language) { throw "Missing OCR language $language" }
+        }
+        # Exercise the actual stdin/stdout path with synthetic text, without reading the desktop.
+        Add-Type -AssemblyName System.Drawing
+        $bitmap = [Drawing.Bitmap]::new(560, 96)
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        $font = [Drawing.Font]::new('Arial', 38)
+        $ocr = [Diagnostics.Process]::new()
+        try {
+            $graphics.Clear([Drawing.Color]::White)
+            $graphics.DrawString('NORTH GATE', $font, [Drawing.Brushes]::Black, 12, 12)
+            $ocr.StartInfo.FileName = Join-Path $install 'tesseract.exe'
+            $ocr.StartInfo.WorkingDirectory = $install
+            $ocr.StartInfo.Arguments = 'stdin stdout --tessdata-dir tessdata -l jpn+eng+kor+chi_tra --psm 6'
+            $ocr.StartInfo.UseShellExecute = $false
+            $ocr.StartInfo.RedirectStandardInput = $true
+            $ocr.StartInfo.RedirectStandardOutput = $true
+            [void]$ocr.Start()
+            $bitmap.Save($ocr.StandardInput.BaseStream, [Drawing.Imaging.ImageFormat]::Png)
+            $ocr.StandardInput.Close()
+            if (!$ocr.WaitForExit(30000)) { $ocr.Kill(); throw 'OCR timed out' }
+            if ($ocr.ExitCode -ne 0 -or ($ocr.StandardOutput.ReadToEnd() -replace '\s','') -notmatch 'NORTHGATE') {
+                throw 'Installed multilingual OCR failed on a synthetic image'
+            }
+        } finally {
+            $ocr.Dispose()
+            $font.Dispose()
+            $graphics.Dispose()
+            $bitmap.Dispose()
+        }
+    } finally { Pop-Location }
     & (Join-Path $install 'python/python.exe') -B $runtimeTest
     if ($LASTEXITCODE -ne 0) { throw 'Installed authentication runtime failed' }
 } finally {

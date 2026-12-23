@@ -4,6 +4,12 @@ Codex Animaのゲーム内コミュニケーションを翻訳するアプリ。
 
 Linux版はUbuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う。翻訳バックエンドは交換可能で、OllamaとLocal AI Fabric（LAF）は任意。モデルは速度と品質を実測して決める。
 
+## プレリリース版を入手する
+
+[GitHub Releases](https://github.com/kwhbw54/codex-anima-translator/releases) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。
+
+Linux は `tar -xzf CACT-Linux-x86_64.tgz` で展開して [CACT/doc/linux.html](doc/linux.html) の依存パッケージを導入し、`cd CACT` → `./CACT --setup` で翻訳サービスを設定します。ゲーム起動後は `./CACT` で X11 / XWayland 上の一般チャットを OCR で読み取ります。Linux 用のパケット受信ランチャーは含まれません。
+
 ## Windows版の試用
 
 Windows版はWindows 11 x64向けに試用中です。開発版ではChatGPT、Gemini APIキー、ローカルLLMを選べます。ゲーム内チャットの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。
@@ -36,7 +42,9 @@ Windows CIと同じ構成でビルドするには、CMakeに `-DCACT_BUILD_CHATG
 
 Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build/windows build/CACT` で新規フォルダーに本体と受信プログラム、認証用 Python、Qt プラグインと QML、依存 DLL、説明書を配置します。既存の出力先は上書きしません。Inno Setup に `Payload`（このフォルダーの絶対パス）と `Revision`（コミットの短縮 SHA）を渡して [CACT.iss](packaging/windows/CACT.iss) をコンパイルします。
 
-Windows CI は実際にインストールし、開発環境の PATH を外して合成文の起動テストと認証用ランタイムのテストを実行します。HTML の一致・同梱物・アンインストールを確認後に Actions の成果物を作ります。GitHub Releases への自動公開は行いません。
+Windows CI は実際にインストールし、開発環境の PATH を外して合成文の起動テストと認証用ランタイムのテストを実行します。HTML の一致・同梱物・アンインストールを確認後に Actions の成果物を作ります。
+
+Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.1.0rc` タグを対象に、両 OS のテスト成功と main への取り込みを確認してからプレリリースを作成します。
 
 ## WindowsとLinuxのオーバーレイ操作
 

@@ -1,0 +1,80 @@
+#!/usr/bin/python3 -I
+"""Start the portable Linux build as the game user, without a capture service."""
+import argparse
+import os
+from pathlib import Path
+import re
+import resource
+import shutil
+import subprocess
+import sys
+
+
+def game_region(region):
+    windows = subprocess.run(
+        ["xdotool", "search", "--onlyvisible", "--name", "^Codex Anima$"],
+        capture_output=True, text=True, timeout=3, check=False,
+    ).stdout.split()
+    if len(windows) != 1 or not windows[0].isdecimal():
+        raise RuntimeError("Codex Anima のゲーム画面を1つ開いてください。")
+    window = windows[0]
+    geometry = subprocess.check_output(
+        ["xdotool", "getwindowgeometry", "--shell", window], text=True, timeout=3,
+    )
+    sizes = dict(re.findall(r"^(WIDTH|HEIGHT)=(\d+)$", geometry, re.MULTILINE))
+    width, height = int(sizes.get("WIDTH", 0)), int(sizes.get("HEIGHT", 0))
+    x, y, w, h = region or (3, height - 190, 332, 177)
+    if not (0 <= x <= 30000 and 0 <= y <= 30000 and 0 < w <= 1280 and 0 < h <= 512
+            and x + w <= width and y + h <= height):
+        raise RuntimeError("一般チャットの読み取り範囲をゲーム画面内に指定してください。")
+    return window, [str(n) for n in (x, y, w, h)]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="CACT / Linux")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--demo", action="store_true", help="サンプル表示")
+    mode.add_argument("--setup", action="store_true", help="画面を読み取らずに翻訳設定を開く")
+    mode.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        parser.error("一般ユーザーで起動してください。")
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    root = Path(__file__).resolve().parent
+    os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+    os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    os.environ.pop("OPENAI_API_KEY", None)
+    overlay = [root / "cact-overlay"]
+    if args.demo:
+        os.execv(overlay[0], overlay)
+    overlay.extend(["--receive-ocr-stdin", "--no-ollama"])
+    if args.setup:
+        return subprocess.run(overlay, input=b"", check=False).returncode
+    if not shutil.which("xdotool") or not shutil.which(os.environ.get("CACT_OCR_TESSERACT", "tesseract")):
+        raise RuntimeError("xdotool と Tesseract を導入してください。手順は doc/linux.html にあります。")
+    window, region = game_region(args.region)
+    reader = [sys.executable, "-IB", root / "screen_chat_ocr.py", "--capture", root / "cact-window-region",
+              "--window", window, "--region", *region]
+    with subprocess.Popen(reader, stdout=subprocess.PIPE) as ocr:
+        try:
+            with subprocess.Popen([*overlay, "--game-window", window], stdin=ocr.stdout) as app:
+                ocr.stdout.close()
+                while app.poll() is None:
+                    try:
+                        ocr.wait(timeout=0.5)
+                    except subprocess.TimeoutExpired:
+                        continue
+                    if app.poll() is None:
+                        app.terminate()
+                        raise RuntimeError("画面の読み取りが停止しました。ゲーム画面と OCR の設定を確認してください。")
+                return app.returncode
+        finally:
+            if ocr.poll() is None:
+                ocr.terminate()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.SubprocessError, RuntimeError) as error:
+        sys.exit(f"CACT: {error}")

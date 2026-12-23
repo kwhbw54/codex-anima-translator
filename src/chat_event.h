@@ -20,7 +20,7 @@ enum class ChatChannel {
 };
 
 enum class MessageKind { Unknown, Chat, Notification, Announcement, Mail };
-enum class MessageOrigin { Unverified, Server, Client, Synthetic };
+enum class MessageOrigin { Unverified, Server, Client, Synthetic, PublicScreen };
 
 [[nodiscard]] constexpr bool isPublicChatChannel(ChatChannel channel)
 {
