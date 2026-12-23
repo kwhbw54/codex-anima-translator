@@ -125,6 +125,7 @@ QByteArray requestBody(const QString &model, const TranslationRequest &request, 
             "For an explicit friend request, use フレンドに追加して. Preserve any named group, list, or platform. "
             "For a bare 'add me' with no clear target or direction, use the neutral 連絡して.");
     }
+    instruction += request.koreanRateInstructions();
     instruction += dictionary.glossaryInstruction(request);
     const QJsonArray messages{
         QJsonObject{{QStringLiteral("role"), QStringLiteral("system")},

@@ -30,6 +30,23 @@ void TranslationQuantityTest::checksQuantities_data()
 
     QTest::newRow("no quantity") << Korean << QStringLiteral("광장에서 봐요.")
                                   << QStringLiteral("広場で会いましょう。") << Preserved;
+    const auto perBundle = QStringLiteral("수정 12개당 토큰 1개로 교환돼요.");
+    QTest::newRow("per bundle and result") << Korean << perBundle
+        << QStringLiteral("水晶12個につきトークン1個に交換できます。") << Preserved;
+    QTest::newRow("per bundle changed") << Korean << perBundle
+        << QStringLiteral("水晶11個につきトークン1個に交換できます。") << Mismatch;
+    QTest::newRow("per bundle missing") << Korean << perBundle
+        << QStringLiteral("トークン1個に交換できます。") << Mismatch;
+    QTest::newRow("per bundle reversed") << Korean << perBundle
+        << QStringLiteral("水晶1個につきトークン12個に交換できます。") << Mismatch;
+    QTest::newRow("per bundle native and attached numbers") << Korean
+        << QStringLiteral("한 개당 두 개씩") << QStringLiteral("1つあたり2個ずつ") << Preserved;
+    QTest::newRow("per person") << Korean
+        << QStringLiteral("1명당 3개") << QStringLiteral("1人につき3個") << Preserved;
+    QTest::newRow("compact per bundle") << Korean
+        << QStringLiteral("12개당1개") << QStringLiteral("12個あたり1個") << Preserved;
+    QTest::newRow("per bundle cannot be simplified") << Korean
+        << QStringLiteral("12개당 2개") << QStringLiteral("6個あたり1個") << Mismatch;
     QTest::newRow("Korean solo expression with a Japanese person counter") << Korean
         << QStringLiteral("혼자서도 갈 수 있어요.") << QStringLiteral("一人でも行けます。") << Preserved;
     QTest::newRow("Korean solo expression with an actual item count") << Korean

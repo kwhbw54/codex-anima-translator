@@ -37,6 +37,7 @@ QString cloudTranslationInstructions(const TranslationRequest &request, const Te
             "For a bare 'add me' with no clear target or direction, use the neutral 連絡して. "
             "Use natural Japanese. Transliterate Hangul and Cyrillic names into katakana, "
             "preserve proper names written in Latin letters, and render Hangul emoticons in Japanese or standard symbols.");
+        instructions += request.koreanRateInstructions();
     }
     if (dictionary) {
         instructions += dictionary->glossaryInstruction(request);

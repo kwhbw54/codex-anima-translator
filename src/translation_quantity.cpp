@@ -88,7 +88,8 @@ const QRegularExpression &koreanQuantities()
     static const QRegularExpression expression(QStringLiteral(
         R"rx((?<amount>(?<![\p{N}])(?=[-+−]?\p{Nd})%1|(?<![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])(?:%1|%2(?:\h*[-~〜～–−]\h*(?:%1|%2))?))\h*)rx"
         R"rx((?<unit>종류|가지|상자|자리|개|병|종|명|마리|번|칸|판|바퀴|클리어|클)(?<unsupported>\h*반|째)?)rx"
-        R"rx((?=$|[^\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_]|(?:에서|으로|부터|까지|에게|보다|만큼|밖에|입니다|이에요|예요|이라도|이나|더(?:요)?|[은는이가을를도만와과에씩로의랑면])(?![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])))rx")
+        // The distributive suffix can touch the next count, as in 12개당1개.
+        R"rx((?=$|[^\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_]|당(?=\p{Nd})|(?:에서|으로|부터|까지|에게|보다|만큼|밖에|입니다|이에요|예요|이라도|이나|더(?:요)?|[은는이가을를도만와과에씩로의랑면당])(?![\p{sc=Hangul}\p{sc=Latin}\p{M}\p{N}_])))rx")
         .arg(numberToken(koreanNumerals), native));
     return expression;
 }

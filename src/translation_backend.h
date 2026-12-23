@@ -53,6 +53,16 @@ struct TranslationRequest {
     Kind kind = Kind::Standard;
     QString outgoingStyle = {};
 
+    [[nodiscard]] QString koreanRateInstructions() const
+    {
+        if (source != TranslationLanguage::Korean || target != TranslationLanguage::Japanese ||
+            (!text.contains(u"개당") && !text.contains(u"명당"))) {
+            return {};
+        }
+        return QStringLiteral(" Translate N개당 as N個につき and N명당 as N人につき. "
+                              "Keep both quantities in order, including 1. Do not simplify ratios.");
+    }
+
     [[nodiscard]] QString outgoingInstructions() const
     {
         if (kind != Kind::Outgoing) {

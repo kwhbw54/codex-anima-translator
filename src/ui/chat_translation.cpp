@@ -755,7 +755,8 @@ QString translateKoreanDungeonTour(const QString &message, const TermDictionary 
         R"((?:(?<plus>\+)\h*)?(?<minimum>[1-9][0-9]{0,2})(?(plus)|\h*\+)(?:\h+(?<trailingDungeon>%8|vine))?)"
         R"((?:\h+(?<repeatRoles>%3(?:(?:\h*[/,]\h*|\h+)%3){0,3}))?%9)?)"
         R"((?(contact)|(?:(?:\h*[,;.!]\h*|\h+)(?<lateContact>%5))?))"
-        R"((?:\h+(?<classCheck>클래스\h*검열\h*(?:이\h*)?있습니다))?)"
+        R"((?:\h+클래스\h*(?:(?<classCheck>검열\h*(?:이\h*)?있습니다)|)"
+        R"((?<distinctClasses>안\h*겹치게(?:\h*(?:갈게요|갑니다|가요|요|해요|해주세요|할게요|부탁드려요|부탁드립니다))?)))?)"
         R"((?:[.!?~〜]*\h+(?<onlyYou>온리\h*유|only\h+you))?(?<decoration>%4)\z)")
         .arg(optionalPartySize, koreanRecruitmentRolePattern(), recruitmentRoleOrAnyPattern(), PartySizeDecoration,
              RecruitmentContact, KoreanRecruitmentHeadcount, KoreanRecruitmentInvitation, englishDungeonPattern(),
@@ -906,6 +907,8 @@ QString translateKoreanDungeonTour(const QString &message, const TermDictionary 
     }
     if (match.capturedStart(u"classCheck") >= 0) {
         text += QStringLiteral("。職の選考あり");
+    } else if (match.capturedStart(u"distinctClasses") >= 0) {
+        text += QStringLiteral("。職が重ならないように組みます");
     }
     if (match.capturedStart(u"reservation") >= 0) {
         text += QStringLiteral("。予約も受付中");
@@ -2169,6 +2172,9 @@ void ChatTranslation::setDirectCloudTranslation(bool enabled)
     for (auto &pending : pending_) {
         pending.allowFallback = false;
     }
+    for (auto &pending : fallbackPending_) {
+        pending.allowLocalRetry = false;
+    }
     const auto waiting = std::exchange(waitingForCloud_, {});
     for (const auto &pending : waiting) {
         history_.finishTranslation(pending.index, {}, false);
@@ -2187,8 +2193,9 @@ void ChatTranslation::submitCloud(Pending pending, QString body)
     }
     const auto id = fallback_->reserveRequestId();
     const auto source = pending.source;
+    // Preserve the one local retry only if the local model already responded.
+    // A retry must never send the same message to the cloud twice.
     pending.allowFallback = false;
-    pending.allowLocalRetry = false;
     fallbackPending_.insert(id, std::move(pending));
     fallback_->submit(id, {std::move(body), source, TranslationLanguage::Japanese});
 }
@@ -2209,9 +2216,9 @@ void ChatTranslation::setCloudRestoring(bool restoring)
             auto original = pending.index.data(ChatHistory::MessageRole).toString();
             if (routing_ == Routing::ChatGptOnly) {
                 submit(std::move(pending), std::move(original));
-            } else if (directCloud_) {
+            } else if (directCloud_ || (fallback_ && fallback_->isAvailable())) {
                 submitCloud(std::move(pending), publicChatBody(original));
-            } else if (pending.allowLocalRetry && !fallback_->isAvailable()) {
+            } else if (pending.allowLocalRetry) {
                 pending.allowLocalRetry = false;
                 submit(std::move(pending), std::move(original), TranslationRequest::Kind::KoreanChatRetry);
             } else {
@@ -2313,7 +2320,7 @@ void ChatTranslation::finish(Pending pending, const QString &text, bool succeede
     }
     if (failure && pending.allowLocalRetry && succeeded) {
         pending.allowLocalRetry = false;
-        qCInfo(activityLog, "Retrying Korean chat locally (%s)", failure);
+        qCInfo(activityLog, "Retrying Korean chat locally (%s)%s", failure, fromFallback ? " after OpenAI fallback" : "");
         submit(std::move(pending), std::move(original), TranslationRequest::Kind::KoreanChatRetry);
         return;
     }

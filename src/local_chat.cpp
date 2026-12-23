@@ -48,6 +48,9 @@ QByteArray LocalChatConfig::encode(const TranslationRequest &request, const Term
         prompt += request.outgoingInstructions();
         prompt += u'\n';
     } else {
+        if (const auto rate = request.koreanRateInstructions(); !rate.isEmpty()) {
+            prompt += rate.trimmed() + u' ';
+        }
         prompt += QStringLiteral("Output only the translation, without explanations:\n");
     }
     prompt += request.text;

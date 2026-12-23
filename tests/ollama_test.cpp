@@ -50,6 +50,8 @@ private slots:
     void rendersPublicChatShorthand();
     void rendersDungeonRecruitmentWithOriginalCounts();
     void fallsBackForPublicChatOnly();
+    void recoversKoreanQuantityAfterChatGptFallback_data();
+    void recoversKoreanQuantityAfterChatGptFallback();
     void fallsBackWithoutOllamaDuringCredentialRestore();
     void fallsBackWhenOllamaStopsOrModelIsMissing();
     void fallsBackForMultilingualPacketChat();
@@ -542,6 +544,10 @@ void OllamaTest::rendersDungeonRecruitmentWithOriginalCounts()
          QStringLiteral("台湾ギルドに入りたい方は、霧星098にフレンド申請してください")},
         {QStringLiteral("어배 가실 힐러님 4/6 / +54 HARD IC 4/6"),
          QStringLiteral("背徳ハード、Lv54以上の回復役募集（4/6人）")},
+        {QStringLiteral("어맹가실 탱커님 3/6 // +48 HARD VG tank 3/6 클래스 안겹치게 갈게요"),
+         QStringLiteral("猛毒ハード、Lv48以上のタンク役募集（3/6人）。職が重ならないように組みます")},
+        {QStringLiteral("어배 갈 힐러님 2/6 // +53 HARD IC healer 3/6 클래스 안 겹치게요"),
+         QStringLiteral("背徳ハード、Lv53以上の回復役募集（2/6人）／追記（3/6人）。職が重ならないように組みます")},
         {QStringLiteral("38+ IC 배덕가실 탱커 한분 (4/6)"),
          QStringLiteral("背徳、Lv38以上のタンク役をあと1人募集（4/6人）")},
         {QStringLiteral("58+ HARD IC 어배가실 힐러 1분 5/6"),
@@ -945,6 +951,82 @@ void OllamaTest::fallsBackForPublicChatOnly()
     QVERIFY(!entries.contains(partyBody.toUtf8()));
     QVERIFY(!entries.contains(QStringLiteral("합성").toUtf8()));
     QVERIFY(!entries.contains("synthetic-api-key"));
+}
+
+void OllamaTest::recoversKoreanQuantityAfterChatGptFallback_data()
+{
+    QTest::addColumn<bool>("cloudCorrect");
+    QTest::addColumn<bool>("restore");
+    QTest::addColumn<bool>("switchService");
+    QTest::addColumn<bool>("recoverLocally");
+    QTest::newRow("verified cloud response") << true << false << false << false;
+    QTest::newRow("verified local retry") << false << false << false << true;
+    QTest::newRow("restoration preserves local retry") << false << true << false << true;
+    QTest::newRow("reject wrong quantities after one retry") << false << false << false << false;
+    QTest::newRow("no retry after a provider switch") << false << false << true << false;
+}
+
+void OllamaTest::recoversKoreanQuantityAfterChatGptFallback()
+{
+    QFETCH(bool, cloudCorrect);
+    QFETCH(bool, restore);
+    QFETCH(bool, switchService);
+    QFETCH(bool, recoverLocally);
+    LocalOllama local, remote;
+    QVERIFY(local.server.listen(QHostAddress::LocalHost));
+    QVERIFY(remote.server.listen(QHostAddress::LocalHost));
+    OllamaTranslationBackend ollama(QStringLiteral("synthetic-test"), local.server.serverPort(), 5s);
+    cact::OpenAiTranslationBackend plan({},
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/responses").arg(remote.server.serverPort())), 5s);
+    QVERIFY(plan.setChatGptSession("synthetic-plan-token", QStringLiteral("test-model")));
+    ChatHistory history;
+    cact::ChatTranslation translation(history, ollama, nullptr, &plan);
+    const auto source = QStringLiteral("수정 12개당 토큰 1개로 교환돼요.");
+    const auto target = QStringLiteral("水晶12個につきトークン1個に交換できます。");
+    const auto localReply = QByteArrayLiteral(
+        R"({"done":true,"message":{"role":"assistant","content":"水晶12個につきトークン1個に交換できます。"}})");
+    const auto cloudReply = QByteArrayLiteral(
+        R"(data: {"type":"response.completed","response":{"status":"completed","output":[)"
+        R"({"type":"message","role":"assistant","status":"completed","content":[)"
+        R"({"type":"output_text","text":"水晶12個につきトークン1個に交換できます。"}]}]}})" "\n\n");
+    const auto wrong = [](QByteArray data) { return data.replace("12個", "11個"); };
+    QSignalSpy localFinished(&ollama, &cact::TranslationBackend::finished);
+    translation.setCloudRestoring(restore);
+    QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic"), QStringLiteral("/all ") + source,
+        cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    const auto row = history.index(0, 0);
+    QTRY_COMPARE(local.requests.size(), 1);
+    local.respond(0, wrong(localReply));
+    if (restore) {
+        QTRY_COMPARE(localFinished.size(), 1);
+        QVERIFY(remote.requests.isEmpty());
+        translation.setCloudRestoring(false);
+    }
+    QTRY_COMPARE(remote.requests.size(), 1);
+    const auto request = remote.requests.first().body;
+    QCOMPARE(request.value("input").toArray().first().toObject().value("content").toString(), source);
+    QVERIFY(request.value("instructions").toString().contains(u"個につき"));
+    QVERIFY(!QJsonDocument(request).toJson().contains("Synthetic"));
+    if (switchService) {
+        translation.setDirectCloudTranslation(true);
+    }
+    remote.respond(0, cloudCorrect ? cloudReply : wrong(cloudReply));
+    const bool retry = !cloudCorrect && !switchService;
+    if (retry) {
+        QTRY_COMPARE(local.requests.size(), 2);
+        QVERIFY(row.data(ChatHistory::TranslationPendingRole).toBool());
+        const auto messages = local.requests.last().body.value("messages").toArray();
+        QCOMPARE(messages.at(1).toObject().value("content").toString(), source);
+        const auto instructions = messages.at(0).toObject().value("content").toString();
+        QVERIFY(instructions.contains(u"カタカナ") && instructions.contains(u"個につき"));
+        local.respond(1, recoverLocally ? localReply : wrong(localReply));
+    }
+    QTRY_VERIFY(!row.data(ChatHistory::TranslationPendingRole).toBool());
+    const bool accepted = cloudCorrect || recoverLocally;
+    QCOMPARE(row.data(ChatHistory::TranslationFailedRole).toBool(), !accepted);
+    QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), accepted ? target : QString{});
+    QCOMPARE(remote.requests.size(), 1);
+    QCOMPARE(local.requests.size(), retry ? 2 : 1);
 }
 
 void OllamaTest::fallsBackWithoutOllamaDuringCredentialRestore()
