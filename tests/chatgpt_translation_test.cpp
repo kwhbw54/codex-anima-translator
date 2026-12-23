@@ -131,12 +131,12 @@ void ChatGptTranslationTest::boundsWaitingAndDiscardsFailedOrEvictedRows()
     const cact::ChatEvent event{{}, QStringLiteral("Wait by the north gate."), cact::ChatChannel::World,
                                 cact::MessageKind::Chat, cact::MessageOrigin::Server};
     translation.setCloudRestoring(true);
-    translation.setPrivateChatTranslationEnabled(true);
+    translation.setPrivateChatScope(ChatTranslation::PrivateChatScope::ChatGptGroups);
     auto whisper = event;
     whisper.channel = cact::ChatChannel::Whisper;
     QVERIFY(translation.appendReceivedChat(whisper));
     QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
-    translation.setPrivateChatTranslationEnabled(false);
+    translation.setPrivateChatScope(ChatTranslation::PrivateChatScope::None);
     constexpr auto limit = cact::HttpTranslationBackend::MaxPendingRequests;
     for (int i = 0; i <= limit; ++i) {
         QVERIFY(translation.appendReceivedChat(event));
@@ -322,7 +322,7 @@ void ChatGptTranslationTest::translatesSelectedChannelsInChatGptOnlyMode()
     QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(),
                  japanese);
 
-    translation.setPrivateChatTranslationEnabled(true);
+    translation.setPrivateChatScope(ChatTranslation::PrivateChatScope::ChatGptGroups);
     for (const auto channel : {cact::ChatChannel::Party, cact::ChatChannel::Guild, cact::ChatChannel::Whisper}) {
         const auto count = remote.requests.size();
         QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic private sender"), message,
@@ -344,7 +344,7 @@ void ChatGptTranslationTest::translatesSelectedChannelsInChatGptOnlyMode()
     QTRY_COMPARE(remote.requests.size(), 5);
     QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Wait at the south gate."), cact::ChatChannel::Guild,
                                             cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    translation.setPrivateChatTranslationEnabled(false);
+    translation.setPrivateChatScope(ChatTranslation::PrivateChatScope::None);
     QVERIFY(translation.appendReceivedChat({{}, message, cact::ChatChannel::Party,
                                             cact::MessageKind::Chat, cact::MessageOrigin::Server}));
     QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());

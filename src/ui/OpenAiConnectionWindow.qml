@@ -16,8 +16,8 @@ ApplicationWindow {
     property bool showTabHint: false
     readonly property bool showKey: !root.connection.signingIn && (root.geminiForm || !root.connection.chatGptOnly)
     title: qsTr("CACT · 翻訳サービス連携")
-    width: 520
-    height: 490
+    width: 540
+    height: 530
     minimumWidth: 440
     minimumHeight: 455
     flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
@@ -70,6 +70,7 @@ ApplicationWindow {
         anchors.margins: 20
         anchors.topMargin: services.y + services.height + 10
         local: root.connection.localModel
+        supportsPartyTranslation: root.connection.chatGptOnly
         onDisabled: services.currentIndex = root.selectedTab
     }
 
@@ -78,16 +79,45 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.margins: 20
         anchors.topMargin: services.y + services.height + 10
-        spacing: 10
+        spacing: root.geminiForm ? 6 : 10
 
         Label {
             Layout.fillWidth: true
-            text: root.geminiForm
-                ? qsTr("Geminiを使用すると、定型ルールで訳せない新着の公開チャットと、翻訳を依頼した送信用の下書きをGoogleに送ります。APIの利用料が発生する場合があります。")
+            text: root.geminiForm && root.connection.geminiFallback
+                ? qsTr("Ollamaが無効・停止中のときや翻訳に失敗したときは、公開チャットの本文をGoogleに送ります。依頼した下書きは直接Googleに送ります。APIは有料の場合があります。")
+                : root.geminiForm
+                ? qsTr("新着の公開チャットと、翻訳を依頼した下書きの本文をGoogleに送ります。APIの利用料が発生する場合があります。")
                 : root.connection.chatGptOnly
                 ? qsTr("定型ルールで訳せない新着の公開チャットは、本文をChatGPTへ送って翻訳します。連携したアカウントのプランの利用枠を使います。")
                 : qsTr("Ollamaの停止中など、ローカルで訳せない新着の公開チャットは本文をOpenAIへ送ります。ChatGPTで連携すると、プランの利用枠を使います。")
             wrapMode: Text.Wrap
+        }
+
+        RowLayout {
+            visible: root.geminiForm
+            Layout.fillWidth: true
+            Label { text: qsTr("Google AI Studio"); visible: !keyPicker.visible }
+            ComboBox {
+                id: keyPicker
+                objectName: "geminiKeyPicker"
+                Accessible.name: qsTr("保存したGemini APIキーを選択")
+                visible: root.connection.geminiStored && root.connection.canRemember
+                enabled: !root.connection.busy && !root.connection.testingTranslation
+                model: root.connection.geminiKeyNames
+                currentIndex: root.connection.activeGeminiKeyIndex
+                displayText: currentIndex < 0 ? qsTr("保存キーを選択") : currentText
+                Layout.fillWidth: true
+                onActivated: index => {
+                    apiKey.clear()
+                    root.connection.selectSavedGeminiKey(index)
+                }
+            }
+            Item { Layout.fillWidth: true; visible: !keyPicker.visible }
+            Button {
+                objectName: "geminiUsage"
+                text: qsTr("利用状況")
+                onClicked: root.connection.openGeminiUsagePage()
+            }
         }
 
         RowLayout {
@@ -168,6 +198,24 @@ ApplicationWindow {
             onToggled: root.connection.privateChatTranslationEnabled = checked
         }
 
+        CheckBox {
+            objectName: "geminiFallbackSetting"
+            visible: root.geminiForm && root.connection.geminiSelected && !root.connection.chatGptOnly
+            enabled: !root.connection.busy && root.connection.connected
+            text: qsTr("公開チャットはOllamaを優先し、失敗時にGeminiで翻訳")
+            checked: root.connection.geminiFallback
+            onToggled: root.connection.geminiFallback = checked
+        }
+
+        CheckBox {
+            objectName: "geminiPrivateChatTranslationSetting"
+            visible: root.geminiForm && root.connection.geminiSelected && root.connection.chatGptOnly
+            enabled: !root.connection.busy && (root.connection.connected || checked)
+            text: qsTr("PT・ギルド・ささやきもGeminiへ送って翻訳")
+            checked: root.connection.geminiPrivateChatEnabled
+            onToggled: root.connection.geminiPrivateChatEnabled = checked
+        }
+
         RowLayout {
             Layout.fillWidth: true
             visible: root.geminiForm === root.connection.geminiSelected && !root.connection.signingIn && root.connection.modelNames.length > 0
@@ -181,7 +229,7 @@ ApplicationWindow {
                 Layout.minimumWidth: 120
                 model: root.connection.modelNames
                 currentIndex: root.connection.selectedModelIndex
-                enabled: !root.geminiForm && !root.connection.busy && !root.connection.testingTranslation
+                enabled: !root.connection.busy && !root.connection.testingTranslation
                 onActivated: index => root.connection.selectModel(index)
             }
 
@@ -196,7 +244,7 @@ ApplicationWindow {
         Label {
             Layout.fillWidth: true
             visible: root.showKey
-            text: root.geminiForm ? qsTr("Google AI Studio の APIキー") : qsTr("APIキーで連携する場合")
+            text: root.geminiForm ? qsTr("新しいGemini APIキー") : qsTr("APIキーで連携する場合")
         }
 
         RowLayout {
@@ -255,7 +303,9 @@ ApplicationWindow {
 
             Button {
                 objectName: "removeGeminiKey"
-                text: root.connection.geminiSelected ? qsTr("連携解除・キー削除") : qsTr("保存キーを削除")
+                text: root.connection.geminiSelected
+                    ? root.connection.activeGeminiKeyIndex < 0 ? qsTr("連携解除") : qsTr("連携解除・キー削除")
+                    : qsTr("保存キーを削除")
                 visible: root.geminiForm && (root.connection.geminiSelected ||
                                               (root.connection.geminiStored && root.connection.canRemember))
                 enabled: !root.connection.busy && !root.connection.testingTranslation
@@ -269,7 +319,9 @@ ApplicationWindow {
                 readonly property bool useSaved: root.geminiForm && root.connection.geminiStored &&
                     root.connection.canRemember && !root.connection.geminiSelected && apiKey.text.trim().length === 0
                 objectName: root.geminiForm ? "applyGeminiKey" : "applyOpenAiApiKey"
-                text: useSaved ? qsTr("保存したキーを使用") : root.geminiForm ? qsTr("Geminiを使用") : qsTr("APIキーで連携")
+                text: useSaved ? qsTr("保存したキーを使用")
+                    : root.geminiForm ? (remember.checked ? qsTr("保存して追加") : qsTr("Geminiを使用"))
+                    : qsTr("APIキーで連携")
                 visible: root.showKey
                 enabled: !root.connection.busy && !root.connection.testingTranslation && (useSaved || apiKey.text.trim().length > 0)
                 onClicked: {

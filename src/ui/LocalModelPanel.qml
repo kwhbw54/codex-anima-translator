@@ -7,6 +7,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
     required property var local
+    required property bool supportsPartyTranslation
     signal disabled()
     spacing: 10
 
@@ -23,6 +24,14 @@ ColumnLayout {
         Layout.fillWidth: true
         text: qsTr("新着の公開チャットと送信用の下書きをこのPCで翻訳します。サーバー停止時は原文を残し、クラウドには送りません。")
         wrapMode: Text.Wrap
+    }
+    CheckBox {
+        objectName: "localPartyTranslationSetting"
+        visible: root.supportsPartyTranslation && root.local.active
+        enabled: root.applied
+        text: qsTr("PTチャットもこのPCで翻訳")
+        checked: root.local.translateParty
+        onToggled: root.local.translateParty = checked
     }
     GridLayout {
         Layout.fillWidth: true

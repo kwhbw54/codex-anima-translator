@@ -27,6 +27,8 @@ class TermDictionary;
 class ChatTranslation final : public QObject {
 public:
     enum class Routing { Local, ChatGptOnly };
+    enum class CloudRoute { OpenAiFallback, GeminiDirect, GeminiFallback };
+    enum class PrivateChatScope { None, ChatGptGroups, GeminiGroups, LocalParty };
 
     ChatTranslation(ChatHistory &history, TranslationBackend &backend, TermDictionary *dictionary = nullptr,
                     TranslationBackend *fallback = nullptr, Routing routing = Routing::Local);
@@ -34,9 +36,9 @@ public:
     [[nodiscard]] bool append(ChatEvent event, TranslationLanguage source);
     [[nodiscard]] bool appendReceivedChat(ChatEvent event);
     void setCloudRestoring(bool restoring);
-    void setDirectCloudTranslation(bool enabled);
+    void setCloudRoute(CloudRoute route);
     void setLiveLocalBackend(TranslationBackend *backend);
-    void setPrivateChatTranslationEnabled(bool enabled);
+    void setPrivateChatScope(PrivateChatScope scope);
     void retryRestoredChat();
     void retryViewedChat(QList<ChatLog::Message> messages);
 
@@ -57,7 +59,7 @@ private:
         bool privateChat = false;
     };
 
-    [[nodiscard]] bool allowsCloudChat(const ChatEvent &event) const;
+    [[nodiscard]] bool allowsManagedChat(const ChatEvent &event) const;
     void waitForCloud(Pending pending);
     void bindPrimary();
     TranslationBackend &primary() const { return liveLocal_ ? *liveLocal_ : backend_; }
@@ -74,12 +76,12 @@ private:
     TermDictionary *const dictionary_;
     TranslationBackend *const fallback_;
     const Routing routing_;
-    bool privateChatTranslationEnabled_ = false;
+    PrivateChatScope privateChatScope_ = PrivateChatScope::None;
     QHash<ChatChannel, SlangContext> slangContexts_;
     QHash<quint64, Pending> pending_;
     QHash<quint64, Pending> fallbackPending_;
     bool cloudRestoring_ = false;
-    bool directCloud_ = false;
+    CloudRoute cloudRoute_ = CloudRoute::OpenAiFallback;
     QList<Pending> waitingForCloud_;
     QList<std::pair<QPersistentModelIndex, TranslationLanguage>> restoredRetries_;
     QList<ChatLog::Message> viewedRetries_;

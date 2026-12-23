@@ -13,6 +13,7 @@ class LocalModel final : public QObject {
     Q_PROPERTY(int engine READ engine NOTIFY backendChanged)
     Q_PROPERTY(QString model READ model NOTIFY backendChanged)
     Q_PROPERTY(int port READ port NOTIFY backendChanged)
+    Q_PROPERTY(bool translateParty READ translateParty WRITE setTranslateParty NOTIFY translatePartyChanged)
     Q_PROPERTY(bool testing READ testing NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
 
@@ -22,6 +23,8 @@ public:
     int engine() const { return config_.engine; }
     QString model() const { return config_.model; }
     int port() const { return config_.port; }
+    bool translateParty() const { return translateParty_; }
+    void setTranslateParty(bool enabled);
     bool testing() const { return probe_.has_value(); }
     QString status() const { return status_; }
     TranslationBackend *backend() const { return backend_.get(); }
@@ -33,6 +36,7 @@ public:
 
 signals:
     void backendChanged();
+    void translatePartyChanged();
     void changed();
 
 private:
@@ -41,6 +45,7 @@ private:
 
     const QString path_;
     LocalChatConfig config_;
+    bool translateParty_ = false;
     const TermDictionary *dictionary_ = nullptr;
     std::unique_ptr<LocalChatBackend> backend_;
     QString status_;

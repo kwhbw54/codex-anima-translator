@@ -80,7 +80,20 @@ OpenAiConnection::OpenAiConnection(QString profileDirectory, QString helperScrip
     if (!profileDirectory_.isEmpty()) {
         const QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
         geminiSelected_ = settings.value(QStringLiteral("openai/provider")).toString() == u"gemini";
-        geminiStored_ = geminiSelected_ || settings.value(QStringLiteral("gemini/saved"), false).toBool();
+        const QRegularExpression keySlot(QStringLiteral("\\Agemini(?:-[0-9a-f]{32})?\\z"));
+        for (const auto &slot : settings.value(QStringLiteral("gemini/keys")).toStringList()) {
+            if (keySlot.match(slot).hasMatch() && !geminiKeys_.contains(slot)) {
+                geminiKeys_.append(slot);
+            }
+        }
+        // Existing installations used the main profile for their only saved key.
+        if (geminiKeys_.isEmpty() && (geminiSelected_ || settings.value(QStringLiteral("gemini/saved")).toBool())) {
+            geminiKeys_.append(QStringLiteral("gemini"));
+        }
+        const auto selected = settings.value(QStringLiteral("gemini/selected")).toString();
+        selectedGeminiKey_ = geminiKeys_.contains(selected) ? selected : geminiKeys_.value(0);
+        geminiFallback_ = !chatGptOnly_ && geminiSelected_ &&
+            settings.value(preference(selectedGeminiKey_, QStringLiteral("ollamaFirst")), false).toBool();
     }
     if (chatGptOnly_ && !profileDirectory_.isEmpty()) {
         const QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
@@ -275,16 +288,37 @@ void OpenAiConnection::bindTranslation(ChatTranslation &translation)
     const auto selectLocal = [this, &translation] { translation.setLiveLocalBackend(localModel_.backend()); };
     selectLocal();
     connect(&localModel_, &LocalModel::backendChanged, &translation, selectLocal);
-    translation.setDirectCloudTranslation(geminiSelected_);
-    connect(this, &OpenAiConnection::geminiSelectedChanged, &translation, &ChatTranslation::setDirectCloudTranslation);
+    const auto selectCloud = [this, &translation] {
+        using Route = ChatTranslation::CloudRoute;
+        translation.setCloudRoute(!geminiSelected_ ? Route::OpenAiFallback :
+                                  geminiFallback_ ? Route::GeminiFallback : Route::GeminiDirect);
+    };
+    selectCloud();
+    connect(this, &OpenAiConnection::cloudRouteChanged, &translation, selectCloud);
     translation.setCloudRestoring(restoring());
     connect(this, &OpenAiConnection::changed, &translation, [this, &translation] {
         translation.setCloudRestoring(restoring());
     });
     if (chatGptOnly_) {
-        translation.setPrivateChatTranslationEnabled(privateChatTranslationEnabled());
-        connect(this, &OpenAiConnection::privateChatTranslationChanged, &translation,
-                &ChatTranslation::setPrivateChatTranslationEnabled);
+        const auto permissions = [this, &translation] {
+            using Scope = ChatTranslation::PrivateChatScope;
+            auto scope = Scope::None;
+            if (localModel_.active()) {
+                if (localModel_.translateParty()) {
+                    scope = Scope::LocalParty;
+                }
+            } else if (geminiPrivateChatEnabled()) {
+                scope = Scope::GeminiGroups;
+            } else if (privateChatTranslationEnabled()) {
+                scope = Scope::ChatGptGroups;
+            }
+            translation.setPrivateChatScope(scope);
+        };
+        permissions();
+        connect(this, &OpenAiConnection::privateChatTranslationChanged, &translation, permissions);
+        connect(this, &OpenAiConnection::geminiPrivateChatChanged, &translation, permissions);
+        connect(&localModel_, &LocalModel::backendChanged, &translation, permissions);
+        connect(&localModel_, &LocalModel::translatePartyChanged, &translation, permissions);
     }
 }
 
@@ -313,18 +347,29 @@ void OpenAiConnection::updatePlanStatus()
 
 void OpenAiConnection::selectModel(int index)
 {
-    if (geminiSelected_ || busy() || testingTranslation() || index < 0 || index >= models_.size() || index == selectedModelIndex_ ||
-        !backend_.setChatGptModel(models_.at(index).slug)) {
+    if (busy() || testingTranslation() || index < 0 || index >= models_.size() || index == selectedModelIndex_) {
+        return;
+    }
+    const auto &model = models_.at(index);
+    if (geminiSelected_ ? !gemini_.setModel(model.slug) : !backend_.setChatGptModel(model.slug)) {
         return;
     }
     selectedModelIndex_ = index;
-    updatePlanStatus();
+    if (geminiSelected_) {
+        status_ = tr("Gemini APIで連携済み · %1").arg(model.name);
+        if (selectedGeminiKey_.isEmpty()) {
+            emit changed();
+            return;
+        }
+    } else {
+        updatePlanStatus();
+    }
     QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
-    settings.setValue(preference(activeAccount_, QStringLiteral("model")), models_.at(index).slug);
+    settings.setValue(preference(geminiSelected_ ? selectedGeminiKey_ : activeAccount_, QStringLiteral("model")), model.slug);
     settings.sync();
     if (settings.status() != QSettings::NoError) {
         status_ += tr(" 次回起動用のモデル設定は保存できませんでした。");
-        qCWarning(openAiDiagnosticLog, "ChatGPT model preference could not be saved");
+        qCWarning(openAiDiagnosticLog, "Translation model preference could not be saved");
     }
     emit changed();
 }
@@ -357,6 +402,40 @@ void OpenAiConnection::setPrivateChatTranslationEnabled(bool enabled)
     }
 }
 
+void OpenAiConnection::setGeminiPrivateChatEnabled(bool enabled)
+{
+    if (!chatGptOnly_ || !geminiSelected_ || geminiPrivateChat_ == enabled ||
+        (enabled && (!connected() || localModel_.active()))) {
+        return;
+    }
+    geminiPrivateChat_ = enabled;
+    emit geminiPrivateChatChanged();
+    saveGeminiOption(QStringLiteral("translatePrivateChat"), enabled);
+}
+
+void OpenAiConnection::setGeminiFallback(bool enabled)
+{
+    if (chatGptOnly_ || !geminiSelected_ || !connected() || localModel_.active() || geminiFallback_ == enabled) {
+        return;
+    }
+    geminiFallback_ = enabled;
+    emit cloudRouteChanged();
+    saveGeminiOption(QStringLiteral("ollamaFirst"), enabled);
+}
+
+void OpenAiConnection::saveGeminiOption(const QString &name, bool enabled)
+{
+    if (!selectedGeminiKey_.isEmpty()) {
+        QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
+        settings.setValue(preference(selectedGeminiKey_, name), enabled);
+        settings.sync();
+        if (settings.status() != QSettings::NoError) {
+            status_ = tr("翻訳対象の変更を次回起動用に保存できませんでした。");
+            emit changed();
+        }
+    }
+}
+
 void OpenAiConnection::restore(bool requested, const QByteArray &environmentKey)
 {
     bool usePlan = chatGptOnly_;
@@ -375,7 +454,7 @@ void OpenAiConnection::restore(bool requested, const QByteArray &environmentKey)
     }
     if (geminiSelected_) {
         if (canRemember_) {
-            start(Operation::RestoreGemini, QStringLiteral("load-gemini-key"));
+            start(Operation::RestoreGemini, QStringLiteral("load-gemini-key"), {}, selectedGeminiKey_);
         } else {
             status_ = tr("保存したGemini APIキーを復元できません。キーを再入力してください。");
             emit connectionRequested();
@@ -500,6 +579,11 @@ void OpenAiConnection::openGeminiKeyPage()
     openBrowser(QUrl(QStringLiteral("https://aistudio.google.com/apikey")));
 }
 
+void OpenAiConnection::openGeminiUsagePage()
+{
+    openBrowser(QUrl(QStringLiteral("https://aistudio.google.com/usage")));
+}
+
 void OpenAiConnection::selectGemini(bool selected)
 {
     if (geminiSelected_ == selected) {
@@ -509,24 +593,58 @@ void OpenAiConnection::selectGemini(bool selected)
         backend_.clearCredential();
     } else {
         gemini_.clearCredential();
+        geminiPrivateChat_ = false;
+        geminiFallback_ = false;
     }
     geminiSelected_ = selected;
+    emit cloudRouteChanged();
     emit privateChatTranslationChanged(privateChatTranslationEnabled());
+    emit geminiPrivateChatChanged();
     emit geminiSelectedChanged(selected);
 }
 
-bool OpenAiConnection::activateGemini(const QByteArray &key)
+bool OpenAiConnection::activateGemini(const QByteArray &key, const QString &slot)
 {
+    const bool replacing = geminiSelected_ && (gemini_.isAvailable() || slot != selectedGeminiKey_);
     if (!gemini_.setApiKey(key)) {
         return false;
     }
+    // A different key must never inherit permission or queued private messages.
+    if (geminiPrivateChat_) {
+        geminiPrivateChat_ = false;
+        emit geminiPrivateChatChanged();
+    }
+    selectedGeminiKey_ = slot;
     refresh_.stop();
     expiresAt_ = 0;
     recoveryAttempts_ = 0;
     geminiFailure_.clear();
-    models_ = {{GeminiTranslationBackend::Model.toString(), QStringLiteral("Gemini 3.5 Flash-Lite")}};
+    models_.clear();
+    for (const auto &model : GeminiTranslationBackend::Models) {
+        models_.append({model.slug.toString(), model.name.toString()});
+    }
     selectedModelIndex_ = 0;
-    selectGemini(true);
+    geminiFallback_ = false;
+    if (!slot.isEmpty() && geminiKeys_.contains(slot)) {
+        const QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
+        const auto preferred = settings.value(preference(slot, QStringLiteral("model"))).toString();
+        for (int i = 1; i < models_.size(); ++i) {
+            if (models_.at(i).slug == preferred && gemini_.setModel(preferred)) {
+                selectedModelIndex_ = i;
+                break;
+            }
+        }
+        geminiPrivateChat_ = chatGptOnly_ && settings.value(preference(slot, QStringLiteral("translatePrivateChat")), false).toBool();
+        geminiFallback_ = !chatGptOnly_ && settings.value(preference(slot, QStringLiteral("ollamaFirst")), false).toBool();
+    }
+    if (geminiSelected_) {
+        if (replacing) {
+            emit cloudRouteChanged();
+        }
+        emit geminiPrivateChatChanged();
+    } else {
+        selectGemini(true);
+    }
     status_ = tr("Gemini APIキーを設定しました。「接続テスト」で翻訳を確認してください。");
     return true;
 }
@@ -540,7 +658,9 @@ void OpenAiConnection::useGeminiKey(const QString &key, bool remember)
     if (!GeminiTranslationBackend::isValidApiKey(value)) {
         status_ = tr("Google AI Studioで発行したGemini APIキーを入力してください。");
     } else if (remember && canRemember_) {
-        start(Operation::SaveGemini, QStringLiteral("save-gemini-key"), value);
+        const auto slot = geminiKeys_.isEmpty() ? QStringLiteral("gemini")
+            : QStringLiteral("gemini-") + QUuid::createUuid().toString(QUuid::Id128);
+        start(Operation::SaveGemini, QStringLiteral("save-gemini-key"), value, slot);
         return;
     } else if (activateGemini(value)) {
         status_ = tr("今回の起動中はGeminiを使用します。「接続テスト」で確認できます。");
@@ -548,22 +668,46 @@ void OpenAiConnection::useGeminiKey(const QString &key, bool remember)
     emit changed();
 }
 
+QStringList OpenAiConnection::geminiKeyNames() const
+{
+    QStringList names;
+    for (qsizetype i = 0; i < geminiKeys_.size(); ++i) {
+        names.append(tr("保存キー %1").arg(i + 1));
+    }
+    return names;
+}
+
+int OpenAiConnection::activeGeminiKeyIndex() const
+{
+    return static_cast<int>(geminiKeys_.indexOf(selectedGeminiKey_));
+}
+
 void OpenAiConnection::useSavedGeminiKey()
 {
-    if (!busy() && !testingTranslation() && canRemember_ && geminiStored_) {
-        start(Operation::SelectSavedGemini, QStringLiteral("load-gemini-key"));
+    selectSavedGeminiKey(std::max(0, activeGeminiKeyIndex()));
+}
+
+void OpenAiConnection::selectSavedGeminiKey(int index)
+{
+    if (!busy() && !testingTranslation() && canRemember_ && index >= 0 && index < geminiKeys_.size()) {
+        start(Operation::SelectSavedGemini, QStringLiteral("load-gemini-key"), {}, geminiKeys_.at(index));
     }
 }
 
 void OpenAiConnection::disconnectGemini()
 {
-    if ((!geminiSelected_ && !(geminiStored_ && canRemember_)) || busy() || testingTranslation()) {
+    if ((!geminiSelected_ && !(geminiStored() && canRemember_)) || busy() || testingTranslation()) {
         return;
     }
-    if (canRemember_ && geminiStored_) {
-        start(Operation::RemoveGemini, QStringLiteral("remove-gemini-key"));
+    if (canRemember_ && geminiStored() && (!geminiSelected_ || !selectedGeminiKey_.isEmpty())) {
+        const auto slot = geminiKeys_.at(std::max(0, activeGeminiKeyIndex()));
+        start(Operation::RemoveGemini, QStringLiteral("remove-gemini-key"), {}, slot);
     } else {
-        finishGeminiRemoval();
+        models_.clear();
+        selectedModelIndex_ = -1;
+        selectGemini(false);
+        selectedGeminiKey_ = geminiKeys_.value(0);
+        status_ = tr("今回のGemini連携を終了しました。保存キーは変更していません。");
         emit changed();
     }
 }
@@ -580,16 +724,18 @@ void OpenAiConnection::finishGeminiRemoval()
     }
     if (!profileDirectory_.isEmpty()) {
         QSettings settings(settingsFile(profileDirectory_), QSettings::IniFormat);
-        if (canRemember_) {
-            settings.remove(QStringLiteral("gemini/saved"));
-            geminiStored_ = false;
-        }
+        geminiKeys_.removeAll(pendingAccount_);
+        selectedGeminiKey_ = geminiKeys_.value(0);
+        settings.remove(QStringLiteral("accounts/") + pendingAccount_);
+        settings.setValue(QStringLiteral("gemini/keys"), geminiKeys_);
+        settings.setValue(QStringLiteral("gemini/selected"), selectedGeminiKey_);
+        settings.setValue(QStringLiteral("gemini/saved"), geminiStored());
         if (settings.value(QStringLiteral("openai/provider")).toString() == u"gemini") {
             settings.remove(QStringLiteral("openai/provider"));
             settings.setValue(QStringLiteral("openai/enabled"), false);
         }
         settings.sync();
-        if ((!canRemember_ && geminiStored_) || settings.status() != QSettings::NoError) {
+        if (settings.status() != QSettings::NoError) {
             status_ += tr(" 保存済みのキーまたは設定の削除を確認できませんでした。");
         }
     }
@@ -649,7 +795,11 @@ void OpenAiConnection::start(Operation operation, const QString &command, const 
     qCInfo(activityLog, "OpenAI credential operation started (%s)", qPrintable(command));
     emit changed();
     timeout_.start(signingIn() ? 360'000 : 60'000);
-    QStringList arguments{QStringLiteral("-B"), helperScript_, command, profileDirectory_};
+    // The original key stays in the main profile. Additional registrations
+    // use the same OS credential helper with a dedicated profile per key.
+    const auto keyProfile = pendingAccount_.startsWith(u"gemini-")
+        ? QDir(profileDirectory_).filePath(pendingAccount_) : profileDirectory_;
+    QStringList arguments{QStringLiteral("-B"), helperScript_, command, keyProfile};
     if (chatGptOnly_ && pendingAccount_ != u"plan" &&
         (operation == Operation::RestorePlan || operation == Operation::RefreshPlan || operation == Operation::SignIn)) {
         arguments.append(pendingAccount_);
@@ -716,6 +866,8 @@ bool OpenAiConnection::saveProvider(const QString &provider) const
     settings.setValue(QStringLiteral("openai/provider"), provider);
     if (provider == u"gemini") {
         settings.setValue(QStringLiteral("gemini/saved"), true);
+        settings.setValue(QStringLiteral("gemini/keys"), geminiKeys_);
+        settings.setValue(QStringLiteral("gemini/selected"), selectedGeminiKey_);
     }
     if (chatGptOnly_) {
         settings.setValue(QStringLiteral("openai/account"), activeAccount_);
@@ -738,10 +890,12 @@ bool OpenAiConnection::applyResult(Operation operation)
     }
     if (operation == Operation::RestoreGemini || operation == Operation::SaveGemini ||
         operation == Operation::SelectSavedGemini) {
-        if (provider != u"gemini" || !activateGemini(token)) {
+        if (provider != u"gemini" || !activateGemini(token, pendingAccount_)) {
             return false;
         }
-        geminiStored_ = true;
+        if (!geminiKeys_.contains(pendingAccount_)) {
+            geminiKeys_.append(pendingAccount_);
+        }
         if (operation != Operation::RestoreGemini && !saveProvider(provider)) {
             status_ += tr(" 次回起動用の設定は保存できませんでした。");
         }

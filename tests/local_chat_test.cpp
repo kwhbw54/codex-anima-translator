@@ -717,7 +717,7 @@ private slots:
         ChatHistory history;
         ChatTranslation chat(history, normal, nullptr, cloudOnly ? nullptr : &cloud,
             cloudOnly ? ChatTranslation::Routing::ChatGptOnly : ChatTranslation::Routing::Local);
-        chat.setPrivateChatTranslationEnabled(true);
+        chat.setPrivateChatScope(ChatTranslation::PrivateChatScope::ChatGptGroups);
         chat.setCloudRestoring(true);
         QVERIFY(chat.appendReceivedChat(message(QStringLiteral("Wait near the gate."))));
         if (!cloudOnly) {
@@ -729,7 +729,7 @@ private slots:
         chat.setCloudRestoring(false);
         QVERIFY(!history.index(0, 0).data(ChatHistory::TranslationPendingRole).toBool());
         QVERIFY(local.messages.isEmpty());
-        chat.setDirectCloudTranslation(true);
+        chat.setCloudRoute(ChatTranslation::CloudRoute::GeminiDirect);
         for (auto channel : {ChatChannel::Party, ChatChannel::Whisper, ChatChannel::Guild, ChatChannel::Mail}) {
             QVERIFY(chat.appendReceivedChat(message(QStringLiteral("Synthetic private message."), channel)));
         }
@@ -754,6 +754,63 @@ private slots:
         QCOMPARE(normal.ids.size(), cloudOnly ? 0 : 1);
         QVERIFY(chat.appendReceivedChat(message(source)));
         QCOMPARE((cloudOnly ? normal : cloud).messages, QStringList{source});
+    }
+
+    void windowsLocalPartyIsOptInAndNeverUsesCloud()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        test::LocalTranslationServer server;
+        QVERIFY(server.server.listen(QHostAddress::LocalHost));
+        OpenAiConnection connection(dir.path(), {}, nullptr, true);
+        connection.setPrivateChatTranslationEnabled(true);
+        ChatHistory history;
+        Recorder cloud;
+        ChatTranslation chat(history, cloud, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        connection.bindTranslation(chat);
+        auto *local = connection.localModel();
+        const auto source = QStringLiteral("Wait by the gate.");
+        const auto party = message(source, ChatChannel::Party);
+        for (int engine = 0; engine < 3; ++engine) {
+            local->use(engine, QStringLiteral("synthetic"), server.server.serverPort());
+            QVERIFY(!local->translateParty());
+            QVERIFY(chat.appendReceivedChat(party));
+            QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+            local->setTranslateParty(true);
+            LocalModel restored(dir.path());
+            QVERIFY(restored.active() && restored.translateParty());
+            for (auto channel : {ChatChannel::Guild, ChatChannel::Whisper, ChatChannel::Mail, ChatChannel::Private}) {
+                QVERIFY(chat.appendReceivedChat(message(QStringLiteral("Excluded message."), channel)));
+                QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+            }
+            auto unidentified = party;
+            unidentified.origin = MessageOrigin::Unverified;
+            QVERIFY(chat.appendReceivedChat(unidentified));
+            QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+            QVERIFY(chat.appendReceivedChat(party));
+            QTRY_COMPARE(server.requests.size(), engine + 1);
+            const auto body = QJsonDocument(server.requests.last().body).toJson();
+            QVERIFY(body.contains(source.toUtf8()) && !body.contains("SyntheticSender"));
+            server.respond(engine, reply(engine == 2));
+            QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(),
+                         QStringLiteral("北門で待っています。"));
+        }
+        QVERIFY(chat.appendReceivedChat(party));
+        QTRY_COMPARE(server.requests.size(), 4);
+        server.respond(3, "{}", "503 Unavailable");
+        QTRY_VERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationFailedRole).toBool());
+        QVERIFY(chat.appendReceivedChat(party));
+        QVERIFY(chat.appendReceivedChat(party));
+        QTRY_COMPARE(server.requests.size(), 5);
+        local->setTranslateParty(false);
+        for (int row = history.rowCount() - 2; row < history.rowCount(); ++row) {
+            QVERIFY(!history.index(row, 0).data(ChatHistory::TranslationPendingRole).toBool());
+        }
+        local->disable();
+        QVERIFY(cloud.messages.isEmpty());
+        QVERIFY(chat.appendReceivedChat(party));
+        QCOMPARE(cloud.messages, QStringList{source});
+        QCOMPARE(server.requests.size(), 5);
     }
 
     void transport()

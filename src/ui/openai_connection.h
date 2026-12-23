@@ -31,6 +31,10 @@ class OpenAiConnection final : public TranslationBackend {
     Q_PROPERTY(int activeAccountIndex READ activeAccountIndex NOTIFY changed)
     Q_PROPERTY(bool privateChatTranslationEnabled READ privateChatTranslationEnabled WRITE setPrivateChatTranslationEnabled
                NOTIFY privateChatTranslationChanged)
+    Q_PROPERTY(bool geminiPrivateChatEnabled READ geminiPrivateChatEnabled WRITE setGeminiPrivateChatEnabled NOTIFY geminiPrivateChatChanged)
+    Q_PROPERTY(bool geminiFallback READ geminiFallback WRITE setGeminiFallback NOTIFY cloudRouteChanged)
+    Q_PROPERTY(QStringList geminiKeyNames READ geminiKeyNames NOTIFY changed)
+    Q_PROPERTY(int activeGeminiKeyIndex READ activeGeminiKeyIndex NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QStringList modelNames READ modelNames NOTIFY changed)
     Q_PROPERTY(int selectedModelIndex READ selectedModelIndex NOTIFY changed)
@@ -53,7 +57,7 @@ public:
     [[nodiscard]] bool connected() const { return geminiSelected_ ? gemini_.isAvailable() : backend_.isAvailable(); }
     [[nodiscard]] bool geminiSelected() const { return geminiSelected_; }
     [[nodiscard]] bool usesOpenAiApiKey() const { return backend_.usesApiKey(); }
-    [[nodiscard]] bool geminiStored() const { return geminiStored_; }
+    [[nodiscard]] bool geminiStored() const { return !geminiKeys_.isEmpty(); }
     [[nodiscard]] bool canRemember() const { return canRemember_; }
     [[nodiscard]] bool chatGptOnly() const { return chatGptOnly_; }
     [[nodiscard]] LocalModel *localModel() { return &localModel_; }
@@ -61,6 +65,12 @@ public:
     [[nodiscard]] int activeAccountIndex() const { return static_cast<int>(accounts_.indexOf(activeAccount_)); }
     [[nodiscard]] bool privateChatTranslationEnabled() const { return !geminiSelected_ && privateChatTranslationEnabled_; }
     void setPrivateChatTranslationEnabled(bool enabled);
+    [[nodiscard]] bool geminiPrivateChatEnabled() const { return geminiSelected_ && geminiPrivateChat_; }
+    void setGeminiPrivateChatEnabled(bool enabled);
+    [[nodiscard]] bool geminiFallback() const { return geminiSelected_ && geminiFallback_; }
+    void setGeminiFallback(bool enabled);
+    [[nodiscard]] QStringList geminiKeyNames() const;
+    [[nodiscard]] int activeGeminiKeyIndex() const;
     [[nodiscard]] QString status() const { return status_; }
     [[nodiscard]] QStringList modelNames() const;
     [[nodiscard]] int selectedModelIndex() const { return connected() ? selectedModelIndex_ : -1; }
@@ -81,6 +91,8 @@ public:
     Q_INVOKABLE void useApiKey(const QString &key, bool remember);
     Q_INVOKABLE void useGeminiKey(const QString &key, bool remember);
     Q_INVOKABLE void useSavedGeminiKey();
+    Q_INVOKABLE void selectSavedGeminiKey(int index);
+    Q_INVOKABLE void openGeminiUsagePage();
     Q_INVOKABLE void openGeminiKeyPage();
     Q_INVOKABLE void disconnectGemini();
 
@@ -89,6 +101,8 @@ signals:
     void geminiSelectedChanged(bool selected);
     void connectionRequested();
     void privateChatTranslationChanged(bool enabled);
+    void geminiPrivateChatChanged();
+    void cloudRouteChanged();
 
 private:
     enum class Operation { Idle, SignIn, RestorePlan, RestoreKey, SaveKey, RefreshPlan,
@@ -102,7 +116,8 @@ private:
     void finish(bool succeeded);
     bool applyResult(Operation operation);
     void selectGemini(bool selected);
-    bool activateGemini(const QByteArray &key);
+    void saveGeminiOption(const QString &name, bool enabled);
+    bool activateGemini(const QByteArray &key, const QString &slot = {});
     void finishGeminiRemoval();
     void updatePlanStatus();
     [[nodiscard]] bool saveProvider(const QString &provider) const;
@@ -117,7 +132,10 @@ private:
     LocalModel localModel_;
     bool deferredRestore_ = false;
     bool geminiSelected_ = false;
-    bool geminiStored_ = false;
+    QStringList geminiKeys_;
+    QString selectedGeminiKey_;
+    bool geminiPrivateChat_ = false;
+    bool geminiFallback_ = false;
     QString geminiFailure_;
     QProcess helper_;
     QTimer timeout_;
