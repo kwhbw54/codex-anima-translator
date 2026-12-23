@@ -31,6 +31,8 @@ enum class TcpIssue {
 
 class TcpReassembler {
 public:
+    enum class IdlePolicy { Expire, Keep };
+
     using Clock = std::chrono::steady_clock;
     using TimePoint = Clock::time_point;
     using ByteSink = std::function<void(QByteArrayView)>;
@@ -39,6 +41,8 @@ public:
     static constexpr qsizetype MaxSegmentBytes = WindowBytes;
     static constexpr auto GapTimeout = std::chrono::seconds(2);
     static constexpr auto IdleTimeout = std::chrono::seconds(15);
+
+    explicit TcpReassembler(IdlePolicy idlePolicy = IdlePolicy::Expire) : idlePolicy_(idlePolicy) {}
 
     // The source supplies a new ID and the sequence of the first payload byte.
     void start(ConnectionId connection, quint32 firstSequence, TimePoint now);
@@ -66,6 +70,7 @@ private:
     std::bitset<StorageBytes> pending_;
     std::optional<ConnectionId> connection_ = std::nullopt;
     std::optional<TimePoint> gapSince_ = std::nullopt;
+    IdlePolicy idlePolicy_;
     TimePoint lastProgress_ = {};
     quint32 nextSequence_ = 0;
     qsizetype pendingBytes_ = 0;

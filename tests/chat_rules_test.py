@@ -1,0 +1,119 @@
+from contextlib import closing
+from pathlib import Path
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+
+BINARY = Path(sys.argv.pop(1)).resolve()
+
+
+class ChatRulesTest(unittest.TestCase):
+    def setUp(self):
+        profile = tempfile.TemporaryDirectory(prefix="cact-chat-rules-")
+        self.addCleanup(profile.cleanup)
+        self.profile = Path(profile.name)
+        self.environment = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                                DBUS_SESSION_BUS_ADDRESS=f"unix:path={self.profile / 'no-session-bus'}")
+        self.environment.pop("OPENAI_API_KEY", None)
+        for name in ("CONFIG_HOME", "DATA_HOME", "RUNTIME_DIR", "STATE_HOME", "CACHE_HOME"):
+            directory = self.profile / name.lower()
+            directory.mkdir(mode=0o700)
+            self.environment[f"XDG_{name}"] = str(directory)
+        self.config = self.profile / "config_home/CACT/chat-translation.json"
+        self.archive = self.profile / "data_home/CACT/chat-history"
+        self.log = self.profile / "process.log"
+
+    def diagnostic_contains(self, event):
+        return any(event in log.read_text() for log in (self.profile / "state_home").rglob("*.log")) or \
+            event in self.log.read_text()
+
+    def receive(self, cases, *options, log_event=None):
+        messages = b"".join(json.dumps({
+            "source": "packet", "channel": "world", "sender": "Synthetic", "message": original,
+        }).encode() + b"\n" for original in cases)
+        local = [] if "--no-ollama" in options else ["--ollama-port", "1"]
+        with self.log.open("w") as log, subprocess.Popen(
+            [str(BINARY), "--receive-public-chat-stdin", "--chat-log", *local, *options],
+            env=self.environment, stdin=subprocess.PIPE, stdout=log, stderr=log,
+        ) as app:
+            try:
+                app.stdin.write(messages)
+                app.stdin.close()
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline and app.poll() is None:
+                    found = {}
+                    for date in sorted(self.archive.glob("chat-*.sqlite3")):
+                        try:
+                            with closing(sqlite3.connect(date.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
+                                found.update(db.execute("SELECT message, translation FROM messages ORDER BY id"))
+                        except sqlite3.OperationalError:
+                            break
+                    if (all(found.get(message) == translated for message, translated in cases.items()) and
+                            (log_event is None or self.diagnostic_contains(log_event))):
+                        return
+                    time.sleep(0.04)
+                self.fail(f"Expected translations were not written.\n{self.log.read_text()}")
+            finally:
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=3)
+
+    def test_edit_rules_and_reload_with_the_same_binary(self):
+        original_binary = BINARY.stat().st_mtime_ns
+        self.receive({"gracias": "ありがとう"})
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        tomb = next(entry for entry in rules["dungeons"] if entry["code"] == "TOEH")
+        tomb["en_aliases"].append("Example Vault")
+        tomb["short_ja"] = "合成の墓"
+        rules["roles"]["dps"]["en"].append("spark")
+        rules["roles"]["dps"]["ja"] = "攻撃担当"
+        rules["ko_field_areas"]["합성 초원"] = "合成草原"
+        rules["phrases"]["gracias"] = "助かりました"
+        rules["rules"].insert(0, {
+            "pattern": r"Equipo de práctica ([0-9]+)/([0-9]+)",
+            "ja": "練習PT（${1}/${2}人）",
+        })
+        self.config.write_text(json.dumps(rules, ensure_ascii=False), encoding="utf-8")
+
+        self.receive({
+            "gracias": "助かりました",
+            "Example Vault boss run spark 4/6": "合成の墓のボス攻略、攻撃担当募集（4/6人）",
+            "Equipo de práctica 2/6": "練習PT（2/6人）",
+            "합성 초원 / 달오름 필미 하실분": "合成草原・月昇りの山のフィールドミッションに行く方募集",
+        })
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+        self.assertEqual(BINARY.stat().st_mtime_ns, original_binary)
+
+        broken = self.profile / "invalid.json"
+        broken.write_text("{", encoding="utf-8")
+        self.receive({"gracias": "ありがとう"}, "--chat-rules", str(broken))
+        self.assertEqual(broken.read_text(encoding="utf-8"), "{")
+        self.assertTrue(self.diagnostic_contains("Using bundled chat rules"))
+
+    def test_legacy_terms_override_bundled_field_names_without_rewriting_the_profile(self):
+        self.receive({"gracias": "ありがとう"})
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        del rules["ko_field_areas"]
+        rules["terms"]["ko"]["달오름"] = "合成の山"
+        self.config.write_text(json.dumps(rules, ensure_ascii=False), encoding="utf-8")
+        self.receive({"달오름 해오름 칼바람 필미 하실분": "合成の山・日の出の山・烈風の谷のフィールドミッションに行く方募集"})
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+
+    def test_packet_mode_accepts_fallback_without_a_key(self):
+        self.receive({"gracias": "ありがとう"}, "--openai-fallback", log_event="OpenAI fallback unavailable")
+
+    def test_no_ollama_keeps_rules_without_implicit_cloud_access(self):
+        self.receive({"gracias": "ありがとう", "Meet me at the old well.": ""}, "--no-ollama",
+                     log_event="Showing original chat")
+        self.assertFalse(self.diagnostic_contains("Ollama translation"))
+        self.assertFalse(self.diagnostic_contains("Trying OpenAI fallback"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CACT 使い方｜Codex Anima Chat Translator · Windows 11</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#182f3b;--muted:#48616c;--sea:#09655e;--line:#d6e0da;--paper:#f7f8f3}
+html{scroll-padding-top:1rem}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.85 "Yu Gothic UI","Meiryo",sans-serif;overflow-wrap:anywhere}
+main,header,footer{width:min(100% - 36px,980px);margin:auto}
+a{color:var(--sea);text-underline-offset:.23em}a:focus-visible,summary:focus-visible{outline:3px solid #c06b25;outline-offset:4px}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:.6rem 1.1rem;flex-wrap:wrap}
+header{padding:23px 0 17px;font-size:.85rem;color:var(--muted)}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font:bold 1.28rem/1.15 system-ui;letter-spacing:.06em}
+.hero{display:grid;grid-template-columns:1.2fr 1fr;align-items:center;gap:22px;padding:clamp(20px,4.5vw,46px);background:#123743;color:#fff;border-radius:20px}
+.eyebrow{font:700 .76rem/1.5 system-ui;letter-spacing:.13em;color:#94dfca}
+h1{font-size:clamp(1.66rem,3.6vw,2.45rem);line-height:1.4;margin:12px 0;letter-spacing:.02em}
+p{margin:.5rem 0}.hero p{color:#d4e8e5;font-size:.94rem}
+figure{margin:0;background:#0a2832;border:1px solid #40636b;border-radius:12px;padding:19px;font-size:.92rem}
+figcaption{font-size:.8rem;color:#a8c9cd}
+.sample{border-left:3px solid #edbf73;padding-left:13px;margin:15px 0 3px}
+.sample b{color:#9fe5c8;display:block;font-size:1.12rem}
+nav{justify-content:flex-start;padding:18px 3px;border-bottom:1px solid var(--line);font-size:.95rem}
+section{margin:40px 0}
+h2{display:flex;align-items:center;gap:12px;line-height:1.5;font-size:clamp(1.23rem,3.5vw,1.55rem);margin:0 0 18px}
+h2 span{color:var(--sea);font:700 1rem/1.2 system-ui;border-bottom:3px solid #7bbbaa;padding:.35rem 0}
+h3{margin:1.2rem 0 .25rem;font-size:1.08rem}
+ol,ul{margin:.5em 0;padding-left:1.65rem}
+li{margin:.48em 0}li::marker{color:var(--sea);font-weight:bold}
+.note{padding:13px 18px;background:#e4f2ec;border-radius:9px;color:#194c43;margin:16px 0}
+.warn{background:#fff0d9;color:#6d4312}
+details{background:white;border:1px solid var(--line);border-radius:12px;padding:0 19px;margin:10px 0}
+summary{padding:14px 0;cursor:pointer;font-weight:bold;color:var(--sea)}
+details[open]{padding-bottom:12px}
+details[open] summary{border-bottom:1px solid var(--line);margin-bottom:10px}
+kbd,code{font: .93em/1.65 Consolas,monospace;border-radius:5px;background:#e7edea;padding:2px 5px}
+kbd{white-space:nowrap;border:1px solid #becfc9;border-bottom-width:2px;background:white;color:var(--ink)}
+dl{display:grid;grid-template-columns:minmax(10em,31%) 1fr;gap:0;margin:12px 0}
+dt,dd{margin:0;padding:13px 8px;border-bottom:1px solid var(--line)}dt{font-weight:bold}
+footer{border-top:1px solid var(--line);font-size:.86rem;color:var(--muted);padding:20px 0 42px}
+@media(max-width:720px){.hero,dl{grid-template-columns:1fr}dt{border:0;padding-bottom:0}dd{padding-top:5px}section{margin:30px 0}nav{gap:.3rem .95rem}body{font-size:15px}}
+@media print{body{background:white;font-size:10pt}nav,footer a{display:none}.hero,figure{border:1px solid #aaa;background:white;padding:12px}.hero,.hero *{color:black!important}details,dl>*,li,figure{break-inside:avoid}h2,h3,summary{break-after:avoid}section{margin:18px 0}details:not([open])>*{display:block}details::details-content{content-visibility:visible}}
+</style>
+</head>
+<body id="top">
+<header><div class="brand"><svg width="34" height="32" viewBox="0 0 36 34" aria-hidden="true"><path fill="#08736c" d="M2 3h25v18H12l-8 7v-7H2z"/><path fill="#e7ac50" d="M15 13h19v14h-3v6l-7-6h-9z"/><path stroke="white" stroke-width="2" d="M7 9h14M7 14h5M19 19h11M19 23h6"/></svg>CACT</div><span>Windows 11（64ビット） · 使い方ガイド</span></header>
+<main>
+<div class="hero">
+<div><div class="eyebrow">CODEX ANIMA CHAT TRANSLATOR</div>
+<h1>チャットを日本語で読む。<br>日本語で書いて、届ける。</h1>
+<p>ゲーム画面に訳文を重ねて表示します。返信は、内容を確認してから自分で送信できます。</p></div>
+<figure><figcaption>表示例　·　全体チャット</figcaption><div class="sample" lang="en">The north gate is open.<br>Bring two blue flags.<b lang="ja">北門が開いたよ。<br>青い旗を2本持ってきて。</b></div></figure>
+</div>
+<nav aria-label="目次"><a href="#start">はじめに</a><a href="#ai">翻訳の準備</a><a href="#read">ゲームで読む</a><a href="#reply">返信する</a><a href="#layout">見やすくする</a><a href="#help">困ったとき</a></nav>
+<section id="start">
+<h2><span>01</span>まずはデモで試してみよう</h2>
+<ol>
+<li>ダウンロードした <strong>CACT-Windows-x64-Setup.exe</strong> を開き、画面に沿ってインストールします。デスクトップにアイコンを置きたい方は、途中でチェックを入れます。</li>
+<li>Windows のスタートメニューで <strong>CACT デモ</strong> を開きます。ゲームの起動や受信用ソフトのインストールはまだ必要ありません。</li>
+<li>設定画面で<strong>「翻訳サービス連携」</strong>を押し、下の手順で使いたいサービスを1つ選びます。</li>
+<li>連携画面を閉じ、設定の<strong>「合成メッセージを追加」</strong>を押します。北門と青い旗についての例文が表示されます。日本語訳が出たら準備完了です。</li>
+</ol>
+<p class="note">後でもう一度この説明書を読むには、スタートメニューから <strong>CACT 使い方</strong> を開きます。外部サイトへのリンク以外はオフラインでも読めます。</p>
+</section>
+<section id="ai">
+<h2><span>02</span>翻訳に使うサービスを選ぶ</h2>
+<p>見出しを押すと手順が開きます。使うサービスのアカウントや利用状況によっては、料金や利用上限があります。</p>
+<details open><summary>ChatGPT のアカウントで試す</summary>
+<ol><li>「ChatGPT」→「ChatGPTで続ける」を押します。</li>
+<li>ブラウザーで使いたいアカウントを選び、ログインします。開かないときは「既定のブラウザーで開く」を押します。</li>
+<li>CACT に戻り、「接続テスト」を押して、テスト文の訳が表示されることを確認します。</li></ol>
+<p>アカウントによっては連携を許可できないことがあります。ログインできても翻訳できない場合は、別のサービスを選べます。</p></details>
+<details><summary>Google の Gemini API キーを使う</summary>
+<ol><li>「Gemini API」を選択します。「キー発行ページ」から <a href="https://aistudio.google.com/apikey">Google AI Studio</a> を開いてキーを取得します。</li>
+<li>キーを CACT に貼り付けます。自分の PC で次回も使う場合だけ「OSの保護機能で保存し、次回も使う」を選びます。</li>
+<li>「Geminiを使用」→「接続テスト」を押します。利用上限が表示された場合は Google 側の利用状況を確認します。</li></ol>
+<p>キーは他の人に見せないでください。保存をやめるには「連携解除・キー削除」または「保存キーを削除」を押します。</p></details>
+<details><summary>自分の PC で翻訳する（ローカルLLM）</summary>
+<p>AI 本体とモデルは別途必要です。クラウドに本文を送りたくない方に向いています。</p>
+<ol><li><a href="https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md">llama.cpp</a> を導入した場合は、スタートメニューの「CACT ローカルAI起動」を開きます。初回は約1.35 GB のモデルをダウンロードします。使用中は黒い画面を開いたままにします。</li>
+<li>「ローカルLLM」で「llama.cpp」を選び、モデル名 <code>hy-mt3</code>、ポート <code>18080</code> を確認します。すでに Strata や Ollama を使っている方は、そのソフトを起動し、対応するエンジン、モデル名、ポートを選びます。</li>
+<li>「ローカル専用に切替」→「接続テスト」を押します。クラウドの設定に戻すには「通常モードに戻す」を押します。</li></ol>
+<p>ローカル専用の間は、サーバーが止まってもクラウドには切り替わりません。付属の起動用画面は <kbd>Ctrl</kbd> + <kbd>C</kbd> で停止できます。</p></details>
+<p class="note warn"><strong>送信される内容を確認しましょう。</strong> クラウドを選ぶと、翻訳が必要な新着の公開チャットや翻訳を依頼した下書きが選択先へ送られます。ChatGPT の「PT・ギルド・ささやきもChatGPTへ送って翻訳」は初期状態でオフです。個人情報やパスワードは入力しないでください。</p>
+</section>
+<section id="read">
+<h2><span>03</span>ゲームのチャットを日本語で読む</h2>
+<ol>
+<li>デモの設定画面で<strong>「アプリを終了」</strong>を押します。</li>
+<li>ゲームのチャットを受け取るには、通信を読み取るソフト <strong>Npcap</strong> が必要です。未導入の場合は <a href="https://npcap.com/#download">Npcap 公式サイト</a> から Windows 用のインストーラを選んで導入します。CACT には含まれていません。インストール時に Windows の管理者確認が表示されることがあります。</li>
+<li>ゲームの利用規約を確認したうえで Codex Anima を1つだけ開き、キャラクターが操作できる画面まで進みます。</li>
+<li>スタートメニューで <strong>CACT</strong> を開きます。設定画面に「ゲームのチャットを受信しています。」と出たら、新しい公開チャットを待ちます。</li>
+</ol>
+<p>画面に重なった翻訳欄を「オーバーレイ」と呼びます。「移動」をドラッグして、ゲームのチャット欄の近くに置きましょう。</p>
+<h3>全体・叫ぶ・一般の読み方</h3>
+<p><strong>全体・叫ぶ</strong>は Npcap で受信します。<strong>一般</strong>は設定で「一般の範囲を選ぶ」を押し、ゲーム画面で［一般］の見出しから本文の右端まで囲みます。ゲームが前面にある間、［一般］の付いた行だけを自動で読み取ります。翻訳欄は選んだ範囲の外に移してください。</p>
+<p>範囲は起動するたびに選びます。読み取りを止めるには設定の「一般の読み取りを停止」を押します。別のウィンドウが重なっていたり、文字が小さかったりすると、認識に失敗することがあります。</p>
+<h3>中央の運営告知やシステム欄の外国語を読む</h3>
+<p>日本語の告知はそのまま読めます。外国語のときだけ「運営告知の範囲を選ぶ」で本文を囲んでください。右クリックでキャンセルできます。読み取った文字を確認し、無関係な行や名前を消して「この本文を翻訳」を押すと、「運営アナウンス」に表示します。不要なら「破棄」を押してください。</p>
+<p class="note">画面の読み取りは PC 内で行います。クラウド翻訳の場合、一般チャットは自動で、告知は確認後に本文を送ります。読み取り用の画像は保存しません。</p>
+</section>
+<section id="reply">
+<h2><span>04</span>日本語から英語・韓国語で返信する</h2>
+<h3>自分の話し方を選ぶ</h3>
+<p>初期設定は<strong>「ラフなゲーマー」</strong>です。「了解、今向かう」なら英語で <span lang="en">Got it, on my way!</span> のように、短く親しみやすい言い方を目指します。毎回決まった挨拶を付ける設定ではありません。</p>
+<ol>
+<li>設定の<strong>「送信用の話し方」</strong>を開き、見出しに使いたい AI の名前が出ているか確認します。</li>
+<li>「雰囲気」で「原文に合わせる」「丁寧」「元気」「ノリ良く（Yo! bro!）」などを選びます。「話し方」は指定なし、男性的、女性的、中性的から選べます。</li>
+<li>一人称や代名詞を決めたい場合は「自分で指定（トランスなど）」を選びます。追加の指定には、たとえば「英語の代名詞は they/them。絵文字は使わない」と書けます。</li>
+<li>「保存して適用」を押すと、次の送信用翻訳から反映されます。元に戻すには「初期値に戻す」→「保存して適用」を押します。</li>
+</ol>
+<p class="note">設定は AI ごとに PC に保存します。追加の指定は送信用の翻訳を頼むたびにその AI に渡るので、個人情報や秘密は書かないでください。受信した会話の訳し方には影響しません。表現は AI や言語によって変わります。</p>
+<h3>ゲームの入力欄に貼り付ける</h3>
+<ol>
+<li>ゲームで宛先を選び、空のチャット入力欄を開きます。ゲーム画面が手前にある状態で <kbd>Ctrl</kbd> + <kbd>Enter</kbd> を押します。</li>
+<li>CACT の「翻訳先」を選び、日本語で入力します。たとえば「今から向かいます」。</li>
+<li>日本語の変換を確定してから、もう一度 <kbd>Enter</kbd> を押します。表示された訳文を確認します。</li>
+<li><kbd>Ctrl</kbd> + <kbd>Enter</kbd> でゲームの入力欄に貼り付けます。取り消したいときは貼り付ける前に <kbd>Esc</kbd> を押します。</li>
+</ol>
+<p class="note"><strong>ここではまだ送信されません。</strong> ゲーム側で宛先・内容・数字を確認し、自分で送信してください。</p>
+<h3>コピーだけしたいとき</h3>
+<p>操作バーの「送信用翻訳」か、ゲーム画面で <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F8</kbd> を押します。訳を確認して「コピーして閉じる」を選び、貼り付けたい場所で <kbd>Ctrl</kbd> + <kbd>V</kbd> を押します。</p>
+</section>
+<section id="layout">
+<h2><span>05</span>自分に合う表示にする</h2>
+<dl>
+<dt>過去の発言を読む</dt><dd>「履歴」を押してスクロールします。新しい発言を追うには「通常表示」に戻します。</dd>
+<dt>位置とサイズを変える</dt><dd>設定で「オーバーレイの位置・サイズを編集」を選びます。調整後は設定を最小化します。入力中は <kbd>F2</kbd> → 矢印キー → <kbd>Enter</kbd> でも位置を変えられます。</dd>
+<dt>文字を大きくする</dt><dd>設定の「表示」で、原文と訳文の文字サイズを別々に調整できます。「原文を表示」で訳と原文を見比べられます。</dd>
+<dt>背景を透明にする</dt><dd>「背景の不透明度」を左端の 0% にします。文字と操作ボタンは残ります。読みにくい場合は少し右に戻します。</dd>
+<dt>見たい会話だけに絞る</dt><dd>「チャンネル」で表示したい項目を選びます。表示の設定と AI への送信許可は別々です。</dd>
+</dl>
+</section>
+<section id="help">
+<h2><span>06</span>困ったとき</h2>
+<details><summary>ゲームを開いても発言が出てこない</summary>
+<p>「CACT デモ」を終了し、「CACT」を起動してください。「ゲーム画面を待っています」と出るときはゲームが1つだけ開いているか確認します。受信後も空なら「チャンネル」と「通常表示」を確認し、新しい発言を待ちます。</p></details>
+<details><summary>Npcap の案内や「受信を開始できません」が出る</summary>
+<p>Npcap をインストールした後は CACT を起動し直します。解決しない場合は、ゲームへの接続と Npcap の利用権限を確認してください。管理者専用に設定された PC では管理者にご相談ください。</p></details>
+<details><summary>原文だけで、日本語訳が出ない</summary>
+<p>「翻訳サービス連携」で選択中のサービスを確認し、「接続テスト」をやり直します。ローカル専用ならサーバーを起動してください。失敗時は原文が残ります。復旧後は新着の公開チャットで確認します。</p></details>
+<details><summary>ChatGPT へのログインで止まる</summary>
+<p>古いログイン画面を閉じ、CACT で新しいリンクを開いてください。ワークスペースのエラーが出たら、登録したアカウントと利用先を確認し、必要なら「キャンセル」→「別のアカウントで連携」を選びます。</p>
+<p>問い合わせにはエラーコードと発生時の操作だけを伝え、会話、認証リンク、キーや認証コードは送らないでください。</p></details>
+<details><summary>キーを押しても開かない・貼り付けられない</summary>
+<p>ゲーム画面をクリックしてから試します。操作バーの「送信用翻訳」から手動でコピーする方法も使えます。貼り付ける前にゲームの入力欄が空か確認してください。</p></details>
+<details><summary>更新・アンインストールしたい</summary>
+<p>設定から「アプリを終了」を選びます。更新時は新しいインストーラを同じ場所に実行します。削除する場合は Windows の「設定」→「アプリ」→「インストールされているアプリ」で「Codex Anima Chat Translator」を選びます。</p>
+<p>個人設定や保存した連携情報はアプリ本体と別の場所に残ります。必要に応じて先に連携を解除してください。別途導入した Npcap や AI モデルは削除されません。</p></details>
+</section>
+</main>
+<footer><span>Codex Anima Chat Translator · Windows 開発版</span><a href="#top">先頭に戻る ↑</a></footer>
+</body>
+</html>

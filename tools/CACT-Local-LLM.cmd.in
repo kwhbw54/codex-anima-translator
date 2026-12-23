@@ -1,0 +1,19 @@
+@echo off
+setlocal
+set "server=llama-server.exe"
+where.exe /q llama-server.exe
+if errorlevel 1 (
+    where.exe /q llama.exe
+    if errorlevel 1 (
+        echo Install llama.cpp first: winget install llama.cpp
+        pause
+        exit /b 1
+    )
+    set "server=llama.exe serve"
+)
+echo CACT: Hy-MT3 1.8B, CPU only. First use downloads ~1.35 GB. Ctrl+C to stop.
+start "" /b /wait /belownormal %server% @CACT_LLAMA_ARGS@
+if errorlevel 1 (
+    pause
+    exit /b 1
+)

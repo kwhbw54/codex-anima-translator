@@ -5,7 +5,6 @@
 namespace cact {
 namespace {
 
-constexpr quint16 ChatOpcodeCandidate = 0x0277;
 constexpr qsizetype FieldLengthBytes = sizeof(quint16);
 
 OpcodeRegistry::Result decodeChatCandidate(QByteArrayView body)
@@ -72,7 +71,7 @@ OpcodeRegistry::BodyDecoder OpcodeRegistry::find(quint16 opcode) const
 OpcodeRegistry candidateOpcodes()
 {
     OpcodeRegistry registry;
-    const bool registered = registry.registerDecoder(ChatOpcodeCandidate, decodeChatCandidate);
+    const bool registered = registry.registerDecoder(NamedChatCandidateOpcode, decodeChatCandidate);
     Q_ASSERT(registered);
     Q_UNUSED(registered);
     return registry;

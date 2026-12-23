@@ -16,12 +16,13 @@ public:
 
     // Takes ownership of the exclusive read end of the pipe on success.
     [[nodiscard]] bool start(int readFd);
+    // A dedicated capture process can provide the same framed chat lines via QProcess.
+    [[nodiscard]] bool feedPublicChatLines(QByteArrayView bytes);
 
 private:
     void readReady();
     void stop();
     void report(ReceiveDiagnostic issue);
-    [[nodiscard]] bool feedPublicChatLines(QByteArrayView bytes);
     void deliverPublicChatLine();
 
     std::optional<ReceiveAdapter> adapter_ = std::nullopt;

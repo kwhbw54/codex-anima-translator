@@ -20,7 +20,17 @@ enum class ChatChannel {
 };
 
 enum class MessageKind { Unknown, Chat, Notification, Announcement, Mail };
-enum class MessageOrigin { Unverified, Server, Client, Synthetic };
+enum class MessageOrigin { Unverified, Server, Client, Synthetic, PublicScreen };
+
+[[nodiscard]] constexpr bool isPublicChatChannel(ChatChannel channel)
+{
+    return channel == ChatChannel::Normal || channel == ChatChannel::Shout || channel == ChatChannel::World;
+}
+
+[[nodiscard]] constexpr bool isTranslatableChatChannel(ChatChannel channel, MessageOrigin origin)
+{
+    return isPublicChatChannel(channel) || (channel == ChatChannel::Party && origin == MessageOrigin::Server);
+}
 
 struct ChatEvent {
     QString sender;

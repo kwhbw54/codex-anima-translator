@@ -1,0 +1,47 @@
+name: CACT prerelease
+
+on:
+  push:
+    tags: ['v0.1.0rc']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    uses: ./.github/workflows/linux.yml
+  windows:
+    uses: ./.github/workflows/windows.yml
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the tagged commit and collect only this run's tested files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")"
+          gh run download "$GITHUB_RUN_ID" -n linux-release -D dist
+          gh run download "$GITHUB_RUN_ID" -n windows-release -D dist
+          cmp doc/index.html dist/CACT-Windows-Guide.html
+          cd dist
+          test -s CACT-Windows-x64-Setup.exe
+          gzip -t CACT-Linux-x86_64.tgz
+          sha256sum CACT-Windows-x64-Setup.exe CACT-Windows-Guide.html CACT-Linux-x86_64.tgz > SHA256SUMS.txt
+      - name: Publish the release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
+            --title "CACT $GITHUB_REF_NAME" --notes-file doc/release-v0.1.0rc.md \
+            dist/CACT-Windows-x64-Setup.exe dist/CACT-Windows-Guide.html \
+            dist/CACT-Linux-x86_64.tgz dist/SHA256SUMS.txt

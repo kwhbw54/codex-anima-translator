@@ -9,6 +9,8 @@
 
 namespace cact {
 
+inline constexpr quint16 NamedChatCandidateOpcode = 0x0277;
+
 enum class DecodeIssue {
     UnknownOpcode,
     BodyTooLarge,
@@ -17,6 +19,8 @@ enum class DecodeIssue {
     TrailingBytes,
     InvalidUtf8,
     TruncatedFrame,
+    InvalidChatText,
+    UnverifiedChatLayout,
 };
 
 class OpcodeRegistry {
@@ -27,6 +31,7 @@ public:
 
     [[nodiscard]] bool registerDecoder(quint16 opcode, BodyDecoder decoder);
     [[nodiscard]] Result decode(quint16 opcode, QByteArrayView body) const;
+    [[nodiscard]] bool isEmpty() const { return size_ == 0; }
 
 private:
     struct Entry {

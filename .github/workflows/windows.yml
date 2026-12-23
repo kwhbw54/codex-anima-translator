@@ -1,0 +1,137 @@
+name: Windows build and tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'dev/**'
+      - 'fix/**'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2.32.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-tesseract-ocr
+            mingw-w64-ucrt-x86_64-tesseract-data-jpn
+            mingw-w64-ucrt-x86_64-tesseract-data-eng
+            mingw-w64-ucrt-x86_64-tesseract-data-kor
+            mingw-w64-ucrt-x86_64-tesseract-data-chi_tra
+
+      - name: Prepare the Npcap SDK headers
+        shell: pwsh
+        run: |
+          $sdkArchive = Join-Path $env:RUNNER_TEMP 'npcap-sdk-1.17.zip'
+          Invoke-WebRequest 'https://npcap.com/dist/npcap-sdk-1.17.zip' -OutFile $sdkArchive
+          $expectedHash = 'ab7e1a6cb8d07427e0071ec11be380bd9d2bb19ae6ab3f5ede0698c301638258'
+          if ((Get-FileHash -Algorithm SHA256 $sdkArchive).Hash -ne $expectedHash) {
+            throw 'Npcap SDK checksum mismatch'
+          }
+          Expand-Archive -Path $sdkArchive -DestinationPath 'build/npcap-sdk'
+
+      - name: Configure and build CACT
+        shell: msys2 {0}
+        run: |
+          sdk_include=$(cygpath -m "$PWD/build/npcap-sdk/Include")
+          cmake -S . -B build/windows -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DCACT_BUILD_CHATGPT_PROTOTYPE=ON \
+            -DCACT_BUNDLE_WINDOWS_AUTH=ON \
+            "-DCACT_NPCAP_INCLUDE_DIR:PATH=$sdk_include"
+          cmake --build build/windows --parallel 4
+
+      - name: Test the bundled ChatGPT helper, Windows storage and Qt sign-in
+        shell: msys2 {0}
+        run: |
+          ctest --test-dir build/windows -R '^cact-openai-connection$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -R '^cact-windows-auth-runtime$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -R '^cact-windows-auth$' --output-on-failure --no-tests=error
+
+      - name: Test Qt transparency and desktop composition on Windows
+        shell: msys2 {0}
+        run: |
+          CACT_TEST_DESKTOP_COMPOSITION=1 ctest --test-dir build/windows \
+            -R '^cact-windows-transparency$' --verbose --no-tests=error
+
+      - name: Test the toolbar, shortcuts, translation and receive
+        shell: msys2 {0}
+        run: |
+          ctest --test-dir build/windows -R '^cact-overlay-controls$' --output-on-failure --no-tests=error
+          ctest --test-dir build/windows -E '^cact-(openai-connection|windows-auth(-runtime)?|overlay-controls|windows-transparency)$' --output-on-failure --no-tests=error
+
+      - name: Stage the application, Qt, MinGW runtime and offline guide
+        shell: msys2 {0}
+        run: bash tools/stage-windows.sh build/windows build/CACT
+
+      - name: Build the Japanese per-user installer
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $compiler = Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup checksum mismatch'
+          }
+          $process = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$compiler`""
+          if ($process.ExitCode -ne 0) { throw 'Failed to install Inno Setup' }
+          $revision = $env:GITHUB_SHA.Substring(0, 12)
+          if ($env:GITHUB_REF -eq 'refs/tags/v0.1.0rc') { $revision = 'v0.1.0rc' }
+          & "$compiler\ISCC.exe" "/DRevision=$revision" "/DPayload=$PWD\build\CACT" "/O$PWD\build" packaging/windows/CACT.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to compile installer' }
+          Copy-Item doc/index.html build/CACT-Windows-Guide.html
+
+      - name: Install, test without the build environment and uninstall
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tests/windows_installer.ps1 -Installer "$PWD\build\CACT-Windows-x64-Setup.exe"
+
+      - name: Upload Windows installer
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/CACT-Windows-x64-Setup.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload the standalone guide
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/CACT-Windows-Guide.html
+          archive: false
+          if-no-files-found: error
+
+      - name: Stage the tested Windows release
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release
+          path: |
+            build/CACT-Windows-x64-Setup.exe
+            build/CACT-Windows-Guide.html
+          if-no-files-found: error

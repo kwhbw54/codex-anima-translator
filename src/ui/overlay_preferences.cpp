@@ -270,6 +270,7 @@ void OverlayPreferences::setEditing(bool value)
 {
     if (value) {
         setMoving(false);
+        setHistoryMode(false);
     }
     change(editing_, value, &OverlayPreferences::editingChanged);
 }
@@ -278,8 +279,18 @@ void OverlayPreferences::setMoving(bool value)
 {
     if (value) {
         setEditing(false);
+        setHistoryMode(false);
     }
     change(moving_, value, &OverlayPreferences::movingChanged);
+}
+
+void OverlayPreferences::setHistoryMode(bool value)
+{
+    if (value) {
+        setEditing(false);
+        setMoving(false);
+    }
+    change(historyMode_, value, &OverlayPreferences::historyModeChanged);
 }
 
 void OverlayPreferences::setChannelVisible(int channel, bool visible)

@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+if command -v llama-server >/dev/null 2>&1; then
+    set -- llama-server
+elif command -v llama >/dev/null 2>&1; then
+    set -- llama serve
+else
+    echo 'Install llama.cpp first: https://github.com/ggml-org/llama.cpp/releases' >&2
+    exit 1
+fi
+echo 'CACT: Hy-MT3 1.8B, CPU only. First use downloads ~1.35 GB. Ctrl+C to stop.'
+exec nice -n 10 "$@" @CACT_LLAMA_ARGS@

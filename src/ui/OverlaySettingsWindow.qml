@@ -10,6 +10,7 @@ ApplicationWindow {
 
     required property var preferences
     required property var windowManager
+    required property var outgoingStyle
     required property int windowNumber
     required property bool syntheticInput
     readonly property var fontOptions: [qsTr("システム既定")].concat(Qt.fontFamilies())
@@ -26,24 +27,30 @@ ApplicationWindow {
         root.showMinimized()
     }
 
-    ColorDialog {
-        id: channelColor
-        property int channel: 0
+    component ColorButton: Button {
+        id: button
+        required property color currentColor
+        required property string dialogTitle
 
-        title: qsTr("%1の色").arg(root.preferences.channels[channel].label)
-        onAccepted: root.preferences.setChannelColor(channel, selectedColor)
+        signal colorSelected(color value)
+
+        onClicked: {
+            colorPicker.targetButton = button
+            colorPicker.title = dialogTitle
+            colorPicker.selectedColor = currentColor
+            colorPicker.open()
+        }
     }
 
     ColorDialog {
-        id: textColor
-        property bool translation: false
+        id: colorPicker
 
-        title: translation ? qsTr("訳文の文字色") : qsTr("原文の文字色")
+        objectName: "overlayColorPicker"
+        property ColorButton targetButton
+        options: ColorDialog.DontUseNativeDialog
         onAccepted: {
-            if (translation)
-                root.preferences.translationColor = selectedColor
-            else
-                root.preferences.originalColor = selectedColor
+            if (targetButton)
+                targetButton.colorSelected(selectedColor)
         }
     }
 
@@ -62,6 +69,109 @@ ApplicationWindow {
                 objectName: "moveOverlay"
                 text: qsTr("ドラッグで移動")
                 onClicked: root.windowManager.beginMove(root.windowNumber)
+            }
+
+            Button {
+                objectName: "openOutgoingFromSettings"
+                text: qsTr("送信用翻訳を開く")
+                visible: root.windowManager.canTranslateOutgoing && !root.windowManager.hasOverlayControls
+                onClicked: root.windowManager.toggleComposer(root.windowNumber)
+            }
+
+            Button {
+                objectName: "openAiConnectionSettings"
+                text: qsTr("翻訳サービス連携")
+                visible: root.windowManager.canConfigureOpenAi
+                onClicked: root.windowManager.showOpenAiConnection()
+            }
+
+            Button {
+                id: editStyle
+                objectName: "editOutgoingStyle"
+                visible: !!root.outgoingStyle
+                checkable: true
+                text: checked ? qsTr("送信用の話し方を閉じる") : qsTr("送信用の話し方")
+            }
+
+            Loader {
+                Layout.fillWidth: true
+                active: editStyle.checked && !!root.outgoingStyle
+                visible: active
+                sourceComponent: OutgoingStylePanel { profile: root.outgoingStyle }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: root.windowManager.receiveStatus
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+
+            Loader {
+                Layout.fillWidth: true
+                active: !!root.windowManager.screenReader
+                visible: active
+                sourceComponent: ColumnLayout {
+                    id: ocr
+                    readonly property var reader: root.windowManager.screenReader
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("一般は［一般］の行を自動翻訳します。告知は読み取った後に本文を確認できます。クラウド利用時は翻訳する本文を送信します。")
+                    }
+                    RowLayout {
+                        Button {
+                            objectName: "selectGeneralArea"
+                            text: ocr.reader.reading ? qsTr("一般の読み取りを停止") : qsTr("一般の範囲を選ぶ")
+                            onClicked: ocr.reader.reading ? ocr.reader.stop() : ocr.reader.selectArea(root, true)
+                        }
+                        Button {
+                            objectName: "selectNoticeArea"
+                            text: qsTr("運営告知の範囲を選ぶ")
+                            onClicked: ocr.reader.selectArea(root, false)
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: ocr.reader.status
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 98
+                        visible: ocr.reader.preview.length > 0
+                        TextArea {
+                            id: notice
+                            objectName: "noticePreview"
+                            text: ocr.reader.preview
+                            textFormat: Text.PlainText
+                            wrapMode: TextEdit.Wrap
+                            selectByMouse: true
+                        }
+                    }
+                    RowLayout {
+                        visible: ocr.reader.preview.length > 0
+                        Button {
+                            text: qsTr("この本文を翻訳")
+                            enabled: notice.text.trim().length > 0
+                            onClicked: ocr.reader.translateNotice(notice.text)
+                        }
+                        Button {
+                            text: qsTr("破棄")
+                            onClicked: ocr.reader.discardPreview()
+                        }
+                    }
+                }
+            }
+
+            CheckBox {
+                objectName: "historyModeSetting"
+                text: qsTr("履歴モード")
+                checked: root.preferences.historyMode
+                onToggled: root.preferences.historyMode = checked
             }
 
             CheckBox {
@@ -102,6 +212,7 @@ ApplicationWindow {
                     rowSpacing: 4
 
                     Repeater {
+                        objectName: "channelRows"
                         model: root.preferences.channels
 
                         delegate: RowLayout {
@@ -116,15 +227,14 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 onToggled: root.preferences.setChannelVisible(channelRow.index, checked)
                             }
-                            Button {
-                                text: channelRow.modelData.color.toString()
+                            ColorButton {
+                                objectName: "channelColorButton"
+                                currentColor: channelRow.modelData.color
+                                dialogTitle: qsTr("%1の色").arg(channelRow.modelData.label)
+                                text: currentColor.toString()
                                 Layout.preferredWidth: 76
-                                Accessible.name: qsTr("%1の色").arg(channelRow.modelData.label)
-                                onClicked: {
-                                    channelColor.channel = channelRow.index
-                                    channelColor.selectedColor = channelRow.modelData.color
-                                    channelColor.open()
-                                }
+                                Accessible.name: dialogTitle
+                                onColorSelected: value => root.preferences.setChannelColor(channelRow.index, value)
                             }
                         }
                     }
@@ -150,19 +260,25 @@ ApplicationWindow {
                         onToggled: root.preferences.autoFollow = checked
                     }
                     Label {
-                        text: qsTr("背景の不透明度")
+                        text: opacitySlider.value === 0 ? qsTr("背景の不透明度  0%（透明）")
+                            : qsTr("背景の不透明度  %1%").arg(Math.round(opacitySlider.value * 100))
                     }
                     Slider {
+                        id: opacitySlider
+                        objectName: "overlayBackgroundOpacity"
                         from: 0.0
                         to: 1.0
                         stepSize: 0.05
+                        snapMode: Slider.SnapAlways
                         value: root.preferences.backgroundOpacity
                         Accessible.name: qsTr("背景の不透明度")
                         Layout.fillWidth: true
                         onMoved: root.preferences.backgroundOpacity = value
                     }
                     CheckBox {
+                        objectName: "messageBackgroundSetting"
                         text: qsTr("メッセージごとの背景を表示")
+                        enabled: opacitySlider.value > 0
                         checked: root.preferences.messageBackground
                         Layout.columnSpan: 2
                         onToggled: root.preferences.messageBackground = checked
@@ -199,21 +315,19 @@ ApplicationWindow {
                         Accessible.name: qsTr("訳文の文字サイズ (px)")
                         onValueModified: root.preferences.translationFontSize = value
                     }
-                    Button {
-                        text: qsTr("原文の色 %1").arg(root.preferences.originalColor.toString())
-                        onClicked: {
-                            textColor.translation = false
-                            textColor.selectedColor = root.preferences.originalColor
-                            textColor.open()
-                        }
+                    ColorButton {
+                        objectName: "originalColorButton"
+                        currentColor: root.preferences.originalColor
+                        dialogTitle: qsTr("原文の文字色")
+                        text: qsTr("原文の色 %1").arg(currentColor.toString())
+                        onColorSelected: value => root.preferences.originalColor = value
                     }
-                    Button {
-                        text: qsTr("訳文の色 %1").arg(root.preferences.translationColor.toString())
-                        onClicked: {
-                            textColor.translation = true
-                            textColor.selectedColor = root.preferences.translationColor
-                            textColor.open()
-                        }
+                    ColorButton {
+                        objectName: "translationColorButton"
+                        currentColor: root.preferences.translationColor
+                        dialogTitle: qsTr("訳文の文字色")
+                        text: qsTr("訳文の色 %1").arg(currentColor.toString())
+                        onColorSelected: value => root.preferences.translationColor = value
                     }
                 }
             }
