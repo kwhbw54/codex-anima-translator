@@ -55,6 +55,9 @@ private slots:
     void rejectsChineseRepliesForJapaneseChat()
     {
         const auto source = QStringLiteral("성문 앞에서 기다릴게요.");
+        const auto echoed = QStringLiteral("北門 앞에서 기다릴게요.");
+        QVERIFY(translationVerificationFailure(echoed, Language::Korean, echoed, true));
+        QVERIFY(translationVerificationFailure(source, Language::Korean, QStringLiteral("   "), true));
         const auto simplified = QStringLiteral("我进过城了，在城门口等你。");
         const auto traditional = QStringLiteral("我會在這裡等你。");
         for (const auto &value : {simplified, traditional, QStringLiteral("我进过那里了。"),
@@ -111,87 +114,46 @@ private slots:
         QCOMPARE(rows.last().translation, QStringLiteral("北門集合"));
     }
 
-    void koreanOpenRecruitmentWithDifficultyAndLastPlayer()
+    void modelOwnsRecruitmentAndSavedText()
     {
-        const auto source = QStringLiteral("/all 영웅의무덤 갈 아무나 [쉬움] 마지막 한분!");
-        const auto expected = QStringLiteral("英雄（イージー）、誰でも参加可、あと1人募集");
-        ChatHistory history;
-        Recorder local, fallback;
-        ChatTranslation chat(history, local, nullptr, &fallback);
-        QVERIFY(chat.appendReceivedChat(message(source)));
-        QCOMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
-        QVERIFY(local.messages.isEmpty());
-        QVERIFY(fallback.messages.isEmpty());
-        QCOMPARE(translateGameChat(u"영웅의 무덤 가실 분 아무나 [ 쉬움 ] 마지막 한 분", nullptr), expected);
-        QCOMPARE(translateGameChat(u"영던 쉬움 아무나 마지막 1명", nullptr), expected);
-        const auto gathering = QStringLiteral("영웅의 무덤 갈 아무나 [ 쉬움 ] 마지막 한 분 미션 받고 모이는중");
-        QVERIFY(chat.appendReceivedChat(message(gathering)));
-        QCOMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(),
-                 expected + QStringLiteral("。ミッションを受けて集合中"));
-        QVERIFY(local.messages.isEmpty());
-        QVERIFY(fallback.messages.isEmpty());
-        QCOMPARE(translateGameChat(u"영던 아무나 [쉬움] 마지막 한분 모이는 중", nullptr),
-                 expected + QStringLiteral("。集合中"));
-        QCOMPARE(translateGameChat(u"맹독 가실 아무나 마지막 두분 (4/6)", nullptr),
-                 QStringLiteral("猛毒、誰でも参加可、あと2人募集（4/6人）"));
-        QVERIFY(translateGameChat(u"어영 가실 아무나 [쉬움] 마지막 한분", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"영던 가실 아무나 [쉬움] 마지막 두분 5/6", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"영던 가실 아무나 [쉬움] 마지막 1분 뒤에 출발", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"영던 가실 아무나 [쉬움 마지막 한분", nullptr).isEmpty());
-    }
-
-    void koreanDungeonRunsKeepPurposeDifficultyAndCounts()
-    {
-        ChatHistory history;
-        Recorder local, fallback;
-        ChatTranslation chat(history, local, nullptr, &fallback);
-        const auto normal = QStringLiteral("/all 일반맹독 넷피벌러 3판 가실 분");
-        const auto quick = QStringLiteral("넷피 벌로 비셔스 후닥 가실 분~3/6");
-        QVERIFY(chat.appendReceivedChat(message(normal)));
-        QVERIFY(chat.appendReceivedChat(message(quick)));
-        QVERIFY(local.messages.isEmpty());
-        QVERIFY(fallback.messages.isEmpty());
-        const auto first = QStringLiteral("Neffy稼ぎに猛毒ノーマル3周、行く人いる？");
-        const auto second = QStringLiteral("Neffy稼ぎにビシャス邸宅（VM）、サクッと行く人いる？（3/6人）");
-        QCOMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), first);
-        QCOMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(), second);
-        QCOMPARE(translateGameChat(normal, nullptr, u"古い募集訳"), first);
-        QCOMPARE(translateGameChat(u"넷피벌러 비셔스 후딱 갈분 (3/6)", nullptr), second);
-        QCOMPARE(translateGameChat(u"일반 맹독넷피 벌러 3 판 가실분", nullptr), first);
-        QCOMPARE(translateGameChat(u"비셔스 돌분!", nullptr), QStringLiteral("ビシャス邸宅（VM）、行く人いる？"));
-        QCOMPARE(translateGameChat(u"어맹 2판 가실분", nullptr), QStringLiteral("猛毒ハード2周、行く人いる？"));
-        QVERIFY(translateGameChat(u"넷피 벌러 미확인 후닥 가실분", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"일반 어맹 넷피 벌러 3판 가실분", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"넷피 벌러 비셔스 후닥 가실분 7/6", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"맹독 넷피벌러 3판 가실분 아니에요", nullptr).isEmpty());
-    }
-
-    void englishCountedRunsTranslateIncomingAndUntranslatedHistory()
-    {
-        const auto event = message(QStringLiteral("/all Anyone up for 3 VG boss runs to farm Neffy?"));
-        const auto expected = QStringLiteral("Neffy稼ぎに猛毒のボスを3周、行く人いる？");
-        ChatHistory live;
-        Recorder local, fallback;
-        ChatTranslation chat(live, local, nullptr, &fallback);
-        QVERIFY(chat.appendReceivedChat(event));
-        QCOMPARE(live.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
-        QVERIFY(local.messages.isEmpty());
-        QVERIFY(fallback.messages.isEmpty());
         QTemporaryDir profile;
-        ChatLog log(profile.path());
-        QVERIFY(log.append(event, {}).id > 0);
+        ChatLog log(profile.path(), true);
+        ChatHistory history;
+        history.restoreChatLog(log, formatArchivedChat);
+        Recorder local, fallback;
+        ChatTranslation chat(history, local, nullptr, &fallback);
+        const QList<QPair<QString, QString>> cases{
+            {QStringLiteral("영던 가실 분 아무나 [쉬움] 마지막 한분"), QStringLiteral("英雄イージー、あと1人来ない？")},
+            {QStringLiteral("영던 가실 아무나 [쉬움] 마지막 1분 뒤에 출발"), QStringLiteral("あと1分で出発だよ")},
+            {QStringLiteral("일반 맹독넷피 벌러 3 판 가실분"), QStringLiteral("VGでNeffy稼ぎ、3周行かない？")},
+            {QStringLiteral("넷피벌러 비셔스 후딱 갈분 (3/6)"), QStringLiteral("VMでさくっと稼ごう（3/6）")},
+            {QStringLiteral("Anyone up for 4 VG boss runs to farm Neffy?"), QStringLiteral("VGのボスを4周して稼ごう！")},
+            {QStringLiteral("Bring 3 lanterns"), QStringLiteral("ランタンをお願い")},
+            {QStringLiteral("Bring 3 flags"), QStringLiteral("旗を2本お願い")},
+            {QStringLiteral("맹독 갈래요? ㅋㅋ"), QStringLiteral("VG行く？ ㅋㅋ")},
+            {QStringLiteral("add me to your party"), QStringLiteral("そっちのPT入れて！")},
+        };
+        for (const auto &[body, reply] : cases) {
+            const auto original = QStringLiteral("/all ") + body;
+            const auto index = history.rowCount();
+            QVERIFY(chat.appendReceivedChat(message(original)));
+            QCOMPARE(local.messages.size(), index + 1);
+            QCOMPARE(local.messages.last(), body);
+            const auto row = history.index(index, 0);
+            QVERIFY(row.data(ChatHistory::TranslationPendingRole).toBool());
+            emit local.finished(local.ids.last(), reply, true);
+            QCOMPARE(row.data(ChatHistory::MessageRole).toString(), original);
+            QCOMPARE(row.data(ChatHistory::TranslationRole).toString(), reply);
+            QVERIFY(!row.data(ChatHistory::TranslationFailedRole).toBool());
+            QCOMPARE(local.messages.size(), index + 1);
+            QVERIFY(fallback.messages.isEmpty());
+        }
         ChatHistory restored;
-        restored.restoreChatLog(log, [](QStringView original, QStringView saved) {
-            return translateGameChat(original, nullptr, saved);
-        });
-        QCOMPARE(restored.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
-        QVERIFY(!restored.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
-        QCOMPARE(translateGameChat(u"Anybody for 2 Venom Ground full runs? 3/6", nullptr),
-                 QStringLiteral("猛毒を通しで2周、行く人いる？（3/6人）"));
-        QCOMPARE(translateGameChat(u"anyone for 1 VG run?", nullptr), QStringLiteral("猛毒を1周、行く人いる？"));
-        QVERIFY(translateGameChat(u"Anyone for 4 VG boss runs to farm gold?", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"Anyone up for 3 unknown runs?", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"Anyone for 4 VG boss runs? 7/6", nullptr).isEmpty());
+        restored.restoreChatLog(log, formatArchivedChat);
+        QCOMPARE(restored.rowCount(), cases.size());
+        for (int i = 0; i < restored.rowCount(); ++i) {
+            QCOMPARE(restored.index(i, 0).data(ChatHistory::TranslationRole).toString(), cases.at(i).second);
+        }
     }
 
     void partyLaughterIsLocalAndRepairsHistoryDisplay()
@@ -205,10 +167,7 @@ private slots:
         const auto normal = QStringLiteral("北門で合流しよう。");
         QVERIFY(log.append(message(QStringLiteral("Meet at the north gate."), ChatChannel::Party), normal).id > 0);
         ChatHistory history;
-        history.restoreChatLog(log, [](QStringView original, QStringView saved) {
-            const auto local = translateGameChat(original, nullptr, saved);
-            return local.isEmpty() ? localizeDungeonAbbreviations(saved, original) : local;
-        });
+        history.restoreChatLog(log, formatArchivedChat);
         QCOMPARE(history.rowCount(), 2);
         QCOMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), expected);
         const auto page = history.archivePage({}, ChatLog::Direction::Older, 10, ~quint32{0});
@@ -224,8 +183,8 @@ private slots:
         QCOMPARE(log.recent(1).first().translation, QStringLiteral("ww（笑）"));
         QVERIFY(local.messages.isEmpty());
         QVERIFY(fallback.messages.isEmpty());
-        QVERIFY(translateGameChat(u"www.example.org", nullptr).isEmpty());
-        QVERIFY(translateGameChat(u"ww near the gate", nullptr).isEmpty());
+        QVERIFY(formatArchivedChat(u"www.example.org", {}).isEmpty());
+        QVERIFY(formatArchivedChat(u"ww near the gate", {}).isEmpty());
     }
 
     void rejectChatExplanationsWithoutSendingPartyChatToFallback()
@@ -261,7 +220,7 @@ private slots:
         for (auto it = rules.slang.cbegin(); it != rules.slang.cend(); ++it) {
             const auto expected = it.key() + u'（' + it->japanese + u'）';
             QCOMPARE(rules.translateSlang(it.key()), expected);
-            QCOMPARE(translateGameChat(it.key(), nullptr), expected);
+            QCOMPARE(formatArchivedChat(it.key(), {}), expected);
             for (auto reply = it->after.cbegin(); reply != it->after.cend(); ++reply) {
                 QCOMPARE(rules.slang.value(reply.key()).id, reply.key());
                 QCOMPARE(rules.translateSlang(it.key(), reply.key()), it.key() + u'（' + reply.value() + u'）');
@@ -270,10 +229,10 @@ private slots:
         for (const auto text : {u"egg", u"GGuild", u"ty for a quest", u"gg?", u"gl\nty", u"not gg"}) {
             QVERIFY(rules.translateSlang(text).isEmpty());
         }
-        QCOMPARE(translateGameChat(u" /all  Gg   Wp! ", nullptr), QStringLiteral("Gg   Wp!（おつ、ナイス！）"));
-        QCOMPARE(translateGameChat(u"Ty <3", nullptr), QStringLiteral("Ty <3（ありがとね！）"));
-        QCOMPARE(translateGameChat(u"Ic", nullptr), QStringLiteral("背徳"));
-        QCOMPARE(translateGameChat(u"I see", nullptr), QStringLiteral("I see（なるほど）"));
+        QCOMPARE(formatArchivedChat(u" /all  Gg   Wp! ", {}), QStringLiteral("Gg   Wp!（おつ、ナイス！）"));
+        QCOMPARE(formatArchivedChat(u"Ty <3", {}), QStringLiteral("Ty <3（ありがとね！）"));
+        QVERIFY(formatArchivedChat(u"Ic", {}).isEmpty());
+        QCOMPARE(formatArchivedChat(u"I see", {}), QStringLiteral("I see（なるほど）"));
     }
 
     void slangRepliesStayLocalAndInChannel()
@@ -312,8 +271,8 @@ private slots:
         say(u"ty", u"", u"SenderA", ChatChannel::Whisper);
         QVERIFY(cloud.ids.isEmpty());
         const auto reply = QStringLiteral("You too（そっちもがんば！）");
-        QCOMPARE(translateGameChat(u"You too", nullptr, reply), reply);
-        QCOMPARE(translateGameChat(u"You too", nullptr, u"You too（別の訳）"), QStringLiteral("You too（そっちもね！）"));
+        QCOMPARE(formatArchivedChat(u"You too", reply), reply);
+        QCOMPARE(formatArchivedChat(u"You too", u"You too（別の訳）"), QStringLiteral("You too（別の訳）"));
 
         RegionTranslation task(cloud, nullptr, RegionTranslation::Mode::ReviewFirst);
         task.setReviewDestination(cloud, QStringLiteral("ChatGPT"), true);
@@ -511,10 +470,10 @@ private slots:
     void sharedMmorpgContextIsForChatOnly()
     {
         using Kind = TranslationRequest::Kind;
-        const auto context = chatTranslationContext(Kind::Standard);
+        const auto context = chatTranslationContext(Kind::Outgoing);
         QVERIFY(context.contains(u"MMORPGのチャットの翻訳"));
         QVERIFY(context.contains(u"Codex Anima"));
-        QVERIFY(context.contains(u"VG boss runs"));
+        QVERIFY(!context.contains(u"VG boss runs"));
         QVERIFY(!context.contains(u"CACT 開発規約"));
         const TermDictionary dictionary;
         for (const auto kind : {Kind::Standard, Kind::KoreanChatRetry, Kind::Outgoing, Kind::Region}) {
@@ -524,6 +483,9 @@ private slots:
             const auto copies = kind == Kind::Region ? 0 : 1;
             const auto cloud = cloudTranslationInstructions(request, &dictionary);
             QCOMPARE(cloud.count(context), copies);
+            const bool incoming = !outgoing && kind != Kind::Region;
+            QCOMPARE(cloud.contains(u"VG boss runs"), incoming);
+            QCOMPARE(cloud.contains(u"마지막 한분"), incoming);
             QVERIFY(!cloud.contains(request.text));
             for (const auto engine : {LocalChatConfig::LlamaCpp, LocalChatConfig::Strata, LocalChatConfig::Ollama}) {
                 const auto payload = LocalChatConfig{engine}.encode(request, &dictionary);
@@ -531,6 +493,8 @@ private slots:
                 QCOMPARE(messages.size(), 1);
                 const auto prompt = messages.first().toObject().value("content").toString();
                 QCOMPARE(prompt.count(context), copies);
+                QCOMPARE(prompt.contains(u"VG boss runs"), incoming);
+                QCOMPARE(prompt.contains(u"마지막 한분"), incoming);
                 if (!outgoing) {
                     QVERIFY(prompt.contains(u"맹독 translates to 猛毒"));
                 }

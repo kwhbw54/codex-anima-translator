@@ -1,6 +1,7 @@
 #include "term_dictionary.h"
 
 #include "dungeon_terms.h"
+#include "translation_quantity.h"
 
 #include <QDir>
 #include <QFile>
@@ -254,6 +255,28 @@ void TermDictionary::loadLearnedDungeonAliases(const QString &path)
 {
     learnedAliasesPath_ = path;
     learnedAliases_ = path.isEmpty() ? LearnedAliases{} : readLearnedAliases(path).value_or(LearnedAliases{});
+}
+
+// Collect only the anonymous dictionary evidence. Never use a match to render or route a message.
+void TermDictionary::observePublicDungeonAlias(const QString &message)
+{
+    if (learnedAliasesPath_.isEmpty() || message.size() > MaxMessageUnits) {
+        return;
+    }
+    static const QRegularExpression pair(QStringLiteral(
+        R"(\A(?<alias>[가-힣]+)\h+(?:가실\h*(?:분)?\h+)?아무나\h*(?<ko>[1-9][0-9]?|[가-힣]{1,6}?)\h*분)"
+        R"(\h*(?://\h*)?(?<dungeon>%1)\h+any(?:one)?\h*(?<en>[1-9][0-9]?)\h+)"
+        R"((?<open>\()?\h*(?<present>0|[1-9][0-9]?)\h*/\h*(?<capacity>[1-9][0-9]?)(?(open)\h*\))[.!]?\z)")
+        .arg(englishDungeonPattern()), QRegularExpression::CaseInsensitiveOption);
+    const auto match = pair.match(message.normalized(QString::NormalizationForm_KC).trimmed());
+    if (!match.hasMatch()) {
+        return;
+    }
+    const auto needed = match.capturedView(u"en").toInt();
+    if (koreanCount(match.capturedView(u"ko")) == needed) {
+        observeDungeonAlias({match.captured(u"alias"), match.captured(u"dungeon").simplified(), needed,
+                             match.capturedView(u"present").toInt(), match.capturedView(u"capacity").toInt()});
+    }
 }
 
 void TermDictionary::observeDungeonAlias(const DungeonAliasObservation &observation)

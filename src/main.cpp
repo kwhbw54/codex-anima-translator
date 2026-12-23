@@ -205,10 +205,7 @@ int main(int argc, char *argv[])
     }
     if (chatLog && chatLog->isOpen()) {
         if (translatedChatInput) {
-            history.restoreChatLog(*chatLog, [chatTerms](QStringView original, QStringView translated) {
-                auto local = cact::translateGameChat(original, chatTerms, translated);
-                return local.isEmpty() ? cact::localizeDungeonAbbreviations(translated, original) : local;
-            });
+            history.restoreChatLog(*chatLog, cact::formatArchivedChat);
         } else {
             history.restoreChatLog(*chatLog);
         }

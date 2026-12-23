@@ -292,30 +292,5 @@
     "спасибо": "ありがとう",
     "danke": "ありがとう"
   },
-  "rules": [
-    {
-      "pattern": "([1-9][0-9]{0,2})\\+\\h+(?:(?:pls|plz|please),?\\h+)?(?:inv|invite)\\h+me(?:,?\\h+(?:pls|plz|please))?\\h*[.!~\\-]*",
-      "ja": "Lv${1}以上のPTに入れて",
-      "ignore_case": true
-    },
-    {
-      "pattern": "(?:(?:pls|plz|please),?\\h+)?(?:inv|invite)\\h+me(?:,?\\h+(?:pls|plz|please))?\\h*[.!~\\-]*",
-      "ja": "招待してください",
-      "ignore_case": true
-    },
-    {
-      "pattern": "(?:(?:please|pls|plz)\\h+)?add\\h+me\\h+to\\h+(?:your|the)\\h+(?:party|group|pt)\\h*[.!~\\-]*",
-      "ja": "PTに入れて",
-      "ignore_case": true
-    },
-    {
-      "pattern": "me(?:,?\\h+(?:please|pls|plz))?\\h*[.!~\\-]*",
-      "ja": "参加希望です",
-      "ignore_case": true
-    },
-    {
-      "pattern": "(?:내\\h+)?유일\\h*손목(?:보호구|장식)?(?:을)?\\h*먹(?:고|구)\\h*(?:와요|올게요)[.!]?",
-      "ja": "ユニークの腕装備を拾ってきます"
-    }
-  ]
+  "rules": []
 }

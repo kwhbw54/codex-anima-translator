@@ -120,8 +120,8 @@ private slots:
     void migratesLegacyWindowPreferences();
     void keepsPrivateContentInMemory();
     void restoresPublicChatWithoutRewritingHistory();
-    void displaysRepairedRecruitmentInLiveAndHistory_data();
-    void displaysRepairedRecruitmentInLiveAndHistory();
+    void displaysSavedOrLocallyRetriedRecruitment_data();
+    void displaysSavedOrLocallyRetriedRecruitment();
     void archivesOptedInPartyGuildAndWhisper();
     void skipsArchivedPartyControlMessages();
     void rotatesDailyChatFilesAndRestoresTheNewestRows();
@@ -172,21 +172,18 @@ void OverlayTest::learnsDungeonAliasesFromMatchingRecruitment()
     const auto append = [&](const QString &text, cact::MessageOrigin origin = Server, cact::ChatChannel channel = World) {
         return translation.appendReceivedChat({QStringLiteral("Synthetic sender"), text, channel, cact::MessageKind::Chat, origin});
     };
-    const auto currentTranslation = [&] {
-        return history.index(history.rowCount() - 1, 0).data(cact::ChatHistory::TranslationRole).toString();
-    };
     QVERIFY(append(QStringLiteral("푸른탑 아무나 한분 45 dun any 1 5/6")));
     QVERIFY(append(QStringLiteral("푸른탑 아무나 한분 VG any 2 3/6")));
     QVERIFY(append(first, Unverified));
     QVERIFY(append(first, Server, Whisper));
     QVERIFY(history.index(history.rowCount() - 1, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
     QVERIFY(append(first, Server, Party));
-    QCOMPARE(currentTranslation(), QStringLiteral("猛毒、職不問であと1人募集（5/6人）"));
-    QCOMPARE(backend.jobs.size(), 2);
+    QCOMPARE(backend.jobs.last().request.text, first);
+    QCOMPARE(backend.jobs.size(), 4);
     QVERIFY(!QFile::exists(path));
 
     QVERIFY(append(first));
-    QCOMPARE(currentTranslation(), QStringLiteral("猛毒、職不問であと1人募集（5/6人）"));
+    QCOMPARE(backend.jobs.last().request.text, first);
     QVERIFY(QFile::exists(path));
     QVERIFY(dictionary.lookup(u"푸른탑", Korean, Japanese).isEmpty());
     QVERIFY(append(QStringLiteral("푸른탑 아무나 한 분 vg ANY 1 (5/6)")));
@@ -197,8 +194,9 @@ void OverlayTest::learnsDungeonAliasesFromMatchingRecruitment()
     QCOMPARE(hints.size(), 1);
     QCOMPARE(hints.first().target, QStringLiteral("猛毒"));
     QVERIFY(append(QStringLiteral("푸른탑 아무나 두 분 4/6")));
-    QCOMPARE(currentTranslation(), QStringLiteral("猛毒、誰でも参加可、あと2人募集（4/6人）"));
-    QCOMPARE(backend.jobs.size(), 2);
+    QCOMPARE(backend.jobs.size(), 8);
+    QCOMPARE(backend.jobs.last().request.text, QStringLiteral("푸른탑 아무나 두 분 4/6"));
+    QVERIFY(dictionary.glossaryInstruction(backend.jobs.last().request).contains(u"猛毒"));
 
     cact::TermDictionary reopened;
     reopened.loadLearnedDungeonAliases(path);
@@ -260,10 +258,7 @@ void OverlayTest::restoresPublicChatWithoutRewritingHistory()
         cact::ChatLog log(path);
         QVERIFY(log.isOpen());
         cact::ChatHistory history;
-        history.restoreChatLog(log, [](QStringView original, QStringView saved) {
-            auto local = cact::translateGameChat(original, nullptr);
-            return local.isEmpty() ? cact::localizeDungeonAbbreviations(saved, original) : local;
-        });
+        history.restoreChatLog(log, cact::formatArchivedChat);
         QCOMPARE(history.rowCount(), 8);
         const auto first = history.index(0, 0);
         const auto second = history.index(1, 0);
@@ -278,18 +273,15 @@ void OverlayTest::restoresPublicChatWithoutRewritingHistory()
         QCOMPARE(third.data(cact::ChatHistory::OriginRole).toInt(), static_cast<int>(Unverified));
         const auto fourth = history.index(3, 0);
         QCOMPARE(fourth.data(cact::ChatHistory::MessageRole).toString(), notice);
-        QCOMPARE(fourth.data(cact::ChatHistory::TranslationRole).toString(),
-                 QStringLiteral("ビシャス邸宅ハード（VM） Lv38以上・猛毒ハード Lv42以上のボス攻略、回復役募集（4/6人）"));
+        QVERIFY(fourth.data(cact::ChatHistory::OriginalOnlyRole).toBool());
         QCOMPARE(history.index(4, 0).data(cact::ChatHistory::TranslationRole).toString(),
-                 QStringLiteral("猛毒ハード Lv47以上に行く方募集（1/6人）"));
+                 QStringLiteral("架空のカタカナ名に行く方募集（1/6人）"));
         QCOMPARE(history.index(5, 0).data(cact::ChatHistory::MessageRole).toString(), mentor);
-        QCOMPARE(history.index(5, 0).data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("師匠募集"));
+        QCOMPARE(history.index(5, 0).data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("師匠に会います。"));
         QCOMPARE(history.index(6, 0).data(cact::ChatHistory::MessageRole).toString(), dungeonTour);
-        QCOMPARE(history.index(6, 0).data(cact::ChatHistory::TranslationRole).toString(),
-                 QStringLiteral("英雄（Lv40）・背徳（Lv35）、火力役募集（2/6人）。参加希望なら連絡して __"));
+        QVERIFY(history.index(6, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
         QCOMPARE(history.index(7, 0).data(cact::ChatHistory::MessageRole).toString(), reservation);
-        QCOMPARE(history.index(7, 0).data(cact::ChatHistory::TranslationRole).toString(),
-                 QStringLiteral("クリスタル洞窟（CC）、Lv56以上の参加者募集（2/6人、予約1枠込みで3/6人）"));
+        QVERIFY(history.index(7, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
         QVERIFY(third.data(cact::ChatHistory::OriginalOnlyRole).toBool());
         const auto stored = log.recent(10);
         QCOMPARE(stored.size(), 8);
@@ -449,7 +441,7 @@ void OverlayTest::rotatesDailyChatFilesAndRestoresTheNewestRows()
              QStringLiteral("Synthetic arrival %1").arg(cact::ChatHistory::MaxEntries));
 }
 
-void OverlayTest::displaysRepairedRecruitmentInLiveAndHistory_data()
+void OverlayTest::displaysSavedOrLocallyRetriedRecruitment_data()
 {
     QTest::addColumn<QString>("original");
     QTest::addColumn<QString>("cached");
@@ -469,7 +461,7 @@ void OverlayTest::displaysRepairedRecruitmentInLiveAndHistory_data()
         << QStringLiteral("英雄、Lv42以上の火力役募集");
 }
 
-void OverlayTest::displaysRepairedRecruitmentInLiveAndHistory()
+void OverlayTest::displaysSavedOrLocallyRetriedRecruitment()
 {
     QFETCH(QString, original);
     QFETCH(QString, cached);
@@ -482,10 +474,18 @@ void OverlayTest::displaysRepairedRecruitmentInLiveAndHistory()
                         cact::MessageKind::Chat, cact::MessageOrigin::Server}, cached).id > 0);
 
     cact::ChatHistory history;
-    history.restoreChatLog(log, [](QStringView message, QStringView saved) {
-        const auto result = cact::translateGameChat(message, nullptr);
-        return result.isEmpty() ? cact::localizeDungeonAbbreviations(saved, message) : result;
-    });
+    history.restoreChatLog(log, cact::formatArchivedChat);
+    ControlledTranslationBackend backend;
+    cact::ChatTranslation chat(history, backend);
+    chat.retryRestoredChat();
+    if (cached.isEmpty()) {
+        QTRY_COMPARE(backend.jobs.size(), 1);
+        QCOMPARE(backend.jobs.first().request.text, original);
+        backend.complete(0, translated, true);
+    } else {
+        QVERIFY(backend.jobs.isEmpty());
+    }
+    const auto expected = cached.isEmpty() ? translated : cached;
     QQmlEngine engine;
     cact::OverlayManager manager(engine, history);
     auto *window = manager.openWindow();
@@ -502,7 +502,7 @@ void OverlayTest::displaysRepairedRecruitmentInLiveAndHistory()
         auto *entry = view->property("currentItem").value<QQuickItem *>();
         auto *primary = entry->findChild<QQuickItem *>(QStringLiteral("primaryChatText"));
         QVERIFY(primary);
-        QTRY_COMPARE(primary->property("text").toString(), translated);
+        QTRY_COMPARE(primary->property("text").toString(), expected);
     }
 }
 
@@ -662,7 +662,7 @@ void OverlayTest::translatesEarlierArchiveRowsAcrossOverlays()
     QCOMPARE(secondPreferences->index(2, 0).data(cact::ChatHistory::TranslationRole).toString(), partyTranslated);
     QTRY_COMPARE(backend.jobs.size(), 3);
     QCOMPARE(backend.jobs.last().request.text, original);
-    backend.complete(2, QStringLiteral("北口で旗を1本持って待っていてください。"), true);
+    backend.complete(2, QStringLiteral("No Japanese translation"), true);
     QTRY_COMPARE(backend.jobs.size(), 4);
     QCOMPARE(backend.jobs.last().request.kind, cact::TranslationRequest::Kind::KoreanChatRetry);
     backend.complete(3, translated, true);
@@ -1255,13 +1255,13 @@ void OverlayTest::translatesVerifiedIncomingChat()
     QCOMPARE(pendingText->property("text").toString(), QStringLiteral("Bring two flags."));
     secondPreferences->setShowOriginal(true);
     backend.complete(0, QStringLiteral("旗を2つ持ってきてください。"), true);
-    backend.complete(1, QStringLiteral("旗を3つ持ってきてください。"), true);
+    backend.complete(1, QStringLiteral("No Japanese translation"), true);
     QCOMPARE(firstRow.data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("旗を2つ持ってきてください。"));
     QCOMPARE(backend.jobs.size(), 3);
     QCOMPARE(backend.jobs.last().request.kind, cact::TranslationRequest::Kind::KoreanChatRetry);
     QCOMPARE(backend.jobs.last().request.text, backend.jobs.at(1).request.text);
     QVERIFY(history.index(2, 0).data(cact::ChatHistory::TranslationPendingRole).toBool());
-    backend.complete(2, QStringLiteral("旗を3つ持ってきてください。"), true);
+    backend.complete(2, QStringLiteral("No Japanese translation"), true);
     QVERIFY(history.index(2, 0).data(cact::ChatHistory::TranslationFailedRole).toBool());
 
     for (auto *window : {first, second}) {

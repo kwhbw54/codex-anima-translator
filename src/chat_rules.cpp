@@ -241,7 +241,6 @@ bool readKoreanFieldAreas(QJsonValue value, ChatRules &rules)
             terms.insert(name, label);
         }
     }
-    rules.koreanFieldAreas = aliasPattern(aliases);
     return true;
 }
 
@@ -280,7 +279,12 @@ bool readPatterns(const QJsonArray &rows, QList<ChatRules::Pattern> &patterns)
     if (rows.size() > 64) {
         return false;
     }
+    // Old profiles contain the former built-in sentences. Keep user additions and edits intact.
+    static const auto legacy = QJsonDocument::fromJson(bundledRules(QStringLiteral("legacy-chat-patterns.json"))).array();
     for (const auto &value : rows) {
+        if (legacy.contains(value)) {
+            continue;
+        }
         const auto row = value.toObject();
         const auto source = field(row.value("pattern"), MaxRuleLength);
         auto japanese = field(row.value("ja"), MaxRuleLength);
@@ -422,7 +426,12 @@ QString chatTranslationContext(TranslationRequest::Kind kind)
     }
     // Only the shipped translation instructions belong in model requests.
     static const auto context = QString::fromUtf8(bundledRules(QStringLiteral("translation/AGENTS.md"))).trimmed() + u'\n';
-    return context;
+    if (kind == TranslationRequest::Kind::Outgoing) {
+        return context;
+    }
+    static const auto incoming = context +
+        QString::fromUtf8(bundledRules(QStringLiteral("translation/incoming.md"))).trimmed() + u'\n';
+    return incoming;
 }
 
 QString initializeChatRules(const QString &path, bool createIfMissing)
@@ -458,7 +467,7 @@ QString initializeChatRules(const QString &path, bool createIfMissing)
     return error;
 }
 
-QString ChatRules::translateSlang(QStringView message, const QString &previous, QString *matched, QStringView saved) const
+QString ChatRules::translateSlang(QStringView message, const QString &previous, QString *matched) const
 {
     const auto original = message.trimmed();
     if (original.isEmpty() || original.size() > MaxTermLength + 16 || original.contains(u'\n') || original.contains(u'\r')) {
@@ -490,11 +499,6 @@ QString ChatRules::translateSlang(QStringView message, const QString &previous, 
         *matched = entry->id;
     }
     const auto prefix = original.toString() + u'（';
-    // A restored reply may have been on the previous history page.
-    if (!saved.isEmpty() && saved.startsWith(prefix) && saved.endsWith(u'）') &&
-        entry->after.values().contains(saved.sliced(prefix.size(), saved.size() - prefix.size() - 1).toString())) {
-        return saved.toString();
-    }
     const auto gloss = entry->after.value(previous, warm && !entry->warm.isEmpty() ? entry->warm : entry->japanese);
     return prefix + gloss + u'）';
 }

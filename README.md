@@ -90,6 +90,10 @@ voice: personal
 
 `tone` は `gamer`・`natural`・`polite`・`cheerful`・`bro`、`voice` は `auto`・`masculine`・`feminine`・`neutral`・`personal` です。本文には追加の話し方を240文字以内で記入します。指定内容は平文で保存され、送信用翻訳を依頼するたびに対象 AI に伝わります。秘密や会話履歴は書かないでください。個人の属性名を自動で AI に渡すことはありません。
 
+## 受信チャットの翻訳
+
+募集文や会話は、選択したAIがゲーム用語の辞書を参考にして訳します。人数や周回数の照合に失敗しても訳は表示されます。大事な数字は設定の「原文を表示」で見比べてください。AIに接続できないときも、`gg` や `ww` など[辞書に登録された短文](DICTIONARY.md#英語のチャットスラング)はその場で表示できます。
+
 ## ゲーム中にローカルLLMで翻訳する
 
 ゲーム用のGPUを空けたい場合は、[llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md) と翻訳用の [Hy-MT3 1.8B Q4_K_M](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/tree/main) から試す構成です。サーバーとモデルは別途必要です。StrataやOllamaがすでに動いているなら、そのまま手順2へ進めます。
@@ -114,7 +118,7 @@ Linux・Windows共通の手順です。Ollamaの起動やChatGPTへのログイ�
 2. [Google AI Studio](https://aistudio.google.com/apikey) で発行したキーを入力します。今回だけ使う場合は保存のチェックを外したままにします。
 3. 「Geminiを使用」を押し、「接続テスト」で合成文の日本語訳を確認します。
 
-選択中は定型ルールで訳せない新着の公開チャットと、翻訳を依頼した送信用の下書きにGeminiを使います。送信者欄、過去ログ、PT・ギルド・ささやきはGeminiに送りません。翻訳失敗時も別のクラウドには転送しません。
+選択中は短文辞書にない新着の公開チャットと、翻訳を依頼した送信用の下書きにGeminiを使います。送信者欄、過去ログ、PT・ギルド・ささやきはGeminiに送りません。翻訳失敗時も別のクラウドには転送しません。
 
 「OSの保護機能で保存し、次回も使う」を選ぶと、LinuxではSecret Service（`secret-tool`）、WindowsではDPAPIでキーを保護します。別のサービスに切り替えた後も、Geminiのタブで「保存したキーを使用」を押すと再入力せずに戻せます。「連携解除・キー削除」または「保存キーを削除」でこのプロファイルから削除できます。Google側でキーを無効にする場合はGoogle AI Studioで操作してください。
 

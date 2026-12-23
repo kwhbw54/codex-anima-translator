@@ -242,10 +242,7 @@ int main(int argc, char *argv[])
     if (!demo && (parser.isSet(historyOption) || historySettings.value(QStringLiteral("enabled"), false).toBool())) {
         savedChat.emplace(data.filePath(QStringLiteral("chat-history")));
         if (savedChat->isOpen()) {
-            history.restoreChatLog(*savedChat, [&dictionary](QStringView original, QStringView translated) {
-                const auto local = cact::translateGameChat(original, &*dictionary, translated);
-                return local.isEmpty() ? cact::localizeDungeonAbbreviations(translated, original) : local;
-            });
+            history.restoreChatLog(*savedChat, cact::formatArchivedChat);
         }
     }
     cact::ChatTranslation translation(history, *connection.backend(), &*dictionary, nullptr,
@@ -291,8 +288,7 @@ int main(int argc, char *argv[])
         }
         if (!translation.appendReceivedChat({QStringLiteral("Synthetic"), QStringLiteral("/all 해오름 칼바람 필미 하실 분"),
                                              cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Synthetic}) ||
-            history.index(1, 0).data(cact::ChatHistory::TranslationRole).toString() !=
-                QStringLiteral("日の出の山・烈風の谷のフィールドミッションに行く方募集")) {
+            !history.index(1, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool()) {
             return 4;
         }
         QTimer::singleShot(100, &app, &QCoreApplication::quit);

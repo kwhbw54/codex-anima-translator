@@ -47,14 +47,13 @@ struct ChatRules {
     QHash<QString, QString> roleLabels;
     QString englishRoles;
     QString koreanRoles;
-    QString koreanFieldAreas;
     QHash<QString, Phrase> phrases;
     QHash<QString, Slang> slang;
     QList<Pattern> patterns;
 
     [[nodiscard]] QString translatePattern(const QString &text) const;
     [[nodiscard]] QString translateSlang(QStringView message, const QString &previous = {},
-                                         QString *matched = nullptr, QStringView saved = {}) const;
+                                         QString *matched = nullptr) const;
 };
 
 // Configure once at startup, before building the dictionary or using any translation patterns.

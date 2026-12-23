@@ -18,8 +18,7 @@ namespace cact {
 class ChatHistory;
 class TermDictionary;
 
-[[nodiscard]] QString translateGameChat(QStringView text, const TermDictionary *dictionary, QStringView saved = {});
-[[nodiscard]] QString localizeDungeonAbbreviations(QStringView text, QStringView source = {});
+[[nodiscard]] QString formatArchivedChat(QStringView original, QStringView saved);
 [[nodiscard]] std::optional<TranslationLanguage> inferSourceLanguage(
     const QString &text, TranslationRequest::Kind kind = TranslationRequest::Kind::Standard);
 [[nodiscard]] const char *translationVerificationFailure(const QString &original, TranslationLanguage source,

@@ -298,10 +298,6 @@ void ChatGptTranslationTest::translatesSelectedChannelsInChatGptOnlyMode()
     QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("gracias"),
                                             cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Synthetic}));
     QCOMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("ありがとう"));
-    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("칼바람 해오름 필미 하실 분!"),
-                                            cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    QCOMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(),
-             QStringLiteral("烈風の谷・日の出の山のフィールドミッションに行く方募集"));
     QVERIFY(remote.requests.isEmpty());
 
     const auto message = QStringLiteral("Open the north gate and bring two flags.");
@@ -359,6 +355,18 @@ void ChatGptTranslationTest::translatesSelectedChannelsInChatGptOnlyMode()
     remote.respond(5, completed);
     QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), japanese);
     QCOMPARE(remote.requests.size(), 6);
+    const auto recruitment = QStringLiteral("칼바람 해오름 필미 하실 분!");
+    QVERIFY(translation.appendReceivedChat({{}, recruitment, cact::ChatChannel::World,
+                                            cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    QTRY_COMPARE(remote.requests.size(), 7);
+    const auto &body = remote.requests.last().body;
+    QCOMPARE(body.value("input").toArray().first().toObject().value("content").toString(), recruitment);
+    QVERIFY(body.value("instructions").toString().contains(u"烈風の谷"));
+    QVERIFY(body.value("instructions").toString().contains(u"日の出の山"));
+    const auto reply = QStringLiteral("烈風の谷と日の出の山、フィールドミッション行く人いる？");
+    auto answer = completed;
+    remote.respond(6, answer.replace(japanese.toUtf8(), reply.toUtf8()));
+    QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), reply);
 }
 
 void ChatGptTranslationTest::recoversChatGptAfterExpiryAndPromptsForRejectedLogin()
