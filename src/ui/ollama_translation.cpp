@@ -1,16 +1,21 @@
 #include "ollama_translation.h"
 
 #include "chat_rules.h"
+#include "diagnostic_log.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkReply>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <utility>
 
 namespace cact {
 namespace {
+
+constexpr int ContextLength = 4096;
 
 QByteArray requestBody(const QString &model, const TranslationRequest &request, const TermDictionary &dictionary,
                        bool keepLoaded)
@@ -44,7 +49,7 @@ QByteArray requestBody(const QString &model, const TranslationRequest &request, 
                     {QStringLiteral("content"), request.text}},
     };
     const QJsonObject options{{QStringLiteral("temperature"), 0},
-                              {QStringLiteral("num_ctx"), 4096},
+                              {QStringLiteral("num_ctx"), ContextLength},
                               {QStringLiteral("num_predict"), 512}};
     QJsonObject body{{QStringLiteral("model"), model},
                      {QStringLiteral("messages"), messages},
@@ -98,6 +103,60 @@ bool OllamaTranslationBackend::isLocalModelName(const QString &model)
     return model.size() <= 128 && syntax.match(model).hasMatch() &&
            !model.contains(QStringLiteral("-cloud"), Qt::CaseInsensitive) &&
            !model.endsWith(QStringLiteral(":cloud"), Qt::CaseInsensitive);
+}
+
+void OllamaTranslationBackend::preload()
+{
+    if (keepLoaded_ && isAvailable() && !isWarmingUp()) {
+        requestPreload();
+    }
+}
+
+void OllamaTranslationBackend::requestPreload()
+{
+    using namespace std::chrono_literals;
+    // Inherit the loopback endpoint, no-proxy manager and manual redirect policy.
+    auto request = networkRequest();
+    auto url = request.url();
+    url.setPath(QStringLiteral("/api/generate"));
+    request.setUrl(url);
+    const QJsonObject body{{"model", model_}, {"keep_alive", -1}, {"stream", false},
+                           {"options", QJsonObject{{"num_ctx", ContextLength}}}};
+    auto *reply = beginWarmup(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    qCInfo(activityLog, "Ollama preload started");
+    reply->setReadBufferSize(MaxResponseBytes + 1);
+    connect(reply, &QNetworkReply::readyRead, this, [reply] {
+        if (reply->bytesAvailable() > MaxResponseBytes) {
+            reply->abort();
+        }
+    });
+    // Loading a cold model has a separate deadline from individual translations.
+    QTimer::singleShot(120s, reply, &QNetworkReply::abort);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        QJsonObject result;
+        if (reply->error() == QNetworkReply::NoError &&
+            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200 &&
+            reply->bytesAvailable() <= MaxResponseBytes) {
+            result = QJsonDocument::fromJson(reply->readAll()).object();
+        }
+        const auto name = result.value("model").toString();
+        const auto reason = result.value("done_reason");
+        const bool ready = result.value("done").toBool() && !result.contains("error") &&
+            (reason.isUndefined() || reason == QStringLiteral("load")) &&
+            (name == model_ || (!model_.contains(u':') && name == model_ + QStringLiteral(":latest")));
+        if (ready) {
+            qCInfo(activityLog, "Ollama preload complete; local translation ready");
+            retryDelay_ = 2s;
+        } else {
+            qCWarning(activityLog, "Ollama preload failed (HTTP %d); retrying in %d s",
+                      reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),
+                      static_cast<int>(retryDelay_.count()));
+            QTimer::singleShot(retryDelay_, this, &OllamaTranslationBackend::requestPreload);
+            retryDelay_ = std::min(60s, retryDelay_ * 2);
+        }
+        finishWarmup(ready);
+    });
 }
 
 QByteArray OllamaTranslationBackend::encode(const TranslationRequest &request) const

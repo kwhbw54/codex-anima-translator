@@ -304,7 +304,9 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
 
     Pending pending{index, source, !liveLocal_ && allowFallback, !liveLocal_ && allowLocalRetry};
     pending.privateChat = (cloudOnly || liveLocal_) && !publicChat;
-    if (pending.allowFallback && cloudRoute_ == CloudRoute::GeminiDirect) {
+    const bool useCloudDuringLoad = primary().isWarmingUp() && fallback_ &&
+        (cloudRestoring_ || fallback_->isAvailable());
+    if (pending.allowFallback && (cloudRoute_ == CloudRoute::GeminiDirect || useCloudDuringLoad)) {
         pending.allowLocalRetry = false;
         submitCloud(std::move(pending), publicChatBody(text));
     } else if (waitForSession) {
@@ -437,7 +439,7 @@ void ChatTranslation::retryViewedChat(QList<ChatLog::Message> messages)
 
 void ChatTranslation::retryNextRestoredChat()
 {
-    if (!pending_.isEmpty() || !fallbackPending_.isEmpty()) {
+    if (primary().isWarmingUp() || !pending_.isEmpty() || !fallbackPending_.isEmpty()) {
         return;
     }
     while (!viewedRetries_.isEmpty()) {

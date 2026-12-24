@@ -77,6 +77,8 @@ public:
     virtual void submit(quint64 requestId, TranslationRequest request) = 0;
     virtual void cancel(quint64) {}
     [[nodiscard]] virtual bool isAvailable() const { return true; }
+    // A configured local destination can still be loading. Never change its privacy scope.
+    [[nodiscard]] virtual bool isWarmingUp() const { return false; }
 
 signals:
     void finished(quint64 requestId, const QString &text, bool succeeded);

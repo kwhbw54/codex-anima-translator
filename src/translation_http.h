@@ -24,11 +24,14 @@ public:
     void submit(quint64 requestId, TranslationRequest request) final;
     void cancel(quint64 requestId) final;
     [[nodiscard]] bool isAvailable() const final { return !request_.url().isEmpty(); }
+    [[nodiscard]] bool isWarmingUp() const final { return warmingUp_; }
 
 protected:
     HttpTranslationBackend(QNetworkRequest request, const char *provider, std::chrono::milliseconds timeout);
     void setRequest(QNetworkRequest request);
     [[nodiscard]] const QNetworkRequest &networkRequest() const { return request_; }
+    QNetworkReply *beginWarmup(const QNetworkRequest &request, const QByteArray &body);
+    void finishWarmup(bool ready);
 
 private:
     struct Job {
@@ -58,6 +61,7 @@ private:
     QNetworkReply *activeReply_ = nullptr;
     quint64 activeRequestId_ = 0;
     bool canceling_ = false;
+    bool warmingUp_ = false;
     QNetworkAccessManager network_;
 };
 

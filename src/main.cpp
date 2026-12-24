@@ -195,6 +195,9 @@ int main(int argc, char *argv[])
         }
         auto ollama = std::make_unique<Ollama>(model, noOllama ? quint16{0} : port, timeout, std::move(dictionary),
                                                parser.isSet(keepLoadedOption));
+        if (useOpenAiFallback && !openAi->localModel()->active() && !openAi->geminiSelected()) {
+            ollama->preload();
+        }
         chatTerms = &ollama->dictionary();
         backend = std::move(ollama);
     } else if (!pipeInput) {

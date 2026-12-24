@@ -49,6 +49,8 @@ private slots:
     void rendersPublicChatShorthand();
     void passesRecruitmentToModelUnchanged();
     void fallsBackForPublicChatOnly();
+    void routesPublicChatWhileOllamaLoads();
+    void retriesFailedPreloadBeforeUsingLocalChat();
     void recoversKoreanAfterInvalidChatGptReply_data();
     void recoversKoreanAfterInvalidChatGptReply();
     void fallsBackWithoutOllamaDuringCredentialRestore();
@@ -964,6 +966,101 @@ void OllamaTest::fallsBackForPublicChatOnly()
     QVERIFY(!entries.contains(partyBody.toUtf8()));
     QVERIFY(!entries.contains(QStringLiteral("합성").toUtf8()));
     QVERIFY(!entries.contains("synthetic-api-key"));
+}
+
+void OllamaTest::routesPublicChatWhileOllamaLoads()
+{
+    using enum cact::ChatChannel;
+    LocalOllama local;
+    LocalOllama remote;
+    QVERIFY(local.server.listen(QHostAddress::LocalHost));
+    QVERIFY(remote.server.listen(QHostAddress::LocalHost));
+    OllamaTranslationBackend ollama(QStringLiteral("synthetic:1"), local.server.serverPort(), 5s, {}, true);
+    cact::OpenAiTranslationBackend fallback({},
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/responses").arg(remote.server.serverPort())), 5s);
+    ChatHistory history;
+    cact::ChatTranslation translation(history, ollama, nullptr, &fallback);
+    ollama.preload();
+    ollama.preload();
+    QVERIFY(ollama.isWarmingUp());
+    QTRY_COMPARE(local.requests.size(), 1);
+    QCOMPARE(local.requests.first().requestLine, QByteArrayLiteral("POST /api/generate HTTP/1.1"));
+    const QJsonObject expected{{"model", "synthetic:1"}, {"stream", false}, {"keep_alive", -1},
+                               {"options", QJsonObject{{"num_ctx", 4096}}}};
+    QCOMPARE(local.requests.first().body, expected);
+
+    translation.setCloudRestoring(true);
+    const auto message = QStringLiteral("Meet at the north gate.");
+    QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic sender"), message, World,
+        cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    const auto party = QStringLiteral("Bring the party supplies.");
+    for (const auto channel : {Party, Guild, Whisper, Mail}) {
+        QVERIFY(translation.appendReceivedChat({{}, party, channel, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    }
+    QVERIFY(remote.requests.isEmpty());
+    QVERIFY(fallback.setChatGptSession("synthetic-plan-token", QStringLiteral("gpt-6-luna")));
+    translation.setCloudRestoring(false);
+    QTRY_COMPARE(remote.requests.size(), 1);
+    QCOMPARE(remote.requests.first().body.value("input").toArray().first().toObject().value("content").toString(), message);
+    QCOMPARE(local.requests.size(), 1);
+
+    // Keep the cloud reply in flight while local-only work resumes. No replay on either service.
+    local.respond(0, R"({"model":"synthetic:1","done":true,"done_reason":"load"})");
+    QTRY_VERIFY(!ollama.isWarmingUp());
+    QTRY_COMPARE(local.requests.size(), 2);
+    QCOMPARE(local.requests.last().body.value("messages").toArray().last().toObject().value("content").toString(), party);
+    local.respond(1, success);
+    const auto next = QStringLiteral("Bring two blue flags.");
+    QVERIFY(translation.appendReceivedChat({{}, next, World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    QTRY_COMPARE(local.requests.size(), 3);
+    QCOMPARE(local.requests.last().requestLine, QByteArrayLiteral("POST /api/chat HTTP/1.1"));
+    QCOMPARE(local.requests.last().body.value("keep_alive").toInt(), -1);
+    QCOMPARE(local.requests.last().body.value("messages").toArray().last().toObject().value("content").toString(), next);
+    local.respond(2, success);
+    remote.respond(0, QByteArrayLiteral(
+        R"(data: {"type":"response.completed","response":{"status":"completed","output":[)"
+        R"({"type":"message","role":"assistant","status":"completed","content":[)"
+        R"({"type":"output_text","text":"北門に集合。"}]}]}})" "\n\n"));
+    QTRY_COMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("北門に集合。"));
+    QTRY_COMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("合成の訳文"));
+    QTRY_COMPARE(history.index(5, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("合成の訳文"));
+    QCOMPARE(remote.requests.size(), 1);
+    QCOMPARE(local.requests.size(), 3);
+}
+
+void OllamaTest::retriesFailedPreloadBeforeUsingLocalChat()
+{
+    LocalOllama local;
+    LocalOllama remote;
+    QVERIFY(local.server.listen(QHostAddress::LocalHost));
+    QVERIFY(remote.server.listen(QHostAddress::LocalHost));
+    OllamaTranslationBackend ordinary(QStringLiteral("synthetic"), local.server.serverPort(), 5s);
+    ordinary.preload();
+    QVERIFY(!ordinary.isWarmingUp());
+    OllamaTranslationBackend ollama(QStringLiteral("synthetic"), local.server.serverPort(), 1s, {}, true);
+    cact::OpenAiTranslationBackend fallback("synthetic-api-key",
+        QUrl(QStringLiteral("http://127.0.0.1:%1/v1/responses").arg(remote.server.serverPort())), 5s);
+    ChatHistory history;
+    cact::ChatTranslation translation(history, ollama, nullptr, &fallback);
+    ollama.preload();
+    QTRY_COMPARE(local.requests.size(), 1);
+    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Wait behind the gate."), cact::ChatChannel::Party,
+        cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    local.respond(0, R"({"model":"unrelated","done":true,"done_reason":"load"})");
+    QTRY_VERIFY(history.index(0, 0).data(ChatHistory::TranslationFailedRole).toBool());
+    QVERIFY(ollama.isWarmingUp());
+    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Open the gate."), cact::ChatChannel::World,
+        cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    QTRY_COMPARE(remote.requests.size(), 1);
+    QCOMPARE(remote.requests.first().body.value("input").toString(), QStringLiteral("Open the gate."));
+    remote.respond(0, {}, "503 Service Unavailable");
+    QTRY_VERIFY(history.index(1, 0).data(ChatHistory::TranslationFailedRole).toBool());
+    QTRY_COMPARE_WITH_TIMEOUT(local.requests.size(), 2, 4000);
+    QCOMPARE(local.requests.last().requestLine, QByteArrayLiteral("POST /api/generate HTTP/1.1"));
+    local.respond(1, R"({"model":"synthetic:latest","done":true,"done_reason":"load"})");
+    QTRY_VERIFY(!ollama.isWarmingUp());
+    QCOMPARE(remote.requests.size(), 1);
+    QCOMPARE(local.requests.size(), 2);
 }
 
 void OllamaTest::recoversKoreanAfterInvalidChatGptReply_data()
