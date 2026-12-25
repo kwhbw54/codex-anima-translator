@@ -128,7 +128,7 @@ QString publicChatBody(const QString &original)
 std::optional<TranslationLanguage> sourceForArchivedChat(ChatChannel channel, MessageOrigin origin,
                                                         const QString &original)
 {
-    if (!isTranslatableChatChannel(channel, origin)) {
+    if (!isLocalArchiveTranslationChannel(channel, origin)) {
         return std::nullopt;
     }
     const auto source = inferSourceLanguage(publicChatBody(original));
@@ -241,56 +241,78 @@ bool ChatTranslation::allowsManagedChat(const ChatEvent &event) const
         return false;
     }
     if (isPublicChatChannel(event.channel)) {
-        return liveLocal_ || event.origin == MessageOrigin::Server || event.origin == MessageOrigin::Synthetic ||
+        return routing_ == Routing::Local || liveLocal_ || event.origin == MessageOrigin::Server ||
+               event.origin == MessageOrigin::Synthetic ||
                (event.origin == MessageOrigin::PublicScreen && event.channel == ChatChannel::Normal);
     }
     if (event.origin != MessageOrigin::Server) {
         return false;
     }
-    if (liveLocal_) {
-        return event.channel == ChatChannel::Party && privateChatScope_ == PrivateChatScope::LocalParty;
-    }
-    if (cloudRoute_ == CloudRoute::GeminiFallback) {
-        return false;
-    }
-    const auto required = cloudRoute_ == CloudRoute::GeminiDirect
-        ? PrivateChatScope::GeminiGroups : PrivateChatScope::ChatGptGroups;
-    return privateChatScope_ == required &&
-        (event.channel == ChatChannel::Party || event.channel == ChatChannel::Guild || event.channel == ChatChannel::Whisper);
+    return event.channel == ChatChannel::Party || event.channel == ChatChannel::Guild ||
+           event.channel == ChatChannel::Whisper;
 }
 
-void ChatTranslation::setPrivateChatScope(PrivateChatScope scope)
+bool ChatTranslation::selected(ChatChannel channel) const
 {
-    if (routing_ != Routing::ChatGptOnly || privateChatScope_ == scope) {
+    const auto index = static_cast<unsigned>(channel);
+    return index < static_cast<unsigned>(ChatChannel::Mail) && (channels_ & (quint32{1} << index));
+}
+
+void ChatTranslation::setTranslationChannels(quint32 channels)
+{
+    if (channels_ == channels) {
         return;
     }
-    privateChatScope_ = scope;
+    channels_ = channels;
+    qCInfo(activityLog, "Overlay translation channels=0x%x normal=%d shout=%d world=%d party=%d guild=%d whisper=%d announcement=%d",
+           channels_, selected(ChatChannel::Normal), selected(ChatChannel::Shout), selected(ChatChannel::World),
+           selected(ChatChannel::Party), selected(ChatChannel::Guild), selected(ChatChannel::Whisper),
+           selected(ChatChannel::Announcement));
+    cancelExcludedRequests();
+}
 
-    QList<quint64> canceled;
-    for (auto entry = pending_.cbegin(); entry != pending_.cend(); ++entry) {
-        if (entry->privateChat) {
-            canceled.append(entry.key());
+void ChatTranslation::cancelExcludedRequests()
+{
+    // Drop queued jobs before aborting the active one, which can dispatch its successor.
+    const auto cancel = [this](TranslationBackend &backend, auto &jobs) {
+        auto ids = jobs.keys();
+        std::ranges::sort(ids, std::greater{});
+        for (const auto id : ids) {
+            const auto it = jobs.constFind(id);
+            if (it == jobs.cend() || selected(it->channel)) {
+                continue;
+            }
+            const auto pending = jobs.take(id);
+            backend.cancel(id);
+            history_.finishTranslation(pending.index, {}, false);
         }
+    };
+    cancel(primary(), pending_);
+    if (fallback_) {
+        cancel(*fallback_, fallbackPending_);
     }
-    // Remove queued requests before aborting the oldest request, which can start the next job.
-    std::ranges::sort(canceled, std::greater{});
-    for (const auto requestId : canceled) {
-        const auto pending = pending_.take(requestId);
-        primary().cancel(requestId);
+    waitingForCloud_.removeIf([this](const Pending &pending) {
+        if (selected(pending.channel)) {
+            return false;
+        }
         history_.finishTranslation(pending.index, {}, false);
-    }
+        return true;
+    });
 }
 
 bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage source, bool allowFallback,
                                         bool allowLocalRetry)
 {
     const bool cloudOnly = !liveLocal_ && routing_ == Routing::ChatGptOnly;
-    const bool publicChat = isPublicChatChannel(event.channel) || isScreenNotice(event);
-    const bool waitForSession = cloudOnly && cloudRestoring_ && publicChat;
-    if (((cloudOnly || liveLocal_) && !allowsManagedChat(event)) ||
-        (cloudOnly && !waitForSession && !backend_.isAvailable())) {
+    const bool waitForSession = cloudOnly && cloudRestoring_;
+    if (!selected(event.channel) || ((cloudOnly || liveLocal_) && !allowsManagedChat(event))) {
         return history_.appendOriginal(std::move(event));
     }
+    if (cloudOnly && !waitForSession && !backend_.isAvailable()) {
+        qCInfo(activityLog, "Chat translation skipped reason=unavailable");
+        return history_.appendOriginal(std::move(event));
+    }
+    const auto channel = event.channel;
     auto text = event.message;
     const auto index = history_.appendPending(std::move(event));
     if (!index.isValid()) {
@@ -303,8 +325,10 @@ bool ChatTranslation::appendTranslation(ChatEvent event, TranslationLanguage sou
     }
 
     Pending pending{index, source, !liveLocal_ && allowFallback, !liveLocal_ && allowLocalRetry};
-    pending.privateChat = (cloudOnly || liveLocal_) && !publicChat;
-    if (pending.allowFallback && cloudRoute_ == CloudRoute::GeminiDirect) {
+    pending.channel = channel;
+    const bool useCloudDuringLoad = primary().isWarmingUp() && fallback_ &&
+        (cloudRestoring_ || fallback_->isAvailable());
+    if (pending.allowFallback && (cloudRoute_ == CloudRoute::GeminiDirect || useCloudDuringLoad)) {
         pending.allowLocalRetry = false;
         submitCloud(std::move(pending), publicChatBody(text));
     } else if (waitForSession) {
@@ -415,6 +439,9 @@ void ChatTranslation::retryRestoredChat()
         }
         const auto channel = static_cast<ChatChannel>(index.data(ChatHistory::ChannelRole).toInt());
         const auto origin = static_cast<MessageOrigin>(index.data(ChatHistory::OriginRole).toInt());
+        if (!selected(channel)) {
+            continue;
+        }
         if (const auto source = sourceForArchivedChat(channel, origin, index.data(ChatHistory::MessageRole).toString())) {
             restoredRetries_.append({index, *source});
         }
@@ -437,12 +464,12 @@ void ChatTranslation::retryViewedChat(QList<ChatLog::Message> messages)
 
 void ChatTranslation::retryNextRestoredChat()
 {
-    if (!pending_.isEmpty() || !fallbackPending_.isEmpty()) {
+    if (primary().isWarmingUp() || !pending_.isEmpty() || !fallbackPending_.isEmpty()) {
         return;
     }
     while (!viewedRetries_.isEmpty()) {
         auto message = viewedRetries_.takeFirst();
-        if (!message.translation.isEmpty() || triedArchiveRows_.contains(message.location)) {
+        if (!selected(message.event.channel) || !message.translation.isEmpty() || triedArchiveRows_.contains(message.location)) {
             continue;
         }
         const auto source = sourceForArchivedChat(message.event.channel, message.event.origin, message.event.message);
@@ -451,16 +478,20 @@ void ChatTranslation::retryNextRestoredChat()
         }
         triedArchiveRows_.insert(message.location);
         auto original = std::move(message.event.message);
-        submit({{}, *source, false, *source == TranslationLanguage::Korean, message.location, original}, original);
+        submit({{}, *source, false, *source == TranslationLanguage::Korean, message.location, original, message.event.channel}, original);
         return;
     }
     while (!restoredRetries_.isEmpty()) {
         const auto [index, source] = restoredRetries_.takeFirst();
+        const auto channel = static_cast<ChatChannel>(index.data(ChatHistory::ChannelRole).toInt());
+        if (!selected(channel)) {
+            continue;
+        }
         const auto location = history_.logLocation(index);
         if (!triedArchiveRows_.contains(location) && history_.startRestoredTranslation(index)) {
             triedArchiveRows_.insert(location);
             const auto original = index.data(ChatHistory::MessageRole).toString();
-            submit({index, source, false, source == TranslationLanguage::Korean, location, original}, original);
+            submit({index, source, false, source == TranslationLanguage::Korean, location, original, channel}, original);
             break;
         }
     }
@@ -525,14 +556,16 @@ bool ChatTranslation::appendReceivedChat(ChatEvent event)
     auto previous = slangContexts_.take(event.channel);
     const bool notice = isScreenNotice(event);
     const bool publicChat = isPublicChatChannel(event.channel) || notice;
-    const bool translatable = notice || (liveLocal_ || routing_ == Routing::ChatGptOnly ? allowsManagedChat(event)
-        : event.kind == MessageKind::Chat && isTranslatableChatChannel(event.channel, event.origin));
-    if (!translatable) {
+    if (!selected(event.channel)) {
+        qCInfo(activityLog, "Chat translation skipped reason=overlay_filter");
+        return history_.appendOriginal(std::move(event));
+    }
+    if (!allowsManagedChat(event)) {
         return history_.appendOriginal(std::move(event));
     }
     const bool fromPacket = event.origin == MessageOrigin::Server;
     const auto body = publicChatBody(event.message);
-    const auto *channelLabel = publicChat ? "Public" : (routing_ == Routing::Local ? "Party" : "Private");
+    const auto *channelLabel = publicChat ? "Public" : "Private";
     qCInfo(activityLog, "%s chat received", channelLabel);
     const bool conversational = (isPublicChatChannel(event.channel) || event.channel == ChatChannel::Party ||
                                  event.channel == ChatChannel::Guild) && !event.sender.trimmed().isEmpty();
@@ -561,7 +594,7 @@ bool ChatTranslation::appendReceivedChat(ChatEvent event)
         const auto language = *source == TranslationLanguage::Chinese ? "zh" : *source == TranslationLanguage::Russian ? "ru" :
             *source == TranslationLanguage::Korean ? "ko" : "latin";
         qCInfo(activityLog, "%s chat source language (%s)", channelLabel, language);
-        const bool allowFallback = routing_ == Routing::Local && publicChat &&
+        const bool allowFallback = routing_ == Routing::Local &&
             (fromPacket || event.origin == MessageOrigin::Unverified || event.origin == MessageOrigin::PublicScreen);
         const bool allowLocalRetry = routing_ == Routing::Local && *source == TranslationLanguage::Korean;
         return appendTranslation(std::move(event), *source, allowFallback, allowLocalRetry);

@@ -29,9 +29,6 @@ class OpenAiConnection final : public TranslationBackend {
     Q_PROPERTY(bool geminiStored READ geminiStored NOTIFY changed)
     Q_PROPERTY(QStringList accountNames READ accountNames NOTIFY changed)
     Q_PROPERTY(int activeAccountIndex READ activeAccountIndex NOTIFY changed)
-    Q_PROPERTY(bool privateChatTranslationEnabled READ privateChatTranslationEnabled WRITE setPrivateChatTranslationEnabled
-               NOTIFY privateChatTranslationChanged)
-    Q_PROPERTY(bool geminiPrivateChatEnabled READ geminiPrivateChatEnabled WRITE setGeminiPrivateChatEnabled NOTIFY geminiPrivateChatChanged)
     Q_PROPERTY(bool geminiFallback READ geminiFallback WRITE setGeminiFallback NOTIFY cloudRouteChanged)
     Q_PROPERTY(QStringList geminiKeyNames READ geminiKeyNames NOTIFY changed)
     Q_PROPERTY(int activeGeminiKeyIndex READ activeGeminiKeyIndex NOTIFY changed)
@@ -63,10 +60,6 @@ public:
     [[nodiscard]] LocalModel *localModel() { return &localModel_; }
     [[nodiscard]] QStringList accountNames() const;
     [[nodiscard]] int activeAccountIndex() const { return static_cast<int>(accounts_.indexOf(activeAccount_)); }
-    [[nodiscard]] bool privateChatTranslationEnabled() const { return !geminiSelected_ && privateChatTranslationEnabled_; }
-    void setPrivateChatTranslationEnabled(bool enabled);
-    [[nodiscard]] bool geminiPrivateChatEnabled() const { return geminiSelected_ && geminiPrivateChat_; }
-    void setGeminiPrivateChatEnabled(bool enabled);
     [[nodiscard]] bool geminiFallback() const { return geminiSelected_ && geminiFallback_; }
     void setGeminiFallback(bool enabled);
     [[nodiscard]] QStringList geminiKeyNames() const;
@@ -100,8 +93,6 @@ signals:
     void changed();
     void geminiSelectedChanged(bool selected);
     void connectionRequested();
-    void privateChatTranslationChanged(bool enabled);
-    void geminiPrivateChatChanged();
     void cloudRouteChanged();
 
 private:
@@ -116,7 +107,6 @@ private:
     void finish(bool succeeded);
     bool applyResult(Operation operation);
     void selectGemini(bool selected);
-    void saveGeminiOption(const QString &name, bool enabled);
     bool activateGemini(const QByteArray &key, const QString &slot = {});
     void finishGeminiRemoval();
     void updatePlanStatus();
@@ -134,7 +124,6 @@ private:
     bool geminiSelected_ = false;
     QStringList geminiKeys_;
     QString selectedGeminiKey_;
-    bool geminiPrivateChat_ = false;
     bool geminiFallback_ = false;
     QString geminiFailure_;
     QProcess helper_;
@@ -156,7 +145,6 @@ private:
     qint64 expiresAt_ = 0;
     int recoveryAttempts_ = 0;
     bool canceled_ = false;
-    bool privateChatTranslationEnabled_ = false;
 };
 
 } // namespace cact

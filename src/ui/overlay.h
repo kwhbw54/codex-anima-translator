@@ -17,6 +17,7 @@ class QQmlEngine;
 namespace cact {
 
 class ChatHistory;
+class ChatTranslation;
 class OpenAiConnection;
 class OutgoingTranslation;
 class RegionTranslation;
@@ -56,6 +57,7 @@ public:
     void showFirstComposer(WId foregroundGame = 0, bool gameDraft = true);
     [[nodiscard]] QList<ChatLog::Message> viewedArchiveRows() const;
     void saveSettings();
+    void bindTranslationFilters(ChatTranslation &translation);
     Q_INVOKABLE QQuickWindow *openWindow();
     Q_INVOKABLE void showSettings(QQuickWindow *window);
     Q_INVOKABLE void showOpenAiConnection();
@@ -87,6 +89,7 @@ signals:
     void sampleRequested();
     void historyReloaded(QQuickWindow *window);
     void archiveRowsChanged();
+    void channelFiltersChanged();
 
 private:
     QObject *screenReader_ = nullptr;

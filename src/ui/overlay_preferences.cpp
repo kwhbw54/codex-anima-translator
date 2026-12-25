@@ -1,3 +1,4 @@
+#include "settings_migration.h"
 #include "overlay_preferences.h"
 
 #include "chat_history.h"
@@ -175,6 +176,7 @@ bool writeOverlaySettings(const QString &path, const QList<OverlaySettings> &set
     }
     const QJsonObject root{
         {QStringLiteral("version"), SchemaVersion},
+        {QStringLiteral("settingsVersion"), SettingsVersion},
         {QStringLiteral("windows"), windows},
     };
     const auto bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);

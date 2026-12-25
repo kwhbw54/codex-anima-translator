@@ -71,6 +71,12 @@ bool endsTerm(QStringView remaining, TranslationLanguage language)
     if (language == TranslationLanguage::Chinese || language == TranslationLanguage::TraditionalChinese) {
         return remaining.front().script() == QChar::Script_Han;
     }
+    if (language == TranslationLanguage::Japanese) {
+        return remaining.front().script() == QChar::Script_Hiragana ||
+               remaining.startsWith(u"行く") || remaining.startsWith(u"行こ") ||
+               remaining.startsWith(u"行き") || remaining.startsWith(u"募集") ||
+               remaining.startsWith(u"集合") || remaining.startsWith(u"pt");
+    }
     if (language != TranslationLanguage::Korean) {
         return false;
     }
@@ -111,6 +117,19 @@ void TermDictionary::applyChatRules()
             translation.text = label;
         }
     };
+    // Several incoming aliases can share a label. Never pick one by hash iteration order.
+    std::map<QString, std::array<Target, LanguageCount>, TermLess> outgoing;
+    const auto offer = [&](const QString &name, std::size_t language, const QString &value) {
+        if (name.isEmpty() || value.isEmpty()) {
+            return;
+        }
+        auto &entry = outgoing[folded(name)][language];
+        if (entry.text.isEmpty()) {
+            entry.text = value;
+        } else if (folded(entry.text) != folded(value)) {
+            entry.ambiguous = true;
+        }
+    };
     const auto &rules = chatRules();
     for (const auto &dungeon : rules.dungeons) {
         auto label = dungeon.shortName;
@@ -120,6 +139,14 @@ void TermDictionary::applyChatRules()
                 label = dungeon.japaneseFallback;
             }
         }
+        const auto korean = lookup(dungeon.english, TranslationLanguage::English, TranslationLanguage::Korean);
+        for (const auto &name : {dungeon.japaneseFallback, label}) {
+            const auto &english = name == dungeon.shortName ? dungeon.abbreviation : dungeon.english;
+            offer(name, en, english);
+            offer(name + QStringLiteral("ハード"), en, english + QStringLiteral(" Hard"));
+            offer(name, ko, korean);
+        }
+        addAlias(en, dungeon.english, label);
         for (const auto &alias : dungeon.koreanAliases) {
             addAlias(ko, alias, label);
         }
@@ -143,12 +170,29 @@ void TermDictionary::applyChatRules()
     for (auto role = rules.roleLabels.cbegin(); role != rules.roleLabels.cend(); ++role) {
         addAlias(role.key().front().script() == QChar::Script_Hangul ? ko : en, role.key(), role.value());
     }
+    // Preserve catalog translations, including ambiguity, before falling back to chat names.
+    const auto mergeOutgoing = [&] {
+        for (const auto &[name, targets] : outgoing) {
+            auto &translations = terms_[ja][name];
+            for (std::size_t language = 0; language < LanguageCount; ++language) {
+                if (translations[language].text.isEmpty()) {
+                    translations[language] = targets[language];
+                }
+            }
+        }
+        outgoing.clear();
+    };
+    mergeOutgoing();
     for (std::size_t language = 0; language < rules.terms.size(); ++language) {
         const auto &entries = rules.terms[language];
         for (auto entry = entries.cbegin(); entry != entries.cend(); ++entry) {
             terms_[language][entry.key()][ja] = {entry.value(), false};
+            if (language != ja) {
+                offer(entry.value(), language, entry.key());
+            }
         }
     }
+    mergeOutgoing();
 }
 
 std::optional<TermDictionary> TermDictionary::load(const QString &path)
@@ -454,7 +498,8 @@ QList<TermDictionary::Hint> TermDictionary::hints(QStringView text, TranslationL
     const bool chinese = source == TranslationLanguage::Chinese || source == TranslationLanguage::TraditionalChinese;
     for (qsizetype start = 0; start < message.size() && result.size() < MaxHints; ++start) {
         if (start > 0 && wordCharacter(message.at(start - 1)) &&
-            !(chinese && message.at(start - 1).script() == QChar::Script_Han)) {
+            !(chinese && message.at(start - 1).script() == QChar::Script_Han) &&
+            !(source == TranslationLanguage::Japanese && message.at(start - 1).script() == QChar::Script_Hiragana)) {
             continue;
         }
         const auto remaining = message.sliced(start);

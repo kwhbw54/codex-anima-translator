@@ -209,7 +209,7 @@ ApplicationWindow {
             }
 
             GroupBox {
-                title: qsTr("チャンネル")
+                title: qsTr("チャンネル（表示・翻訳）")
                 Layout.fillWidth: true
 
                 GridLayout {
@@ -218,6 +218,12 @@ ApplicationWindow {
                     columnSpacing: 12
                     rowSpacing: 4
 
+                    Label {
+                        Layout.columnSpan: 2
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("どれか1つの画面でオンにすると翻訳します。クラウド利用時はPT・ギルド・ささやきの本文も送信対象です。")
+                    }
                     Repeater {
                         objectName: "channelRows"
                         model: root.preferences.channels

@@ -28,8 +28,6 @@ class ChatTranslation final : public QObject {
 public:
     enum class Routing { Local, ChatGptOnly };
     enum class CloudRoute { OpenAiFallback, GeminiDirect, GeminiFallback };
-    enum class PrivateChatScope { None, ChatGptGroups, GeminiGroups, LocalParty };
-
     ChatTranslation(ChatHistory &history, TranslationBackend &backend, TermDictionary *dictionary = nullptr,
                     TranslationBackend *fallback = nullptr, Routing routing = Routing::Local);
 
@@ -38,7 +36,7 @@ public:
     void setCloudRestoring(bool restoring);
     void setCloudRoute(CloudRoute route);
     void setLiveLocalBackend(TranslationBackend *backend);
-    void setPrivateChatScope(PrivateChatScope scope);
+    void setTranslationChannels(quint32 channels);
     void retryRestoredChat();
     void retryViewedChat(QList<ChatLog::Message> messages);
 
@@ -56,7 +54,7 @@ private:
         bool allowLocalRetry = false;
         ChatLog::Location archiveLocation{};
         QString archiveOriginal;
-        bool privateChat = false;
+        ChatChannel channel = ChatChannel::Unknown;
     };
 
     [[nodiscard]] bool allowsManagedChat(const ChatEvent &event) const;
@@ -76,7 +74,9 @@ private:
     TermDictionary *const dictionary_;
     TranslationBackend *const fallback_;
     const Routing routing_;
-    PrivateChatScope privateChatScope_ = PrivateChatScope::None;
+    quint32 channels_ = ~quint32{0};
+    [[nodiscard]] bool selected(ChatChannel channel) const;
+    void cancelExcludedRequests();
     QHash<ChatChannel, SlangContext> slangContexts_;
     QHash<quint64, Pending> pending_;
     QHash<quint64, Pending> fallbackPending_;

@@ -112,6 +112,19 @@
       "ko_aliases": [
         "공허"
       ]
+    },
+    {
+      "en": "Lake Garden",
+      "ja": "湖庭園",
+      "code": "LG",
+      "short_ja": "湖庭園",
+      "level": 68,
+      "ko_aliases": [
+        "호수정원",
+        "호수 정원",
+        "호수공원",
+        "호수 공원"
+      ]
     }
   ],
   "ko_field_areas": {

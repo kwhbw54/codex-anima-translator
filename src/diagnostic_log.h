@@ -13,6 +13,7 @@ public:
     explicit DiagnosticLog(const QString &path);
     ~DiagnosticLog();
 
+    [[nodiscard]] static QString version();
     [[nodiscard]] static QString defaultPath();
     [[nodiscard]] bool isEnabled() const { return enabled_; }
 

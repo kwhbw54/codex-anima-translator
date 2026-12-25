@@ -98,7 +98,9 @@ class ChatRulesTest(unittest.TestCase):
     def check_model_hints(self, examples, local=None):
         received = self.capture_model_requests(examples, local)
         for original, expected in examples.items():
-            glossary = json.loads(received[original].partition("Glossary: ")[2])
+            payload, _, reminder = received[original].partition("Glossary: ")[2].partition("\n")
+            self.assertEqual(reminder, "Translate the next message into Japanese. Output only the translated chat line.")
+            glossary = json.loads(payload)
             self.assertTrue(set(expected) <= {term["target"] for term in glossary}, original)
 
     def test_mixed_recruitment_and_joined_slang_reach_the_model(self):
@@ -107,6 +109,18 @@ class ChatRulesTest(unittest.TestCase):
             "수정동굴 서쪽 LF healer": ["クリスタル洞窟", "回復役"],
             "수정 동굴 필드미션 가요": ["クリスタル洞窟", "フィールドミッション"],
         })
+
+    def test_lake_garden_in_new_and_existing_profiles(self):
+        self.check_model_hints({"LFM LG boss runs 2/6": ["湖庭園"], "호수공원 보스 갈분": ["湖庭園"],
+                                "Lake Garden LF tank": ["湖庭園"]})
+        rules = json.loads(self.config.read_text(encoding="utf-8"))
+        rules["dungeons"] = [row for row in rules["dungeons"] if row.get("code") != "LG"]
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.check_model_hints({"68+ lg boss run LF healer": ["湖庭園"], "호수정원 가실분": ["湖庭園"]})
+        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), rules)
+        rules["dungeons"].append({"en": "Synthetic Garden", "code": "LG", "ja": "合成庭園"})
+        self.config.write_text(json.dumps(rules), encoding="utf-8")
+        self.check_model_hints({"LF tank LG 4/6": ["合成庭園"]})
 
     def test_slang_context_with_older_profile_and_no_word_boundaries(self):
         self.receive({"gracias": "ありがとう"}, "--no-ollama")

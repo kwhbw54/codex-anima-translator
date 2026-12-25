@@ -79,6 +79,7 @@ void ChatGptTranslationTest::restoresAndSavesLiveTranslations()
         cact::ReceivePipe input([&](cact::ChatEvent event) {
             QVERIFY(translation.appendReceivedChat(std::move(event)));
         }, cact::ReceivePipe::Mode::PublicChatLines);
+        translation.setTranslationChannels(1u << static_cast<int>(cact::ChatChannel::World));
         translation.setCloudRestoring(true);
         const auto line = QByteArrayLiteral(
             R"({"source":"packet","channel":"world","sender":"Fixture","message":"/all Wait by the north gate."})" "\n");
@@ -131,12 +132,12 @@ void ChatGptTranslationTest::boundsWaitingAndDiscardsFailedOrEvictedRows()
     const cact::ChatEvent event{{}, QStringLiteral("Wait by the north gate."), cact::ChatChannel::World,
                                 cact::MessageKind::Chat, cact::MessageOrigin::Server};
     translation.setCloudRestoring(true);
-    translation.setPrivateChatScope(ChatTranslation::PrivateChatScope::ChatGptGroups);
+    translation.setTranslationChannels(1u << static_cast<int>(cact::ChatChannel::World));
     auto whisper = event;
     whisper.channel = cact::ChatChannel::Whisper;
     QVERIFY(translation.appendReceivedChat(whisper));
     QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
-    translation.setPrivateChatScope(ChatTranslation::PrivateChatScope::None);
+    translation.setTranslationChannels(~0u);
     constexpr auto limit = cact::HttpTranslationBackend::MaxPendingRequests;
     for (int i = 0; i <= limit; ++i) {
         QVERIFY(translation.appendReceivedChat(event));
@@ -172,8 +173,10 @@ void ChatGptTranslationTest::streamsOutgoingChatGptDrafts()
     QVERIFY(remote.server.listen(QHostAddress::LocalHost));
     cact::OpenAiTranslationBackend backend({},
         QUrl(QStringLiteral("http://127.0.0.1:%1/v1/responses").arg(remote.server.serverPort())), 5s);
+    const cact::TermDictionary dictionary;
+    backend.setDictionary(dictionary);
     cact::OutgoingTranslation outgoing(backend);
-    const auto draft = QStringLiteral("南門で待って。ランタンを2つ持ってきて。");
+    const auto draft = QStringLiteral("英雄の南門で待って。ランタンを2つ持ってきて。");
     outgoing.translate(draft);
     QVERIFY(!outgoing.busy());
     QVERIFY(!outgoing.errorMessage().isEmpty());
@@ -200,6 +203,7 @@ void ChatGptTranslationTest::streamsOutgoingChatGptDrafts()
         const auto &request = remote.requests.at(index);
         const auto stylePrompt = request.body.value("instructions").toString();
         QVERIFY(stylePrompt.contains(u"MMORPGのチャットの翻訳"));
+        QCOMPARE(stylePrompt.contains(u"\"target\":\"TOH\""), index == 0);
         QCOMPARE(stylePrompt.contains(cact::DefaultOutgoingTone), index == 0);
         QCOMPARE(stylePrompt.contains(u"No emoji"), index != 0);
         QVERIFY(stylePrompt.contains(cact::OutgoingTranslationFormat));
@@ -288,6 +292,7 @@ void ChatGptTranslationTest::translatesSelectedChannelsInChatGptOnlyMode()
                                             cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
     QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
     QVERIFY(plan.setChatGptSession("synthetic-plan-token", QStringLiteral("gpt-6.2-sol")));
+    translation.setTranslationChannels(1u << static_cast<int>(cact::ChatChannel::World));
     for (const auto channel : {cact::ChatChannel::Party, cact::ChatChannel::Guild, cact::ChatChannel::Whisper}) {
         const cact::ChatEvent privateChat{QStringLiteral("Synthetic private sender"), QStringLiteral("Check the rear entrance."),
                                           channel, cact::MessageKind::Chat, cact::MessageOrigin::Server};
@@ -322,7 +327,7 @@ void ChatGptTranslationTest::translatesSelectedChannelsInChatGptOnlyMode()
     QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(),
                  japanese);
 
-    translation.setPrivateChatScope(ChatTranslation::PrivateChatScope::ChatGptGroups);
+    translation.setTranslationChannels(~0u);
     for (const auto channel : {cact::ChatChannel::Party, cact::ChatChannel::Guild, cact::ChatChannel::Whisper}) {
         const auto count = remote.requests.size();
         QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic private sender"), message,
@@ -344,7 +349,8 @@ void ChatGptTranslationTest::translatesSelectedChannelsInChatGptOnlyMode()
     QTRY_COMPARE(remote.requests.size(), 5);
     QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Wait at the south gate."), cact::ChatChannel::Guild,
                                             cact::MessageKind::Chat, cact::MessageOrigin::Server}));
-    translation.setPrivateChatScope(ChatTranslation::PrivateChatScope::None);
+    translation.setTranslationChannels((1u << static_cast<int>(cact::ChatChannel::Shout)) |
+                                       (1u << static_cast<int>(cact::ChatChannel::World)));
     QVERIFY(translation.appendReceivedChat({{}, message, cact::ChatChannel::Party,
                                             cact::MessageKind::Chat, cact::MessageOrigin::Server}));
     QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());

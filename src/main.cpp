@@ -1,3 +1,4 @@
+#include "settings_migration.h"
 #include "chat_history.h"
 #include "chat_rules.h"
 #include "chat_translation.h"
@@ -34,7 +35,9 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(QStringLiteral("CACT"));
 
     using Ollama = cact::OllamaTranslationBackend;
+    QCoreApplication::setApplicationVersion(cact::DiagnosticLog::version());
     QCommandLineParser parser;
+    parser.addVersionOption();
     parser.setApplicationDescription(QStringLiteral("CACT chat overlay"));
     parser.addHelpOption();
     const QCommandLineOption ollamaOption(QStringLiteral("ollama"),
@@ -60,11 +63,11 @@ int main(int argc, char *argv[])
                                              QStringLiteral("file"));
     const QCommandLineOption fallbackOption(
         QStringLiteral("openai-fallback"),
-        QStringLiteral("Allow the configured OpenAI fallback for live public chat."));
+        QStringLiteral("Allow the configured OpenAI fallback for filtered live chat."));
     const QCommandLineOption receiveOption(QStringLiteral("receive-stdin"),
                                            QStringLiteral("Read CACT receive records from a pipe and display originals."));
     const QCommandLineOption publicChatOption(QStringLiteral("receive-public-chat-stdin"),
-                                              QStringLiteral("Translate verified public and party chat from a local text pipe."));
+                                              QStringLiteral("Translate filtered chat from a local text pipe."));
     const QCommandLineOption screenOption(QStringLiteral("receive-ocr-stdin"),
                                           QStringLiteral("Translate public chat read from the game screen."));
     const QCommandLineOption chatLogOption(QStringLiteral("chat-log"),
@@ -129,6 +132,9 @@ int main(int argc, char *argv[])
     });
 
     const auto settingsDirectory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QQmlEngine engine;
+    if (!cact::prepareSettings(engine, settingsDirectory))
+        return 1;
     std::unique_ptr<cact::TranslationBackend> backend;
     auto openAiKey = qgetenv("OPENAI_API_KEY");
     qunsetenv("OPENAI_API_KEY");
@@ -167,7 +173,6 @@ int main(int argc, char *argv[])
             }
         }
     }
-    QQmlEngine engine;
     const auto path = settingsDirectory.isEmpty() ? QString{} : settingsDirectory + QStringLiteral("/overlays.json");
     cact::TermDictionary *chatTerms = nullptr;
     if (useOllama) {
@@ -195,6 +200,9 @@ int main(int argc, char *argv[])
         }
         auto ollama = std::make_unique<Ollama>(model, noOllama ? quint16{0} : port, timeout, std::move(dictionary),
                                                parser.isSet(keepLoadedOption));
+        if (useOpenAiFallback && !openAi->localModel()->active() && !openAi->geminiSelected()) {
+            ollama->preload();
+        }
         chatTerms = &ollama->dictionary();
         backend = std::move(ollama);
     } else if (!pipeInput) {
@@ -227,6 +235,7 @@ int main(int argc, char *argv[])
 
     cact::ChatTranslation translation(history, *backend, chatTerms, openAi ? openAi->backend() : nullptr);
     if (translatedChatInput) {
+        windows.bindTranslationFilters(translation);
         openAi->bindTranslation(translation);
         QObject::connect(&windows, &cact::OverlayManager::archiveRowsChanged, &translation, [&windows, &translation] {
             translation.retryViewedChat(windows.viewedArchiveRows());
@@ -235,7 +244,7 @@ int main(int argc, char *argv[])
             static_cast<void>(translation.appendReceivedChat(std::move(event)));
         }, cact::ReceivePipe::Mode::PublicChatLines);
         if (!input.start(STDIN_FILENO)) {
-            std::fputs("CACT public chat requires a read-only pipe on standard input.\n", stderr);
+            std::fputs("CACT live chat requires a read-only pipe on standard input.\n", stderr);
             return 1;
         }
         if (!windows.restoreWindows(moveFirst)) {

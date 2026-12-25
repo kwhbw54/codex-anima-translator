@@ -5,6 +5,7 @@
 #include "openai_connection.h"
 #include "outgoing_translation.h"
 #include "receive_pipe.h"
+#include "term_dictionary.h"
 
 #include <QJsonArray>
 #include <QSettings>
@@ -65,7 +66,6 @@ private slots:
         LocalTranslationServer server;
         QVERIFY(server.server.listen(QHostAddress::LocalHost));
         OpenAiConnection connection(profile.path(), {}, nullptr, cloudOnly, localEndpoint(server));
-        connection.setPrivateChatTranslationEnabled(true);
         ChatHistory history;
         SyntheticLocal local;
         TranslationBackend *primary = cloudOnly ? connection.backend() : &local;
@@ -76,7 +76,6 @@ private slots:
         QVERIFY(!connection.connected());
         connection.useGeminiKey(QStringLiteral("synthetic-gemini-key"), false);
         QVERIFY(connection.connected() && connection.geminiSelected());
-        QVERIFY(!connection.privateChatTranslationEnabled());
         connection.testTranslation();
         QVERIFY(connection.testingTranslation());
         QTRY_COMPARE(server.requests.size(), 1);
@@ -88,6 +87,7 @@ private slots:
         server.respond(0, reply(QStringLiteral("北門に集合してください。")));
         QTRY_VERIFY(!connection.testingTranslation());
         QVERIFY(connection.status().contains(QStringLiteral("接続テスト成功")));
+        translation.setTranslationChannels(1u << static_cast<int>(ChatChannel::World));
         for (const auto channel : {ChatChannel::Whisper, ChatChannel::Party, ChatChannel::Guild, ChatChannel::Mail}) {
             QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Synthetic private message."), channel,
                                                     MessageKind::Chat, MessageOrigin::Server}));
@@ -98,8 +98,7 @@ private slots:
         QVERIFY(translation.appendReceivedChat({QStringLiteral("PrivateSender"), source, ChatChannel::World,
                                                 MessageKind::Chat, MessageOrigin::Server}));
         QTRY_COMPARE(server.requests.size(), 2);
-        const QStringList expectedLocal = cloudOnly ? QStringList{} : QStringList{QStringLiteral("Synthetic private message.")};
-        QCOMPARE(local.requests, expectedLocal);
+        QVERIFY(local.requests.isEmpty());
         const auto &body = server.requests.at(1).body;
         QVERIFY(body.value("systemInstruction").toObject().value("parts").toArray()
                     .first().toObject().value("text").toString().contains(u"MMORPGのチャットの翻訳"));
@@ -112,10 +111,13 @@ private slots:
         server.respond(1, reply(japanese));
         QTRY_COMPARE(history.index(history.rowCount() - 1, 0).data(ChatHistory::TranslationRole).toString(), japanese);
 
+        const TermDictionary dictionary;
+        connection.setDictionary(dictionary);
         OutgoingTranslation outgoing(connection);
         QVERIFY(outgoing.style().save(4, 3, QStringLiteral("No emoji")).isEmpty());
         outgoing.setTargetIndex(2);
-        outgoing.translate(japanese);
+        const auto draft = QStringLiteral("猛毒の") + japanese;
+        outgoing.translate(draft);
         QTRY_COMPARE(server.requests.size(), 3);
         QVERIFY(QJsonDocument(server.requests.last().body).toJson().contains("into Korean"));
         const auto sent = server.requests.last().body;
@@ -124,17 +126,17 @@ private slots:
         QVERIFY(instructions.contains(u"Yo, bro!") && instructions.contains(u"No emoji"));
         QVERIFY(instructions.contains(u"MMORPGのチャットの翻訳"));
         QVERIFY(instructions.contains(OutgoingTranslationFormat));
+        QVERIFY(instructions.contains(u"\"target\":\"맹독\""));
         QCOMPARE(sent.value("contents").toArray().first().toObject().value("parts").toArray()
-                     .first().toObject().value("text").toString(), japanese);
+                     .first().toObject().value("text").toString(), draft);
         server.respond(2, reply(source));
         QTRY_COMPARE(outgoing.translation(), source);
         connection.disconnectGemini();
         QVERIFY(!connection.connected() && !connection.geminiSelected());
-        QCOMPARE(connection.privateChatTranslationEnabled(), cloudOnly);
         QCOMPARE(server.requests.size(), 3);
     }
 
-    void geminiFallbackOnlyForNewPublicChatAfterLocalFailure()
+    void geminiFallbackFollowsFiltersAfterLocalFailure()
     {
         QTemporaryDir profile;
         LocalTranslationServer server;
@@ -157,6 +159,7 @@ private slots:
         local.delayed = true;
         QVERIFY(receive(ChatChannel::Party, QStringLiteral("Private party.")));
         QCOMPARE(local.requests.size(), 2);
+        translation.setTranslationChannels(1u << static_cast<int>(ChatChannel::World));
         emit local.finished(local.pendingId, {}, false);
         QVERIFY(receive(ChatChannel::World, QStringLiteral("Previous key.")));
         connection.useGeminiKey(QStringLiteral("synthetic-two"), false);
@@ -178,14 +181,13 @@ private slots:
         QCOMPARE(server.requests.size(), 1);
     }
 
-    void windowsPrivateChatsRequireTheActiveGeminiKeyPermission()
+    void windowsGeminiUsesOverlayChannelsAcrossKeys()
     {
         QTemporaryDir profile;
         QVERIFY(profile.isValid());
         LocalTranslationServer server;
         QVERIFY(server.server.listen(QHostAddress::LocalHost));
         OpenAiConnection connection(profile.path(), {}, nullptr, true, localEndpoint(server));
-        connection.setPrivateChatTranslationEnabled(true);
         ChatHistory history;
         ChatTranslation translation(history, connection, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
         connection.bindTranslation(translation);
@@ -195,16 +197,15 @@ private slots:
         connection.useGeminiKey(QStringLiteral("synthetic-first"), false);
         connection.setGeminiFallback(true);
         QVERIFY(!connection.geminiFallback());
-        QVERIFY(!connection.geminiPrivateChatEnabled());
         const auto packet = [](const QString &channel) {
             return QJsonDocument(QJsonObject{{"channel", channel}, {"sender", "SyntheticSender"},
                                              {"message", "Wait near the gate."}, {"source", "packet"}})
                        .toJson(QJsonDocument::Compact) + '\n';
         };
+        translation.setTranslationChannels(0);
         QVERIFY(receiver.feedPublicChatLines(packet(QStringLiteral("party"))));
         QVERIFY(history.index(0, 0).data(ChatHistory::OriginalOnlyRole).toBool());
-        connection.setGeminiPrivateChatEnabled(true);
-        QVERIFY(connection.geminiPrivateChatEnabled());
+        translation.setTranslationChannels(~0u);
         QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Unverified player."), ChatChannel::Party,
                                                MessageKind::Chat, MessageOrigin::Unverified}));
         QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Excluded mail."), ChatChannel::Mail,
@@ -228,22 +229,77 @@ private slots:
         }
         QVERIFY(receiver.feedPublicChatLines(packet(QStringLiteral("party")) + packet(QStringLiteral("guild"))));
         QTRY_COMPARE(server.requests.size(), count + 1);
-        connection.setGeminiPrivateChatEnabled(false);
+        translation.setTranslationChannels(0);
         for (int row = history.rowCount() - 2; row < history.rowCount(); ++row) {
             QVERIFY(!history.index(row, 0).data(ChatHistory::TranslationPendingRole).toBool());
         }
-        connection.setGeminiPrivateChatEnabled(true);
         connection.useGeminiKey(QStringLiteral("synthetic-second"), false);
         QCOMPARE(connection.selectedModelIndex(), 0);
-        QVERIFY(!connection.geminiPrivateChatEnabled());
         QVERIFY(receiver.feedPublicChatLines(packet(QStringLiteral("whisper"))));
         QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
         QCOMPARE(server.requests.size(), count + 1);
         connection.disconnectGemini();
-        QVERIFY(connection.privateChatTranslationEnabled());
     }
 
-    void geminiRegistrationsKeepSeparateModelsAndPermissions()
+    void upgradeIgnoresLegacyPerProviderSettings()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        {
+            QSettings settings(profile.filePath(QStringLiteral("openai.ini")), QSettings::IniFormat);
+            settings.setValue("openai/provider", "gemini");
+            settings.setValue("openai/enabled", true);
+            settings.setValue("gemini/saved", true);
+            settings.setValue("accounts/gemini/translatePrivateChat", false);
+            settings.setValue("openai/translatePrivateChat", true);
+        }
+        QFile helper(profile.filePath(QStringLiteral("helper.py")));
+        QVERIFY(helper.open(QIODevice::WriteOnly));
+        helper.write(R"PY(import json, sys
+assert sys.argv[1] == "load-gemini-key"
+print(json.dumps({"provider":"gemini","token":"synthetic-legacy-secret"}))
+)PY");
+        helper.close();
+        const auto logPath = profile.filePath(QStringLiteral("test.log"));
+        DiagnosticLog diagnostics(logPath);
+        QVERIFY(diagnostics.isEnabled());
+        LocalTranslationServer server;
+        QVERIFY(server.server.listen(QHostAddress::LocalHost));
+        OpenAiConnection connection(profile.path(), helper.fileName(), nullptr, true, localEndpoint(server));
+        if (!connection.canRemember()) {
+            QSKIP("No credential helper available");
+        }
+        ChatHistory history;
+        ChatTranslation translation(history, connection, nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        connection.bindTranslation(translation);
+        const auto receive = [&] {
+            return translation.appendReceivedChat({QStringLiteral("SyntheticSender"), QStringLiteral("Wait near the tower."),
+                ChatChannel::Party, MessageKind::Chat, MessageOrigin::Server});
+        };
+        connection.restore(true, {});
+        QVERIFY(receive());
+        QVERIFY(history.index(0, 0).data(ChatHistory::TranslationPendingRole).toBool());
+        translation.setTranslationChannels(0);
+        QTRY_VERIFY(connection.connected() && !connection.busy());
+        QVERIFY(receive());
+        QVERIFY(server.requests.isEmpty());
+        translation.setTranslationChannels(~0u);
+        QVERIFY(receive());
+        QTRY_COMPARE(server.requests.size(), 1);
+        const auto translated = QStringLiteral("塔の近くで待って。");
+        server.respond(0, reply(translated));
+        QTRY_COMPARE(history.index(2, 0).data(ChatHistory::TranslationRole).toString(), translated);
+        QFile log(logPath);
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const auto lines = log.readAll();
+        QVERIFY(lines.contains("CACT version=" + DiagnosticLog::version().toUtf8()));
+        QVERIFY(lines.contains("Gemini key operation=restore result=ok"));
+        QVERIFY(lines.contains("reason=overlay_filter"));
+        QVERIFY(!lines.contains("synthetic-legacy-secret") && !lines.contains("SyntheticSender") &&
+                !lines.contains("Wait near the tower.") && !lines.contains(profile.path().toUtf8()));
+    }
+
+    void geminiRegistrationsKeepSeparateModels()
     {
         QTemporaryDir profile;
         QVERIFY(profile.isValid());
@@ -274,23 +330,25 @@ print(json.dumps({"provider":"gemini", "token":"mock-a" if not profile.name.star
             }
             connection.useGeminiKey(QStringLiteral("mock-a"), true);
             QTRY_VERIFY(connection.connected() && !connection.busy());
-            connection.setGeminiPrivateChatEnabled(true);
             connection.selectModel(1);
             connection.useGeminiKey(QStringLiteral("mock-b"), true);
             QTRY_VERIFY(!connection.busy());
             QCOMPARE(connection.geminiKeyNames().size(), 2);
             QCOMPARE(connection.activeGeminiKeyIndex(), 1);
             QCOMPARE(connection.selectedModelIndex(), 0);
-            QVERIFY(!connection.geminiPrivateChatEnabled());
             connection.selectSavedGeminiKey(0);
             QTRY_VERIFY(!connection.busy());
-            QVERIFY(connection.geminiPrivateChatEnabled());
             QCOMPARE(connection.selectedModelIndex(), 1);
         }
         OpenAiConnection restored(profile.path(), helper.fileName(), nullptr, true, localEndpoint(server));
+        ChatHistory history;
+        ChatTranslation translation(history, *restored.backend(), nullptr, nullptr, ChatTranslation::Routing::ChatGptOnly);
+        restored.bindTranslation(translation);
+        ReceivePipe receiver([&](ChatEvent event) {
+            QVERIFY(translation.appendReceivedChat(std::move(event)));
+        }, ReceivePipe::Mode::PublicChatLines);
         restored.restore(true, {});
         QTRY_VERIFY(restored.connected() && !restored.busy());
-        QVERIFY(restored.geminiPrivateChatEnabled());
         QCOMPARE(restored.selectedModelIndex(), 1);
         restored.testTranslation();
         QTRY_COMPARE(server.requests.size(), 1);
@@ -298,18 +356,29 @@ print(json.dumps({"provider":"gemini", "token":"mock-a" if not profile.name.star
         QVERIFY(server.requests.first().headers.toLower().contains("x-goog-api-key: mock-a"));
         server.respond(0, reply(QStringLiteral("北門に集合してください。")));
         QTRY_VERIFY(!restored.testingTranslation());
+        // Match Windows startup: bind before restoring the saved key, then receive a new PT line.
+        QVERIFY(receiver.feedPublicChatLines(QByteArrayLiteral(
+            R"({"channel":"party","sender":"SyntheticSender","message":"Please wait at the north gate.","source":"packet"})" "\n")));
+        QTRY_COMPARE(server.requests.size(), 2);
+        const auto &party = server.requests.last();
+        QVERIFY(party.headers.toLower().contains("x-goog-api-key: mock-a"));
+        QVERIFY(party.requestLine.contains("gemini-3.6-flash:generateContent"));
+        const auto partyJson = QJsonDocument(party.body).toJson();
+        QVERIFY(partyJson.contains("Please wait at the north gate."));
+        QVERIFY(!partyJson.contains("SyntheticSender"));
+        const auto translated = QStringLiteral("北門で待ってください。");
+        server.respond(1, reply(translated));
+        QTRY_COMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), translated);
         restored.useGeminiKey(QStringLiteral("temporary"), false);
         restored.disconnectGemini();
         QCOMPARE(restored.geminiKeyNames().size(), 2);
         restored.selectSavedGeminiKey(1);
         QTRY_VERIFY(!restored.busy() && restored.connected());
-        QVERIFY(!restored.geminiPrivateChatEnabled());
         restored.disconnectGemini();
         QTRY_VERIFY(!restored.busy());
         QCOMPARE(restored.geminiKeyNames().size(), 1);
         restored.useSavedGeminiKey();
         QTRY_VERIFY(restored.connected() && !restored.busy());
-        QVERIFY(restored.geminiPrivateChatEnabled());
         QFile settings(profile.filePath(QStringLiteral("openai.ini")));
         QVERIFY(settings.open(QIODevice::ReadOnly));
         const auto contents = settings.readAll();

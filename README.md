@@ -8,13 +8,13 @@ Linux版はUbuntuを優先し、C++20、Qt 6 / QML、libpcap、SQLiteを使う�
 
 ## 正式版を入手する
 
-[GitHub Releases の最新版](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。[v0.1.3 の変更点](doc/release-v0.1.3.md)
+[GitHub Releases の最新版](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。[v0.2.0 の変更点](doc/release-v0.2.0.md)
 
 Linux は `tar -xzf CACT-Linux-x86_64.tgz` で展開して [CACT/doc/linux.html](doc/linux.html) の依存パッケージを導入し、`cd CACT` → `./CACT --setup` で翻訳サービスを設定します。ゲーム起動後は `./CACT` で X11 / XWayland 上の一般チャットを OCR で読み取ります。Linux 用のパケット受信ランチャーは含まれません。
 
 ## Windows版
 
-Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べます。全体・叫ぶ・PT・ギルド・ささやきの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。PT・ギルド・ささやきの翻訳は初期状態でオフです。
+Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べます。全体・叫ぶ・PT・ギルド・ささやきの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。初期状態では全チャンネルがオンです。クラウド利用時にはPT・ギルド・ささやきの本文も送信対象です。翻訳しないチャンネルはすべてのオーバーレイでオフにしてください。
 
 ### インストールと使い方
 
@@ -28,7 +28,7 @@ Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べま�
 
 認証コードの交換で `invalid_grant` が返ると、CACTは同じ登録を使って新しい認証リンクを一度だけ作ります。CACTに戻り、「既定のブラウザーで開く」または「リンクをコピー」で新しいリンクを開き、同じアカウントでログインしてください。以前のリンクは再利用できません。
 
-ブラウザーに `3p_login_workspace_scope_denied` が出たら、登録に対応するアカウントとワークスペースを確認します。異なるアカウントを使う場合はCACTで認証をキャンセルし、登録済みの連携先を選ぶか「別のアカウントで連携」を押してください。認証とモデル取得が成功すると連携先が切り替わります。PT・ギルド・ささやきの送信許可は登録ごとに設定でき、新しい登録ではオフです。通常起動と接続テストは設定と認証情報を共有しません。
+ブラウザーに `3p_login_workspace_scope_denied` が出たら、登録に対応するアカウントとワークスペースを確認します。異なるアカウントを使う場合はCACTで認証をキャンセルし、登録済みの連携先を選ぶか「別のアカウントで連携」を押してください。認証とモデル取得が成功すると連携先が切り替わります。翻訳対象は登録先を切り替えても変わりません。通常起動と接続テストは設定と認証情報を共有しません。
 
 認証で止まった場合は、CACTの版、ChatGPTのプラン、表示されたエラーコードとリクエストIDをお知らせください。テスト専用の診断ログは `%LOCALAPPDATA%\CACT-Windows-Prototype\chatgpt-test\cact.log` にあります。
 
@@ -46,7 +46,7 @@ Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build
 
 Windows CI は実際にインストールし、開発環境の PATH を外して合成文の起動テストと認証用ランタイムのテストを実行します。HTML の一致・同梱物・アンインストールを確認後に Actions の成果物を作ります。
 
-Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.1.3` タグを対象に、両 OS のテスト成功と main への取り込みを確認してから正式版を公開します。
+Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.2.0` タグを対象に、両 OS のテスト成功と main への取り込みを確認してから正式版を公開します。
 
 ## フレンドとの個人チャット
 
@@ -108,7 +108,7 @@ voice: personal
 | [Strata](https://github.com/Niko1221/Strata/blob/main/docs/DETAILS.md) | `strata` | 8080 | 配信画面のポートとモデル名に合わせます。負荷はStrata側で調整します |
 | [Ollama](https://docs.ollama.com/) | `qwen2.5:1.5b` | 11434 | 導入済みのローカルモデルにCPU 2スレッド、GPU 0層を要求します |
 
-ローカル専用では、新着の公開チャット、依頼した送信用の下書き、対応環境での範囲翻訳に同じサーバーを使います。Windowsでは「ローカル専用に切替」の後に「PTチャットもこのPCで翻訳」をオンにすると、新着のPTも翻訳します。エンジン、モデル名、ポートを変更すると許可はオフに戻ります。ギルド・ささやき・過去ログは自動翻訳しません。
+ローカル専用では、オーバーレイで選んだ新着（PT・ギルド・ささやきを含む）、依頼した送信用の下書き、対応環境での範囲翻訳に同じローカルサーバーを使います。クラウドへのフォールバックは行いません。
 
 CACTの送信先は `127.0.0.1` に限定します。ローカルサーバー側でも外部転送を無効にしてください。翻訳に失敗した受信文は原文を残します。「通常モードに戻す」と従来のクラウド設定も再び有効になります。
 
@@ -120,19 +120,19 @@ Linux・Windows共通の手順です。Ollamaの起動やChatGPTへのログイ�
 2. [Google AI Studio](https://aistudio.google.com/apikey) で発行したキーを入力します。今回だけ使う場合は保存のチェックを外したままにします。
 3. 「Geminiを使用」（保存する場合は「保存して追加」）を押します。「翻訳モデル」を選び、「接続テスト」で合成文の日本語訳を確認します。「利用状況」から Google AI Studio を開けます。
 
-選択中は短文辞書にない新着の公開チャットと、翻訳を依頼した送信用の下書きにGeminiを使います。Windowsでは範囲翻訳にも使えます。「PT・ギルド・ささやきもGeminiへ送って翻訳」をオンにすると、以後この3種類の新着本文もGoogleに送ります。送信者欄や過去ログは自動送信しません。翻訳失敗時も別のクラウドには転送しません。
+Geminiを選ぶと、いずれかの画面で選択中の新着で短文辞書にない本文と、翻訳を依頼した下書きをGoogleに送ります。Windowsでは範囲翻訳にも使えます。送信者欄や過去ログは自動送信しません。翻訳失敗時も別のクラウドには転送しません。
 
-「OSの保護機能で保存し、次回も使う」を選ぶと、LinuxではSecret Service（`secret-tool`）、WindowsではDPAPIでキーを保護します。複数のキーを保存し、一覧から切り替えられます。モデルとWindowsの送信許可は保存キーごとに独立しています。新しいキーと今回だけ使うキーの送信許可はオフで始まります。「連携解除・キー削除」または「保存キーを削除」で選択中の保存キーだけをこのプロファイルから削除できます。Google側でキーを無効にする場合はGoogle AI Studioで操作してください。
+「OSの保護機能で保存し、次回も使う」を選ぶと、LinuxではSecret Service（`secret-tool`）、WindowsではDPAPIでキーを保護します。複数のキーを保存し、一覧から切り替えられます。モデルは保存キーごとに記憶します。「連携解除・キー削除」または「保存キーを削除」で選択中の保存キーだけをこのプロファイルから削除できます。Google側でキーを無効にする場合はGoogle AI Studioで操作してください。
 
-Linuxでは「公開チャットはOllamaを優先し、失敗時にGeminiで翻訳」も選べます。配布版は `./CACT --ollama-model qwen2.5:3b` のように手元のモデル名を指定して起動します。指定しない場合やOllama停止時はGeminiを直接使います。送信用の下書きはこの設定にかかわらずGeminiを使います。クラウドに送らない場合は「ローカル専用に切替」を選んでください。
+Linuxでは「受信チャットはOllamaを優先し、失敗時にGeminiで翻訳」も選べます。配布版は `./CACT --ollama-model qwen2.5:3b` のように手元のモデル名を指定して起動します。指定しない場合やOllama停止時はGeminiを直接使います。送信用の下書きはこの設定にかかわらずGeminiを使います。クラウドに送らない場合は「ローカル専用に切替」を選んでください。
 
 ## 継続的インテグレーション
 
 [Linux CI](.github/workflows/linux.yml) と [Windows CI](.github/workflows/windows.yml) は `main`、`dev/**`、`fix/**` へのpush、プルリクエスト、手動実行に対応します。LinuxはXvfb上のX11、WindowsはQtのオフスクリーン環境で操作バーとキー操作を検証します。両OSで配色の変更・キャンセルと、等倍・2倍表示での背景の透明度を検証します。WindowsのCIでは、テスト用の窓にオーバーレイを重ね、背景を透明にしたとき背面の色の変化が画面に反映されることも確認します。認証と受信のテストは合成データで行います。実ゲームへの接続、実アカウントでの認証は行いません。
 
-両OSで `ctest --test-dir <ビルド先> -R '^cact-chatgpt-translation$' --verbose` を実行すると、翻訳と認証復旧を個別に確認できます。起動時と自動再接続中は新着の公開チャットを最大8件まで待機させます。認証に失敗した場合は原文を残し、後の手動ログインで過去の発言を送ることはありません。テスト用のローカルサーバーを使い、送信用翻訳、同文の別受信、私的通信の除外、保存後の履歴も検証します。
+両OSで `ctest --test-dir <ビルド先> -R '^cact-chatgpt-translation$' --verbose` を実行すると、翻訳と認証復旧を個別に確認できます。起動時と自動再接続中はフィルタで選択した新着チャットを最大8件まで待機させます。認証に失敗した場合は原文を残し、後の手動ログインで過去の発言を送ることはありません。テスト用のローカルサーバーを使い、送信用翻訳、同文の別受信、フィルタ対象外の通信の除外、保存後の履歴も検証します。
 
-`ctest --test-dir <ビルド先> -R '^cact-gemini-translation$' --verbose` では、模擬サーバーと合成文を使ってGeminiの受信・送信用翻訳、キーの切り替えと復元、キー別の送信許可、認証拒否、利用上限を確認できます。実際のAPIキーは不要です。
+`ctest --test-dir <ビルド先> -R '^cact-gemini-translation$' --verbose` では、模擬サーバーと合成文を使ってGeminiの受信・送信用翻訳、キーの切り替えと復元、オーバーレイのフィルタによる送信制御、認証拒否、利用上限を確認できます。実際のAPIキーは不要です。
 
 キー保存のCIでは、Linuxは一時ホームと専用のD-BusセッションでGNOME Keyringを起動し、Windowsは一時プロファイルでDPAPIを使います。どちらも合成キーを保存・復元・削除して、別の連携先の情報が残ることを確認します。
 

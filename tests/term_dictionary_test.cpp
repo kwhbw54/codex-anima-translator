@@ -19,6 +19,7 @@ private slots:
     void opensOnlyTheExportAndPreservesItsBytes();
     void omitsMissingAndAmbiguousTranslations();
     void matchesBoundedTermsAndKoreanParticles();
+    void outgoingJapaneseGlossary();
     void rejectsMissingOutdatedAndOversizedDictionaries();
 #ifdef CACT_TERM_EXPORT_PYTHON
     void loadsAnExportFromCatalogNameColumns();
@@ -70,6 +71,33 @@ void TermDictionaryTest::omitsMissingAndAmbiguousTranslations()
     QVERIFY(dictionary->lookup(u"oversized", English, Japanese).isEmpty());
     QCOMPARE(dictionary->lookup(u"지뢰", Korean, Japanese), QStringLiteral("地雷"));
     QVERIFY(dictionary->hints(u"Watch for a mine.", English, Japanese).isEmpty());
+}
+
+void TermDictionaryTest::outgoingJapaneseGlossary()
+{
+    const TermDictionary bundled;
+    const auto hints = bundled.hints(u"今から猛毒に行く？そのあと湖庭園ハード募集", Japanese, English);
+    QCOMPARE(hints.size(), 2);
+    QCOMPARE(hints.first().target, QStringLiteral("VG"));
+    QCOMPARE(hints.last().target, QStringLiteral("LG Hard"));
+    QCOMPARE(bundled.lookup(u"英雄の墓", Japanese, English), QStringLiteral("Heroes Tomb"));
+    QVERIFY(bundled.hints(u"英雄的な行動と猛毒性", Japanese, English).isEmpty());
+    QVERIFY(bundled.hints(u"英雄に行く", Japanese, French).isEmpty());
+    const auto prompt = bundled.glossaryInstruction({QStringLiteral("背徳行こう"), Japanese, English,
+                                                     cact::TranslationRequest::Kind::Outgoing});
+    QVERIFY(prompt.contains(QStringLiteral("\"target\":\"IC\"")));
+    const QTemporaryDir directory;
+    const auto path = directory.filePath(QStringLiteral("terms.sqlite"));
+    QVERIFY(cact::test::writeTermDictionary(path, {
+        {QStringLiteral("Wind Gate"), QStringLiteral("바람문"), QStringLiteral("風見門")},
+        {QStringLiteral("Venom Ground"), QStringLiteral("합성 던전"), QStringLiteral("猛毒の教練場")},
+    }));
+    const auto dictionary = TermDictionary::load(path);
+    QVERIFY(dictionary);
+    const auto korean = dictionary->hints(u"あとで風見門で集合して猛毒に行く", Japanese, Korean);
+    QCOMPARE(korean.size(), 2);
+    QCOMPARE(korean.first().target, QStringLiteral("바람문"));
+    QCOMPARE(korean.last().target, QStringLiteral("합성 던전"));
 }
 
 void TermDictionaryTest::matchesBoundedTermsAndKoreanParticles()

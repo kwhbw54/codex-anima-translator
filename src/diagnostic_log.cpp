@@ -1,4 +1,5 @@
 #include "diagnostic_log.h"
+#include "cact_build_version.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -52,6 +53,16 @@ void rotateLog(QFile &file)
     static_cast<void>(openLog(file));
 }
 
+QByteArray buildInfo()
+{
+#ifdef Q_OS_WIN
+    constexpr auto platform = "Windows";
+#else
+    constexpr auto platform = "Linux";
+#endif
+    return QByteArray("CACT version=" CACT_VERSION " revision=" CACT_REVISION " platform=") + platform + " Qt=" + qVersion();
+}
+
 void recordMessage(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
     QtMessageHandler previous;
@@ -66,6 +77,9 @@ void recordMessage(QtMsgType type, const QMessageLogContext &context, const QStr
                                 message.left(isOpenAi ? 64 * 1024 : 512) + u'\n').toUtf8();
             if (sink.file.size() + entry.size() > MaxLogBytes) {
                 rotateLog(sink.file);
+                if (sink.file.isOpen()) {
+                    sink.file.write(buildInfo() + " (continued)\n");
+                }
             }
             if (sink.file.isOpen()) {
                 sink.file.write(entry);
@@ -94,13 +108,18 @@ QLoggingCategory &openAiDiagnosticLog()
     return category;
 }
 
+QString DiagnosticLog::version()
+{
+    return QStringLiteral(CACT_VERSION);
+}
+
 DiagnosticLog::DiagnosticLog(const QString &path)
     : lock_(path + QStringLiteral(".lock"))
 {
     if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).absolutePath()) || !lock_.tryLock(0)) {
         return;
     }
-    const QMutexLocker locker(&sink.mutex);
+    QMutexLocker locker(&sink.mutex);
     if (sink.installed) {
         return;
     }
@@ -111,6 +130,8 @@ DiagnosticLog::DiagnosticLog(const QString &path)
         sink.previous = qInstallMessageHandler(recordMessage);
         sink.installed = true;
         enabled_ = true;
+        locker.unlock();
+        qCInfo(activityLog, "%s", buildInfo().constData());
     }
 }
 

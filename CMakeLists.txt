@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CACT LANGUAGES CXX)
+project(CACT VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,7 +45,13 @@ add_library(cact_translation STATIC
 if(NOT WIN32)
     target_sources(cact_translation PRIVATE src/ui/ollama_translation.cpp)
 endif()
-target_include_directories(cact_translation PUBLIC src src/ui)
+add_custom_target(cact_build_version
+    COMMAND "${CMAKE_COMMAND}" "-DVERSION=${PROJECT_VERSION}" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/cact_build_version.h"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_version.cmake"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/cact_build_version.h"
+    VERBATIM)
+add_dependencies(cact_translation cact_build_version)
+target_include_directories(cact_translation PUBLIC src src/ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(cact_translation PUBLIC Qt6::Core Qt6::Network PRIVATE Qt6::Sql)
 
 add_library(cact_overlay_ui OBJECT
@@ -65,6 +71,7 @@ add_library(cact_overlay_ui OBJECT
     src/ui/overlay_x11.h
     src/ui/overlay.qrc
     src/ui/overlay_preferences.cpp
+    src/ui/settings_migration.cpp
     src/ui/overlay_preferences.h
     src/ui/public_screen.cpp
     src/ui/receive_pipe.cpp
@@ -158,6 +165,12 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+
+    add_executable(cact-settings-migration-test tests/settings_migration_test.cpp)
+    target_link_libraries(cact-settings-migration-test PRIVATE cact_overlay_ui Qt6::Test)
+    add_test(NAME cact-settings-migration COMMAND cact-settings-migration-test)
+    set_tests_properties(cact-settings-migration PROPERTIES TIMEOUT 25
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
     add_executable(cact-decoder-test tests/decoder_test.cpp)
     target_link_libraries(cact-decoder-test PRIVATE cact_decoder cact_fixtures Qt6::Test)

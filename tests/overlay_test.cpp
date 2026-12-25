@@ -115,7 +115,7 @@ private slots:
     void removesOverlayBackgroundAtMinimumOpacity();
     void opensChatGptConnectionFromOverlaySettings();
     void retriesRejectedChatGptCodeAndSeparatesAccounts();
-    void savesPrivateChatTranslationPreference();
+    void filtersTranslationAcrossOverlays();
     void restoresWindowPreferences();
     void migratesLegacyWindowPreferences();
     void keepsPrivateContentInMemory();
@@ -176,10 +176,10 @@ void OverlayTest::learnsDungeonAliasesFromMatchingRecruitment()
     QVERIFY(append(QStringLiteral("푸른탑 아무나 한분 VG any 2 3/6")));
     QVERIFY(append(first, Unverified));
     QVERIFY(append(first, Server, Whisper));
-    QVERIFY(history.index(history.rowCount() - 1, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
+    QCOMPARE(backend.jobs.last().request.text, first);
     QVERIFY(append(first, Server, Party));
     QCOMPARE(backend.jobs.last().request.text, first);
-    QCOMPARE(backend.jobs.size(), 4);
+    QCOMPARE(backend.jobs.size(), 5);
     QVERIFY(!QFile::exists(path));
 
     QVERIFY(append(first));
@@ -194,7 +194,7 @@ void OverlayTest::learnsDungeonAliasesFromMatchingRecruitment()
     QCOMPARE(hints.size(), 1);
     QCOMPARE(hints.first().target, QStringLiteral("猛毒"));
     QVERIFY(append(QStringLiteral("푸른탑 아무나 두 분 4/6")));
-    QCOMPARE(backend.jobs.size(), 8);
+    QCOMPARE(backend.jobs.size(), 9);
     QCOMPARE(backend.jobs.last().request.text, QStringLiteral("푸른탑 아무나 두 분 4/6"));
     QVERIFY(dictionary.glossaryInstruction(backend.jobs.last().request).contains(u"猛毒"));
 
@@ -1316,21 +1316,23 @@ void OverlayTest::translatesVerifiedIncomingChat()
     QCOMPARE(::write(descriptors[1], additional.constData(), additional.size()), additional.size());
     QTRY_VERIFY(history.rowCount() >= 8);
     QCOMPARE(history.rowCount(), 8);
-    QCOMPARE(backend.jobs.size(), 6);
+    QCOMPARE(backend.jobs.size(), 8);
     QCOMPARE(backend.jobs.at(3).request.text, QStringLiteral("The gate is open."));
-    QCOMPARE(backend.jobs.at(4).request.text, QStringLiteral("Wait at the bridge."));
-    QCOMPARE(backend.jobs.at(5).request.text, QStringLiteral("SET PARTY CMD appeared again. CACT_SYNTHETIC_PRIVATE_PARTY_PACKET"));
-    QCOMPARE(backend.jobs.at(5).request.source, cact::TranslationLanguage::English);
+    QCOMPARE(backend.jobs.at(5).request.text, QStringLiteral("Wait at the bridge."));
+    QCOMPARE(backend.jobs.at(7).request.text, QStringLiteral("SET PARTY CMD appeared again. CACT_SYNTHETIC_PRIVATE_PARTY_PACKET"));
+    QCOMPARE(backend.jobs.at(7).request.source, cact::TranslationLanguage::English);
     const auto partyRow = history.index(7, 0);
     QVERIFY(partyRow.data(cact::ChatHistory::TranslationPendingRole).toBool());
     const auto partyTranslation = QStringLiteral("合成のパーティーチャットの訳");
-    backend.complete(5, partyTranslation, true);
+    backend.complete(4, QStringLiteral("ささやきの訳"), true);
+    backend.complete(6, QStringLiteral("ギルドの訳"), true);
+    backend.complete(7, partyTranslation, true);
     QCOMPARE(partyRow.data(cact::ChatHistory::TranslationRole).toString(), partyTranslation);
     QCOMPARE(history.index(3, 0).data(cact::ChatHistory::ChannelRole).toInt(),
              static_cast<int>(cact::ChatChannel::World));
     QCOMPARE(history.index(4, 0).data(cact::ChatHistory::ChannelRole).toInt(),
              static_cast<int>(cact::ChatChannel::Whisper));
-    QVERIFY(history.index(4, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
+    QCOMPARE(history.index(4, 0).data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("ささやきの訳"));
     QCOMPARE(history.index(4, 0).data(cact::ChatHistory::MessageRole).toString(),
              QStringLiteral("CACT_SYNTHETIC_PRIVATE_PACKET"));
     QCOMPARE(history.index(5, 0).data(cact::ChatHistory::ChannelRole).toInt(),
@@ -1346,11 +1348,11 @@ void OverlayTest::translatesVerifiedIncomingChat()
     };
     const DisplayedChannel displayedChannels[] = {
         {cact::ChatChannel::Guild, 6, QStringLiteral("[ギルド]"), QStringLiteral("[합성길드]"),
-         QStringLiteral("CACT_SYNTHETIC_PRIVATE_GUILD_PACKET")},
+         QStringLiteral("ギルドの訳"), true},
         {cact::ChatChannel::Party, 7, QStringLiteral("[パーティー]"), QStringLiteral("[合成メンバー]"),
          partyTranslation, true},
         {cact::ChatChannel::Whisper, 4, QStringLiteral("[ささやき]"), QStringLiteral("[Synthetic]"),
-         QStringLiteral("CACT_SYNTHETIC_PRIVATE_PACKET")},
+         QStringLiteral("ささやきの訳"), true},
     };
     for (const auto &displayed : displayedChannels) {
         const auto row = history.index(displayed.row, 0);
@@ -1883,7 +1885,6 @@ emit(provider='chatgpt', token='synthetic-plan-token', expires_at=int(time.time(
     connection.signIn();
     QTRY_VERIFY(connection.connected());
     connection.selectModel(1);
-    connection.setPrivateChatTranslationEnabled(true);
     cact::ChatHistory history;
     QQmlEngine engine;
     cact::OverlayManager manager(engine, history, {}, false, nullptr, 0, &connection);
@@ -1908,7 +1909,6 @@ emit(provider='chatgpt', token='synthetic-plan-token', expires_at=int(time.time(
     QVERIFY(connection.connected());
     QCOMPARE(connection.accountNames().size(), 1);
     QCOMPARE(connection.selectedModelIndex(), 1);
-    QVERIFY(connection.privateChatTranslationEnabled());
     QFile log(logPath);
     QVERIFY(log.open(QIODevice::ReadOnly));
     const auto body = log.readAll();
@@ -1924,42 +1924,68 @@ emit(provider='chatgpt', token='synthetic-plan-token', expires_at=int(time.time(
     QCOMPARE(connection.activeAccountIndex(), 1);
     QVERIFY(picker->isVisible());
     QCOMPARE(connection.selectedModelIndex(), 0);
-    QVERIFY(!connection.privateChatTranslationEnabled());
     cact::OpenAiConnection restored(directory.path(), path, nullptr, true);
     restored.restore(true, {});
     QTRY_VERIFY(restored.connected());
     QCOMPARE(restored.activeAccountIndex(), 1);
-    QVERIFY(!restored.privateChatTranslationEnabled());
     restored.signInSavedAccount(0);
     QTRY_VERIFY(!restored.busy());
     QCOMPARE(restored.activeAccountIndex(), 0);
     QCOMPARE(restored.selectedModelIndex(), 1);
-    QVERIFY(restored.privateChatTranslationEnabled());
 }
 
-void OverlayTest::savesPrivateChatTranslationPreference()
+void OverlayTest::filtersTranslationAcrossOverlays()
 {
-    const QTemporaryDir directory;
+    using namespace cact;
+    QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    cact::ChatHistory history;
-    cact::OpenAiConnection connection(directory.path(), {}, nullptr, true);
+    const auto path = directory.filePath(QStringLiteral("overlays.json"));
     QQmlEngine engine;
-    cact::OverlayManager manager(engine, history, {}, false, nullptr, 0, &connection);
-    manager.showOpenAiConnection();
-    auto *dialog = manager.findChild<QQuickWindow *>(QStringLiteral("openAiConnectionWindow"));
-    QVERIFY(dialog);
-    QTRY_VERIFY(dialog->isExposed());
-    auto *allowPrivate = dialog->findChild<QQuickItem *>(QStringLiteral("privateChatTranslationSetting"));
-    QVERIFY(allowPrivate && allowPrivate->isVisible());
-    QVERIFY(!allowPrivate->property("checked").toBool());
-    click(*dialog, *allowPrivate);
-    QVERIFY(connection.privateChatTranslationEnabled());
-    cact::OpenAiConnection restored(directory.path(), {}, nullptr, true);
-    QVERIFY(restored.privateChatTranslationEnabled());
-    click(*dialog, *allowPrivate);
-    QVERIFY(!connection.privateChatTranslationEnabled());
-    cact::OpenAiConnection afterDisabling(directory.path(), {}, nullptr, true);
-    QVERIFY(!afterDisabling.privateChatTranslationEnabled());
+    ChatHistory history;
+    ControlledTranslationBackend backend;
+    ChatTranslation translation(history, backend);
+    OverlayManager manager(engine, history, path, false);
+    manager.bindTranslationFilters(translation);
+    auto *first = manager.openWindow();
+    auto *second = manager.openWindow();
+    QVERIFY(first && second);
+    auto *a = first->findChild<OverlayPreferences *>();
+    auto *b = second->findChild<OverlayPreferences *>();
+    QVERIFY(a && b);
+    QCOMPARE(a->settings().visibleChannels, AllOverlayChannels);
+    const auto receive = [&](ChatChannel channel) {
+        return translation.appendReceivedChat({QStringLiteral("Fixture"), QStringLiteral("Wait at the tower."),
+            channel, MessageKind::Chat, MessageOrigin::Server});
+    };
+    for (auto channel : {ChatChannel::Party, ChatChannel::Guild, ChatChannel::Whisper, ChatChannel::World}) {
+        const auto count = backend.jobs.size();
+        QVERIFY(receive(channel));
+        QCOMPARE(backend.jobs.size(), count + 1);
+        a->setChannelVisible(static_cast<int>(channel), false);
+        QVERIFY(receive(channel));
+        QCOMPARE(backend.jobs.size(), count + 2);
+        b->setChannelVisible(static_cast<int>(channel), false);
+        QVERIFY(receive(channel));
+        QCOMPARE(backend.jobs.size(), count + 2);
+    }
+    b->setChannelVisible(static_cast<int>(ChatChannel::Party), true);
+    QVERIFY(receive(ChatChannel::Party));
+    QCOMPARE(backend.jobs.size(), 9);
+    second->close();
+    QVERIFY(receive(ChatChannel::Party));
+    QCOMPARE(backend.jobs.size(), 9);
+    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("gracias"), ChatChannel::Party,
+                                            MessageKind::Chat, MessageOrigin::Server}));
+    QVERIFY(history.index(history.rowCount() - 1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
+    manager.saveSettings();
+    ChatHistory restoredHistory;
+    ChatTranslation restored(restoredHistory, backend);
+    OverlayManager reopened(engine, restoredHistory, path, false);
+    reopened.bindTranslationFilters(restored);
+    QVERIFY(reopened.restoreWindows());
+    QVERIFY(restored.appendReceivedChat({{}, QStringLiteral("Wait here."), ChatChannel::Party,
+                                        MessageKind::Chat, MessageOrigin::Server}));
+    QCOMPARE(backend.jobs.size(), 9);
 }
 
 void OverlayTest::restoresWindowPreferences()

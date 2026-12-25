@@ -4,6 +4,17 @@
 
 namespace cact {
 
+// Some backends return reasoning as ordinary text, without <think> tags.
+// Require both a description of the user and a discussion of the model's task.
+inline bool containsTranslationReasoning(const QString &original, const QString &text)
+{
+    static const QRegularExpression reasoning(QStringLiteral(
+        R"(\A[\s#>*_]*(?:since\s+)?the\s+user\b.{0,512}?\b(?:my role is|the instructions? says?|)"
+        R"(re-?read the instructions?|no target language|return only the translation|i(?:'ll| will) translate)\b)"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    return reasoning.match(text).hasMatch() && !reasoning.match(original).hasMatch();
+}
+
 // A model may explain a short chat message in English and include just enough
 // Japanese in its examples to pass a writing-system check. Keep OCR separate.
 inline bool looksLikeChatCommentary(const QString &original, const QString &text)
@@ -17,7 +28,8 @@ inline bool looksLikeChatCommentary(const QString &original, const QString &text
     if (text.isEmpty() || text == original) {
         return false;
     }
-    if (heading.match(text).hasMatch() && !heading.match(original).hasMatch()) {
+    if (containsTranslationReasoning(original, text) ||
+        (heading.match(text).hasMatch() && !heading.match(original).hasMatch())) {
         return true;
     }
     return original.trimmed().size() <= 16 && text.size() > 96 &&

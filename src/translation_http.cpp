@@ -84,9 +84,30 @@ void HttpTranslationBackend::cancel(quint64 requestId)
     }
 }
 
+QNetworkReply *HttpTranslationBackend::beginWarmup(const QNetworkRequest &request, const QByteArray &body)
+{
+    warmingUp_ = true;
+    return network_.post(request, body);
+}
+
+void HttpTranslationBackend::finishWarmup(bool ready)
+{
+    if (!ready) {
+        // Keep routing eligible live chat to the fallback during the retry interval.
+        // Local-only requests must not be held across repeated failed loads.
+        const auto waiting = std::exchange(queue_, {});
+        for (const auto &job : waiting) {
+            complete(job.requestId, {}, "warmup failed", std::chrono::milliseconds(job.elapsed.elapsed()));
+        }
+        return;
+    }
+    warmingUp_ = false;
+    startNext();
+}
+
 void HttpTranslationBackend::startNext()
 {
-    while (!activeReply_ && !queue_.isEmpty()) {
+    while (!warmingUp_ && !activeReply_ && !queue_.isEmpty()) {
         auto job = queue_.dequeue();
         const auto elapsed = std::chrono::milliseconds(job.elapsed.elapsed());
         if (job.request.rawHeader("Authorization") != request_.rawHeader("Authorization") ||

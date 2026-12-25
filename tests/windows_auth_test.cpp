@@ -82,7 +82,6 @@ private slots:
         QTRY_VERIFY(!connection.busy());
         QVERIFY(!connection.signInLinkReady());
         QCOMPARE(connection.accountNames().size(), 1);
-        QVERIFY(!connection.privateChatTranslationEnabled());
     }
 };
 

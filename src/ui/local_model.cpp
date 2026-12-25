@@ -1,3 +1,4 @@
+#include "settings_migration.h"
 #include "local_model.h"
 
 #include "chat_translation.h"
@@ -22,7 +23,6 @@ LocalModel::LocalModel(const QString &profile)
         ? static_cast<LocalChatConfig::Engine>(engine) : LocalChatConfig::LlamaCpp;
     config_.model = settings.value("local/model", config_.model).toString();
     config_.port = settings.value("local/port", config_.port).toInt();
-    translateParty_ = settings.value("local/translateParty", false).toBool();
     if (settings.value("local/enabled", false).toBool()) {
         // A broken or offline local selection must never turn on a cloud route.
         replace(true);
@@ -51,22 +51,8 @@ void LocalModel::use(int engine, const QString &model, int port)
         emit changed();
         return;
     }
-    if (selection.engine != config_.engine || selection.model != config_.model || selection.port != config_.port) {
-        translateParty_ = false;
-        emit translatePartyChanged();
-    }
     config_ = selection;
     replace(true);
-    save();
-}
-
-void LocalModel::setTranslateParty(bool enabled)
-{
-    if (!active() || translateParty_ == enabled) {
-        return;
-    }
-    translateParty_ = enabled;
-    emit translatePartyChanged();
     save();
 }
 
@@ -113,8 +99,7 @@ void LocalModel::save()
         settings.setValue("local/model", model());
         settings.setValue("local/port", port());
         settings.setValue("local/enabled", active());
-        settings.setValue("local/translateParty", translateParty_);
-        settings.sync();
+        saveSettings(settings);
         if (settings.status() == QSettings::NoError) {
             return;
         }
