@@ -78,7 +78,7 @@ void ChatHistory::formatArchiveMessages(QList<ChatLog::Message> &messages) const
         if (looksLikeChatCommentary(message.event.message, message.translation)) {
             message.translation.clear();
         }
-        if (archiveFormatter_ && isTranslatableChatChannel(message.event.channel, message.event.origin)) {
+        if (archiveFormatter_ && isLocalArchiveTranslationChannel(message.event.channel, message.event.origin)) {
             message.translation = archiveFormatter_(message.event.message, message.translation);
         }
     }

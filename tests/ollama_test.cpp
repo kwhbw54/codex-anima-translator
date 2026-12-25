@@ -48,8 +48,8 @@ private slots:
     void translatesAdditionalWorldChatLanguages();
     void rendersPublicChatShorthand();
     void passesRecruitmentToModelUnchanged();
-    void fallsBackForPublicChatOnly();
-    void routesPublicChatWhileOllamaLoads();
+    void fallsBackForSelectedVerifiedChat();
+    void routesSelectedChatWhileOllamaLoads();
     void retriesFailedPreloadBeforeUsingLocalChat();
     void recoversKoreanAfterInvalidChatGptReply_data();
     void recoversKoreanAfterInvalidChatGptReply();
@@ -87,7 +87,7 @@ void OllamaTest::requestsSelectedOutgoingLanguages()
                               QStringLiteral("문 앞에서 기다려 주세요."), QStringLiteral("Warten Sie am Tor."),
                               QStringLiteral("Attendez devant la porte."), QStringLiteral("Подождите у ворот."),
                               QStringLiteral("請在門口等候。"), QStringLiteral("Espera en la puerta.")};
-    const auto draft = QStringLiteral("門の前で待ってください。");
+    const auto draft = QStringLiteral("猛毒の門の前で待ってください。");
     QCOMPARE(outgoing.targetLanguages().size(), languages.size());
     QCOMPARE(outgoing.targetIndex(), 0);
     for (int index = 0; index < languages.size(); ++index) {
@@ -101,6 +101,9 @@ void OllamaTest::requestsSelectedOutgoingLanguages()
         const auto messages = ollama.requests.at(index).body.value("messages").toArray();
         const auto instructions = messages.at(0).toObject().value("content").toString();
         QVERIFY(instructions.contains(u"MMORPGのチャットの翻訳"));
+        QCOMPARE(instructions.contains(u"\"target\":\"VG\""), index == 0);
+        QVERIFY(instructions.endsWith(QStringLiteral(
+            "Translate the next message into %1. Output only the translated chat line.").arg(languages.at(index))));
         QCOMPARE(instructions.contains(cact::DefaultOutgoingTone), index == 0);
         QCOMPARE(instructions.contains(u"No emoji"), index != 0);
         QVERIFY(messages.at(0).toObject().value("content").toString().contains(
@@ -227,6 +230,7 @@ void OllamaTest::sendsOnlyMatchingGlossaryHints()
     const auto messages = ollama.requests.first().body.value("messages").toArray();
     const auto system = messages.at(0).toObject().value("content").toString();
     QVERIFY(system.contains(u"MMORPGのチャットの翻訳"));
+    QVERIFY(system.endsWith(u"Translate the next message into Japanese. Output only the translated chat line."));
     QVERIFY(system.contains(QStringLiteral("translate copper as 銅")));
     QVERIFY(system.contains(QStringLiteral("healing potions")));
     QVERIFY(system.contains(QStringLiteral("回復薬")));
@@ -854,7 +858,7 @@ void OllamaTest::passesRecruitmentToModelUnchanged()
     }
 }
 
-void OllamaTest::fallsBackForPublicChatOnly()
+void OllamaTest::fallsBackForSelectedVerifiedChat()
 {
     const QTemporaryDir directory;
     const auto logPath = directory.filePath(QStringLiteral("cact.log"));
@@ -950,8 +954,12 @@ void OllamaTest::fallsBackForPublicChatOnly()
     QCOMPARE(partyRequest.at(1).toObject().value("content").toString(), partyBody);
     QVERIFY(!QJsonDocument(local.requests.last().body).toJson().contains("Party test sender"));
     local.respond(5, {}, "503 Service Unavailable");
-    QTRY_VERIFY(history.index(7, 0).data(ChatHistory::TranslationFailedRole).toBool());
-    QCOMPARE(remote.requests.size(), 3);
+    QTRY_COMPARE(remote.requests.size(), 4);
+    QCOMPARE(remote.requests.last().body.value("input").toString(), partyBody);
+    QVERIFY(!QJsonDocument(remote.requests.last().body).toJson().contains("Party test sender"));
+    remote.respond(3, verified);
+    QTRY_COMPARE(history.index(7, 0).data(ChatHistory::TranslationRole).toString(),
+                 QStringLiteral("回復薬を2個と旗を3本ください。"));
 
     QFile log(logPath);
     QVERIFY(log.open(QIODevice::ReadOnly));
@@ -968,7 +976,7 @@ void OllamaTest::fallsBackForPublicChatOnly()
     QVERIFY(!entries.contains("synthetic-api-key"));
 }
 
-void OllamaTest::routesPublicChatWhileOllamaLoads()
+void OllamaTest::routesSelectedChatWhileOllamaLoads()
 {
     using enum cact::ChatChannel;
     LocalOllama local;
@@ -994,6 +1002,7 @@ void OllamaTest::routesPublicChatWhileOllamaLoads()
     QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic sender"), message, World,
         cact::MessageKind::Chat, cact::MessageOrigin::Server}));
     const auto party = QStringLiteral("Bring the party supplies.");
+    translation.setTranslationChannels(1u << static_cast<int>(World));
     for (const auto channel : {Party, Guild, Whisper, Mail}) {
         QVERIFY(translation.appendReceivedChat({{}, party, channel, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
     }
@@ -1004,9 +1013,11 @@ void OllamaTest::routesPublicChatWhileOllamaLoads()
     QCOMPARE(remote.requests.first().body.value("input").toArray().first().toObject().value("content").toString(), message);
     QCOMPARE(local.requests.size(), 1);
 
-    // Keep the cloud reply in flight while local-only work resumes. No replay on either service.
+    // Keep the cloud reply in flight while local processing resumes. No replay on either service.
     local.respond(0, R"({"model":"synthetic:1","done":true,"done_reason":"load"})");
     QTRY_VERIFY(!ollama.isWarmingUp());
+    translation.setTranslationChannels(~0u);
+    QVERIFY(translation.appendReceivedChat({{}, party, Party, cact::MessageKind::Chat, cact::MessageOrigin::Server}));
     QTRY_COMPARE(local.requests.size(), 2);
     QCOMPARE(local.requests.last().body.value("messages").toArray().last().toObject().value("content").toString(), party);
     local.respond(1, success);
@@ -1022,8 +1033,9 @@ void OllamaTest::routesPublicChatWhileOllamaLoads()
         R"({"type":"message","role":"assistant","status":"completed","content":[)"
         R"({"type":"output_text","text":"北門に集合。"}]}]}})" "\n\n"));
     QTRY_COMPARE(history.index(0, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("北門に集合。"));
-    QTRY_COMPARE(history.index(1, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("合成の訳文"));
+    QVERIFY(history.index(1, 0).data(ChatHistory::OriginalOnlyRole).toBool());
     QTRY_COMPARE(history.index(5, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("合成の訳文"));
+    QTRY_COMPARE(history.index(6, 0).data(ChatHistory::TranslationRole).toString(), QStringLiteral("合成の訳文"));
     QCOMPARE(remote.requests.size(), 1);
     QCOMPARE(local.requests.size(), 3);
 }
@@ -1044,8 +1056,8 @@ void OllamaTest::retriesFailedPreloadBeforeUsingLocalChat()
     cact::ChatTranslation translation(history, ollama, nullptr, &fallback);
     ollama.preload();
     QTRY_COMPARE(local.requests.size(), 1);
-    QVERIFY(translation.appendReceivedChat({{}, QStringLiteral("Wait behind the gate."), cact::ChatChannel::Party,
-        cact::MessageKind::Chat, cact::MessageOrigin::Server}));
+    QVERIFY(translation.append({{}, QStringLiteral("Wait behind the gate."), cact::ChatChannel::Party,
+        cact::MessageKind::Chat, cact::MessageOrigin::Server}, TranslationLanguage::English));
     local.respond(0, R"({"model":"unrelated","done":true,"done_reason":"load"})");
     QTRY_VERIFY(history.index(0, 0).data(ChatHistory::TranslationFailedRole).toBool());
     QVERIFY(ollama.isWarmingUp());
@@ -1154,6 +1166,7 @@ void OllamaTest::fallsBackWithoutOllamaDuringCredentialRestore()
     cact::ChatTranslation translation(history, offline, nullptr, &fallback);
     translation.setCloudRestoring(true);
     const auto message = QStringLiteral("북문에서 기다릴게요.");
+    translation.setTranslationChannels(1u << static_cast<int>(World));
     for (const auto channel : {World, Party, Guild, Whisper, Mail}) {
         QVERIFY(translation.appendReceivedChat({QStringLiteral("Synthetic Sender"), message, channel,
             cact::MessageKind::Chat, cact::MessageOrigin::Server}));

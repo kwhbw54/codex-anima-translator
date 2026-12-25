@@ -29,7 +29,7 @@ enum class SpeakerKind { Unknown, Player, Npc, Anima };
     return channel == ChatChannel::Normal || channel == ChatChannel::Shout || channel == ChatChannel::World;
 }
 
-[[nodiscard]] constexpr bool isTranslatableChatChannel(ChatChannel channel, MessageOrigin origin)
+[[nodiscard]] constexpr bool isLocalArchiveTranslationChannel(ChatChannel channel, MessageOrigin origin)
 {
     return isPublicChatChannel(channel) || (channel == ChatChannel::Party && origin == MessageOrigin::Server);
 }

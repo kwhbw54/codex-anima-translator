@@ -1,3 +1,4 @@
+#include "settings_migration.h"
 #include "chat_history.h"
 #include "chat_rules.h"
 #include "chat_translation.h"
@@ -173,7 +174,9 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(QStringLiteral("CACT-Windows-Prototype"));
     qunsetenv("OPENAI_API_KEY");
 
+    QCoreApplication::setApplicationVersion(cact::DiagnosticLog::version());
     QCommandLineParser parser;
+    parser.addVersionOption();
     parser.setApplicationDescription(QStringLiteral("CACT Windows ChatGPT prototype"));
     parser.addHelpOption();
     const QCommandLineOption demoOption(QStringLiteral("demo"), QStringLiteral("Show synthetic chat without packet capture."));
@@ -205,6 +208,9 @@ int main(int argc, char *argv[])
     const QDir profile(connectionTest ? QDir(profilePath).filePath(testProfileName) : profilePath);
     const QDir data(connectionTest ? QDir(dataPath).filePath(testProfileName) : dataPath);
     cact::DiagnosticLog diagnostics(data.filePath(QStringLiteral("cact.log")));
+    QQmlEngine engine;
+    if (!cact::prepareSettings(engine, profile.path()))
+        return 1;
     if (connectionTest) {
         qCInfo(cact::activityLog, "CACT ChatGPT connection test profile started");
     }
@@ -248,7 +254,6 @@ int main(int argc, char *argv[])
     cact::ChatTranslation translation(history, *connection.backend(), &*dictionary, nullptr,
                                       cact::ChatTranslation::Routing::ChatGptOnly);
     connection.bindTranslation(translation);
-    QQmlEngine engine;
 #ifdef Q_OS_WIN
     cact::WindowsScreenReader screenReader(engine, translation);
 #endif
@@ -273,6 +278,7 @@ int main(int argc, char *argv[])
     if (!windows.restoreWindows()) {
         return 1;
     }
+    windows.bindTranslationFilters(translation);
     windows.showFirstSettings();
 
     if (selfTest) {

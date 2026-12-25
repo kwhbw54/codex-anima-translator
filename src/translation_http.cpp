@@ -93,7 +93,7 @@ QNetworkReply *HttpTranslationBackend::beginWarmup(const QNetworkRequest &reques
 void HttpTranslationBackend::finishWarmup(bool ready)
 {
     if (!ready) {
-        // Keep routing eligible public chat to the fallback during the retry interval.
+        // Keep routing eligible live chat to the fallback during the retry interval.
         // Local-only requests must not be held across repeated failed loads.
         const auto waiting = std::exchange(queue_, {});
         for (const auto &job : waiting) {

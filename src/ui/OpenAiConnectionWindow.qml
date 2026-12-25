@@ -15,7 +15,7 @@ ApplicationWindow {
     readonly property int selectedTab: connection.localModel.active ? 2 : (connection.geminiSelected ? 1 : 0)
     property bool showTabHint: false
     readonly property bool showKey: !root.connection.signingIn && (root.geminiForm || !root.connection.chatGptOnly)
-    title: qsTr("CACT · 翻訳サービス連携")
+    title: qsTr("CACT %1 · 翻訳サービス連携").arg(Qt.application.version)
     width: 540
     height: 530
     minimumWidth: 440
@@ -70,7 +70,6 @@ ApplicationWindow {
         anchors.margins: 20
         anchors.topMargin: services.y + services.height + 10
         local: root.connection.localModel
-        supportsPartyTranslation: root.connection.chatGptOnly
         onDisabled: services.currentIndex = root.selectedTab
     }
 
@@ -83,13 +82,10 @@ ApplicationWindow {
 
         Label {
             Layout.fillWidth: true
-            text: root.geminiForm && root.connection.geminiFallback
-                ? qsTr("Ollamaが無効・停止中のときや翻訳に失敗したときは、公開チャットの本文をGoogleに送ります。依頼した下書きは直接Googleに送ります。APIは有料の場合があります。")
-                : root.geminiForm
-                ? qsTr("新着の公開チャットと、翻訳を依頼した下書きの本文をGoogleに送ります。APIの利用料が発生する場合があります。")
-                : root.connection.chatGptOnly
-                ? qsTr("定型ルールで訳せない新着の公開チャットは、本文をChatGPTへ送って翻訳します。連携したアカウントのプランの利用枠を使います。")
-                : qsTr("Ollamaの停止中など、ローカルで訳せない新着の公開チャットは本文をOpenAIへ送ります。ChatGPTで連携すると、プランの利用枠を使います。")
+            text: (root.geminiForm
+                   ? (root.connection.geminiFallback ? qsTr("Ollamaで訳せない場合はGoogleに送ります。") : qsTr("Googleに送ります。APIは有料の場合があります。"))
+                   : root.connection.chatGptOnly ? qsTr("ChatGPTに送ります。") : qsTr("Ollamaで訳せない場合はOpenAIに送ります。"))
+                  + qsTr("いずれかのオーバーレイで選んだ新着の本文（PT・ギルド・ささやきを含む）が対象です。送信用の下書きは翻訳を依頼したときに送ります。")
             wrapMode: Text.Wrap
         }
 
@@ -191,29 +187,12 @@ ApplicationWindow {
         }
 
         CheckBox {
-            objectName: "privateChatTranslationSetting"
-            visible: !root.geminiForm && !root.connection.geminiSelected && root.connection.chatGptOnly && !root.connection.signingIn
-            text: qsTr("PT・ギルド・ささやきもChatGPTへ送って翻訳")
-            checked: root.connection.privateChatTranslationEnabled
-            onToggled: root.connection.privateChatTranslationEnabled = checked
-        }
-
-        CheckBox {
             objectName: "geminiFallbackSetting"
             visible: root.geminiForm && root.connection.geminiSelected && !root.connection.chatGptOnly
             enabled: !root.connection.busy && root.connection.connected
-            text: qsTr("公開チャットはOllamaを優先し、失敗時にGeminiで翻訳")
+            text: qsTr("受信チャットはOllamaを優先し、失敗時にGeminiで翻訳")
             checked: root.connection.geminiFallback
             onToggled: root.connection.geminiFallback = checked
-        }
-
-        CheckBox {
-            objectName: "geminiPrivateChatTranslationSetting"
-            visible: root.geminiForm && root.connection.geminiSelected && root.connection.chatGptOnly
-            enabled: !root.connection.busy && (root.connection.connected || checked)
-            text: qsTr("PT・ギルド・ささやきもGeminiへ送って翻訳")
-            checked: root.connection.geminiPrivateChatEnabled
-            onToggled: root.connection.geminiPrivateChatEnabled = checked
         }
 
         RowLayout {

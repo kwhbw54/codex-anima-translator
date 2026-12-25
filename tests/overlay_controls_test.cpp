@@ -1,4 +1,6 @@
 #include "chat_history.h"
+#include "chat_translation.h"
+#include "local_translation_server.h"
 #include "openai_connection.h"
 #include "outgoing_translation.h"
 #include "overlay.h"
@@ -271,16 +273,7 @@ private slots:
         click(apply);
         QTRY_VERIFY(connection.localModel()->active());
         QVERIFY(test->isEnabled() && disable->isVisible());
-        auto *party = dialog->findChild<QQuickItem *>(QStringLiteral("localPartyTranslationSetting"));
-        QVERIFY(party);
-        QTRY_COMPARE(party->isVisible(), cloudOnly);
-        if (cloudOnly) {
-            frames.clear();
-            dialog->update();
-            QTRY_VERIFY(!frames.isEmpty());
-            click(party);
-            QTRY_VERIFY(connection.localModel()->translateParty());
-        }
+        QVERIFY(!dialog->findChild<QQuickItem *>(QStringLiteral("localPartyTranslationSetting")));
         QCOMPARE(connection.localModel()->port(), 18080);
         QCOMPARE(connection.localModel()->model(), QStringLiteral("hy-mt3"));
         auto *gemini = dialog->findChild<QQuickItem *>(QStringLiteral("geminiTab"));
@@ -294,7 +287,6 @@ private slots:
             QTRY_VERIFY(!frames.isEmpty());
             click(apply);
             QTRY_COMPARE(connection.localModel()->engine(), index);
-            QVERIFY(!connection.localModel()->translateParty());
             QCOMPARE(connection.localModel()->port(), index == 1 ? 8080 : 11434);
             QCOMPARE(connection.localModel()->model(),
                      index == 1 ? QStringLiteral("strata") : QStringLiteral("qwen2.5:1.5b"));
@@ -320,8 +312,13 @@ private slots:
         QFETCH(bool, cloudOnly);
         QTemporaryDir profile;
         QVERIFY(profile.isValid());
-        cact::OpenAiConnection connection(profile.path(), {}, nullptr, cloudOnly);
+        cact::test::LocalTranslationServer server;
+        QVERIFY(server.server.listen(QHostAddress::LocalHost));
+        const QUrl endpoint(QStringLiteral("http://127.0.0.1:%1").arg(server.server.serverPort()));
+        cact::OpenAiConnection connection(profile.path(), {}, nullptr, cloudOnly, endpoint);
         cact::ChatHistory history;
+        cact::ChatTranslation translation(history, connection, nullptr, nullptr, cact::ChatTranslation::Routing::ChatGptOnly);
+        connection.bindTranslation(translation);
         QQmlEngine engine;
         cact::OverlayManager manager(engine, history, {}, true, connection.backend(), 0, &connection);
         manager.showOpenAiConnection();
@@ -348,23 +345,31 @@ private slots:
         QVERIFY(key->property("text").toString().isEmpty());
         auto *test = dialog->findChild<QQuickItem *>(QStringLiteral("testChatGptTranslation"));
         QVERIFY(test && test->isVisible() && test->isEnabled());
-        auto *permission = dialog->findChild<QQuickItem *>(QStringLiteral("privateChatTranslationSetting"));
-        QVERIFY(permission && !permission->isVisible());
-        auto *geminiPermission = dialog->findChild<QQuickItem *>(QStringLiteral("geminiPrivateChatTranslationSetting"));
+        QVERIFY(!dialog->findChild<QQuickItem *>(QStringLiteral("privateChatTranslationSetting")));
+        QVERIFY(!dialog->findChild<QQuickItem *>(QStringLiteral("geminiPrivateChatTranslationSetting")));
         auto *fallback = dialog->findChild<QQuickItem *>(QStringLiteral("geminiFallbackSetting"));
         auto *models = dialog->findChild<QQuickItem *>(QStringLiteral("chatGptModelPicker"));
         auto *usage = dialog->findChild<QQuickItem *>(QStringLiteral("geminiUsage"));
         QVERIFY(models && models->isEnabled() && models->property("count").toInt() >= 2);
         QVERIFY(usage && usage->isVisible() && usage->isEnabled());
-        QVERIFY(geminiPermission && geminiPermission->isVisible() == cloudOnly);
         QVERIFY(fallback && fallback->isVisible() == !cloudOnly);
         frames.clear();
         dialog->update();
         QTRY_VERIFY(!frames.isEmpty());
         if (cloudOnly) {
-            click(geminiPermission);
-            QTRY_VERIFY(connection.geminiPrivateChatEnabled());
-            QVERIFY(!connection.privateChatTranslationEnabled());
+            const auto receive = [&] {
+                return translation.appendReceivedChat({QStringLiteral("Synthetic"), QStringLiteral("Wait at the east gate."),
+                    cact::ChatChannel::Party, cact::MessageKind::Chat, cact::MessageOrigin::Server});
+            };
+            QVERIFY(receive());
+            QTRY_COMPARE(server.requests.size(), 1);
+            server.respond(0, R"({"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"東門で待って。"}]}}]})");
+            QTRY_COMPARE(history.index(0, 0).data(cact::ChatHistory::TranslationRole).toString(), QStringLiteral("東門で待って。"));
+            connection.useGeminiKey(QStringLiteral("synthetic-replacement"), false);
+            translation.setTranslationChannels(0);
+            QVERIFY(receive());
+            QVERIFY(history.index(1, 0).data(cact::ChatHistory::OriginalOnlyRole).toBool());
+            QCOMPARE(server.requests.size(), 1);
         } else {
             click(fallback);
             QTRY_VERIFY(connection.geminiFallback());

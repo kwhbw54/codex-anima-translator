@@ -161,8 +161,7 @@ bool readDungeons(const QJsonArray &rows, QList<DungeonTerm> &dungeons)
         }
         return true;
     };
-    for (const auto &value : rows) {
-        const auto row = value.toObject();
+    const auto appendDungeon = [&](const QJsonObject &row, bool fallback) {
         DungeonTerm term;
         term.english = field(row.value("en"));
         term.japaneseFallback = field(row.value("ja"));
@@ -178,6 +177,9 @@ bool readDungeons(const QJsonArray &rows, QList<DungeonTerm> &dungeons)
             !readAliases(row.value("en_hard_aliases"), term.englishHardAliases)) {
             return false;
         }
+        if (fallback) {
+            term.koreanAliases.removeIf([&](const QString &alias) { return koreanKeys.contains(key(alias)); });
+        }
         QStringList english{term.english};
         if (!term.abbreviation.isEmpty()) {
             english.append(term.abbreviation);
@@ -189,6 +191,12 @@ bool readDungeons(const QJsonArray &rows, QList<DungeonTerm> &dungeons)
             return false;
         }
         dungeons.append(std::move(term));
+        return true;
+    };
+    for (const auto &value : rows) {
+        if (!appendDungeon(value.toObject(), false)) {
+            return false;
+        }
     }
     // Fill only old default alias lists in memory. A name reassigned to another dungeon wins.
     for (qsizetype i = 0; i < dungeons.size(); ++i) {
@@ -201,6 +209,16 @@ bool readDungeons(const QJsonArray &rows, QList<DungeonTerm> &dungeons)
                 if (!koreanKeys.contains(alias)) {
                     term.koreanAliases.append(alias);
                 }
+            }
+        }
+    }
+    // Supply Lake Garden to older profiles without overwriting custom aliases or settings.
+    if (rows.size() < 64 && !englishKeys.contains(QStringLiteral("lg")) &&
+        !englishKeys.contains(QStringLiteral("lake garden"))) {
+        const auto defaults = QJsonDocument::fromJson(defaultChatRules()).object().value("dungeons").toArray();
+        for (const auto &value : defaults) {
+            if (value.toObject().value("code").toString() == u"LG") {
+                return appendDungeon(value.toObject(), true);
             }
         }
     }

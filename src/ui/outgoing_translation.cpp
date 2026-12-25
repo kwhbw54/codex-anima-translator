@@ -1,5 +1,8 @@
 #include "outgoing_translation.h"
 
+#include "diagnostic_log.h"
+#include "japanese_output.h"
+
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QRegularExpression>
@@ -86,7 +89,7 @@ QString outgoingLine(QString text, const QString &draft)
     // Never join commentary or another suggestion to the line that will be pasted.
     static const QRegularExpression extra(QStringLiteral(R"(\R|</?(?:think|analysis|reasoning)>|<\|)"),
                                           QRegularExpression::CaseInsensitiveOption);
-    if (text.contains(extra) || text.contains(echo) || text.contains(label)) {
+    if (text.contains(extra) || text.contains(echo) || text.contains(label) || containsTranslationReasoning(draft, text)) {
         return {};
     }
     return text.simplified();
@@ -122,7 +125,9 @@ void OutgoingTranslation::setBackend(TranslationBackend &backend)
                 const bool hasControl = std::any_of(line.cbegin(), line.cend(), [](QChar character) {
                     return character.category() == QChar::Other_Control;
                 });
-                if (!line.isEmpty() && !hasControl) {
+                const bool accepted = !line.isEmpty() && !hasControl;
+                qCInfo(activityLog, "Outgoing translation %s", accepted ? "accepted" : succeeded ? "rejected" : "failed");
+                if (accepted) {
                     translation_ = line;
                 } else if (succeeded) {
                     errorMessage_ = tr("訳文だけを取り出せませんでした。もう一度翻訳してください。");

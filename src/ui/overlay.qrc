@@ -9,6 +9,7 @@
         <file>OverlayControls.qml</file>
         <file>OverlayDragArea.qml</file>
         <file>OverlaySettingsWindow.qml</file>
+        <file>SettingsMigration.qml</file>
         <file>OpenAiConnectionWindow.qml</file>
         <file>LocalModelPanel.qml</file>
         <file>OutgoingComposer.qml</file>

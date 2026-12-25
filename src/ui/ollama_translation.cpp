@@ -42,6 +42,10 @@ QByteArray requestBody(const QString &model, const TranslationRequest &request, 
     }
     instruction += dictionary.glossaryInstruction(request);
     instruction.prepend(chatTranslationContext(request.kind));
+    if (request.kind != TranslationRequest::Kind::Region) {
+        // Keep the destination explicit after the multilingual glossary and style examples.
+        instruction += QStringLiteral("\nTranslate the next message into %1. Output only the translated chat line.").arg(target);
+    }
     const QJsonArray messages{
         QJsonObject{{QStringLiteral("role"), QStringLiteral("system")},
                     {QStringLiteral("content"), instruction}},

@@ -1,6 +1,7 @@
 #include "overlay.h"
 
 #include "chat_history.h"
+#include "chat_translation.h"
 #include "openai_connection.h"
 #include "outgoing_translation.h"
 #include "region_translation.h"
@@ -247,6 +248,19 @@ bool OverlayManager::canSelectRegion() const
     return hasInputRegions() && regionTranslation_ && regionTranslation_->available();
 }
 
+void OverlayManager::bindTranslationFilters(ChatTranslation &translation)
+{
+    const auto update = [this, &translation] {
+        quint32 channels = 0;
+        for (const auto &entry : windows_) {
+            channels |= entry.preferences->settings().visibleChannels;
+        }
+        translation.setTranslationChannels(channels);
+    };
+    connect(this, &OverlayManager::channelFiltersChanged, &translation, update);
+    update();
+}
+
 QQuickWindow *OverlayManager::openWindow()
 {
     return createOverlay(OverlaySettings{});
@@ -296,6 +310,8 @@ QQuickWindow *OverlayManager::createOverlay(const OverlaySettings &settings)
     connect(window, &QWindow::widthChanged, this, &OverlayManager::scheduleSave);
     connect(window, &QWindow::heightChanged, this, &OverlayManager::scheduleSave);
     connect(view, &OverlayPreferences::channelsChanged, this, &OverlayManager::scheduleSave);
+    connect(view, &OverlayPreferences::channelsChanged, this, &OverlayManager::channelFiltersChanged);
+    emit channelFiltersChanged();
     connect(view, &OverlayPreferences::displayChanged, this, &OverlayManager::scheduleSave);
     connect(view, &OverlayPreferences::autoFollowChanged, this, &OverlayManager::scheduleSave);
     connect(view, &OverlayPreferences::flagsChanged, this, &OverlayManager::scheduleSave);
@@ -760,7 +776,7 @@ QList<ChatLog::Message> OverlayManager::viewedArchiveRows() const
     QList<ChatLog::Message> messages;
     for (const auto &entry : windows_) {
         for (auto row = entry.archiveRows.crbegin(); row != entry.archiveRows.crend(); ++row) {
-            if (row->translation.isEmpty() && isTranslatableChatChannel(row->event.channel, row->event.origin)) {
+            if (row->translation.isEmpty() && isLocalArchiveTranslationChannel(row->event.channel, row->event.origin)) {
                 messages.append(*row);
             }
         }
@@ -991,6 +1007,7 @@ void OverlayManager::closeOverlay(QQuickWindow *window)
         saveSettings();
     }
     windows_.removeIf([window](const WindowEntry &item) { return item.overlay == window; });
+    emit channelFiltersChanged();
     emit archiveRowsChanged();
     window->deleteLater();
     if (windows_.isEmpty()) {
