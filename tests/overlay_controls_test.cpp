@@ -1,4 +1,5 @@
 #include "chat_history.h"
+#include "chat_log.h"
 #include "chat_translation.h"
 #include "local_translation_server.h"
 #include "openai_connection.h"
@@ -576,6 +577,49 @@ private slots:
         QCOMPARE(preferences->translationColor(), QColor("#aabbcc"));
         QCOMPARE(preferences->settings().colors[0], QColor("#336699"));
         QCOMPARE(preferences->settings().colors[1], initial.colors[1]);
+    }
+
+    void latestButtonResumesLiveChat()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        cact::ChatLog log(profile.filePath(QStringLiteral("history")));
+        QVERIFY(log.isOpen());
+        cact::ChatHistory history;
+        history.restoreChatLog(log);
+        const auto append = [&history](int index) {
+            return history.appendOriginal({QStringLiteral("Synthetic"), QStringLiteral("Synthetic chat %1").arg(index),
+                                           cact::ChatChannel::World, cact::MessageKind::Chat, cact::MessageOrigin::Server});
+        };
+        for (int i = 0; i < 40; ++i)
+            QVERIFY(append(i));
+        QQmlEngine engine;
+        cact::OverlayManager manager(engine, history, profile.filePath(QStringLiteral("overlays.json")));
+        auto *window = manager.openWindow();
+        QVERIFY(window);
+        QTRY_VERIFY(window->isExposed());
+        auto *preferences = window->findChild<cact::OverlayPreferences *>();
+        auto *view = window->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+        auto *latest = window->findChild<QQuickItem *>(QStringLiteral("jumpToLatest"));
+        QVERIFY(preferences && view && latest);
+        preferences->setChannelVisible(static_cast<int>(cact::ChatChannel::World), true);
+        QTRY_VERIFY(view->property("atYEnd").toBool());
+        preferences->setHistoryMode(true);
+        QTRY_VERIFY(latest->isVisible() && latest->isEnabled());
+        QVERIFY(preferences->sourceModel() != &history);
+        QTRY_COMPARE(preferences->rowCount(), 40);
+        QVERIFY(QMetaObject::invokeMethod(view, "positionViewAtBeginning"));
+        QTRY_VERIFY(!view->property("atYEnd").toBool());
+        QVERIFY(append(40));
+        QCOMPARE(preferences->rowCount(), 40);
+        click(latest);
+        QTRY_VERIFY(!preferences->historyMode());
+        QCOMPARE(preferences->sourceModel(), &history);
+        QTRY_COMPARE(preferences->rowCount(), 41);
+        QTRY_VERIFY(view->property("atYEnd").toBool());
+        QVERIFY(append(41));
+        QTRY_COMPARE(view->property("count").toInt(), 42);
+        QTRY_VERIFY(view->property("atYEnd").toBool());
     }
 
     void toolbarAndShortcuts()
