@@ -60,12 +60,19 @@ for dll in libgcc_s_seh-1 libstdc++-6 libwinpthread-1; do
 done
 if [[ ${MSYSTEM:-} == UCRT64 ]]; then
     mkdir "$out/licenses"
-    pacman -Qoq "${sources[@]}" "$bin/tesseract.exe" "$MINGW_PREFIX"/share/tessdata/{jpn,eng,kor,chi_tra}.traineddata \
+    mapfile -d '' -t qt_payload < <(find "$qt/qml/QtQml" "$qt/qml/QtQuick" "$qt/qml/QtCore" "$qt/qml/Qt" -type f -print0)
+    pacman -Qoq "${sources[@]}" "${qt_payload[@]}" \
+        "$qt/plugins/platforms/qwindows.dll" "$qt/plugins/sqldrivers/qsqlite.dll" "$qt/plugins/tls/qschannelbackend.dll" \
+        "$bin/tesseract.exe" "$MINGW_PREFIX"/share/tessdata/{jpn,eng,kor,chi_tra}.traineddata \
         | sort -u > "$out/licenses/packages.txt"
+    mapfile -t packages < "$out/licenses/packages.txt"
+    pacman -Q "${packages[@]}" > "$out/licenses/packages-versions.txt"
+    pacman -Qi "${packages[@]}" > "$out/licenses/packages-details.txt"
     while read -r package; do
         folder="$MINGW_PREFIX/share/licenses/${package#mingw-w64-ucrt-x86_64-}"
         if [[ -d $folder ]]; then cp -R "$folder" "$out/licenses/"; fi
     done < "$out/licenses/packages.txt"
     test -d "$out/licenses/qt6-base"
     test -d "$out/licenses/qt6-declarative"
+    (cd "$out" && find . -type f -printf "%P\n" | LC_ALL=C sort) > "$out/licenses/payload-files.txt"
 fi

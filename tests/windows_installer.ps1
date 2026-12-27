@@ -1,5 +1,5 @@
 # Test the actual installer in a clean Windows runner. Do not start live capture.
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer, [string]$ExpectedSigner = "")
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP "CACT test $([guid]::NewGuid())"
 $install = Join-Path $root '日本語 CACT'
@@ -12,6 +12,13 @@ function Invoke-CheckedProgram([string]$File, [string]$Arguments) {
     if ($process.ExitCode -ne 0) { throw "$File exited with $($process.ExitCode)" }
 }
 
+function Assert-Signed([string]$File) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $File
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $ExpectedSigner -or !$signature.TimeStamperCertificate) {
+        throw "Absent, invalid, unexpected or untimestamped signature: $File"
+    }
+}
+if ($ExpectedSigner) { Assert-Signed $Installer }
 Invoke-CheckedProgram $Installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$install`""
 $exe = Join-Path $install 'CACT-Windows-Prototype.exe'
 $html = Join-Path $install 'doc/index.html'
@@ -22,9 +29,18 @@ try {
             'tessdata/kor.traineddata', 'tessdata/chi_tra.traineddata',
             'CACT-ChatGPT-Test.cmd', 'cact-openai-connection.py', 'python/python.exe', 'plugins/platforms/qwindows.dll',
             'plugins/sqldrivers/qsqlite.dll', 'plugins/tls/qschannelbackend.dll', 'qml/QtQuick/Controls/Basic/qmldir',
-            'Qt6Quick.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'qt.conf', 'doc/index.html')) {
+            'LICENSE', 'PRIVACY.md', 'CODE_SIGNING.md', 'THIRD_PARTY.md', 'licenses/packages-versions.txt', 'licenses/packages-details.txt', 'licenses/payload-files.txt', 'Qt6Quick.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'qt.conf', 'doc/index.html')) {
         if (!(Test-Path -LiteralPath (Join-Path $install $file) -PathType Leaf)) { throw "Missing $file" }
     }
+    foreach ($notice in 'LICENSE','PRIVACY.md','CODE_SIGNING.md','THIRD_PARTY.md') {
+        if ((Get-FileHash (Join-Path $install $notice)).Hash -ne (Get-FileHash $notice).Hash) { throw "Installed notice differs: $notice" }
+    }
+    foreach ($file in $exe, (Join-Path $install 'cact-windows-chat-capture.exe')) {
+        $info = (Get-Item -LiteralPath $file).VersionInfo
+        if ($info.ProductName -cne 'Codex Anima Chat Translator' -or $info.ProductVersion -cne '0.2.2') { throw "Incorrect version information: $file" }
+        if ($ExpectedSigner) { Assert-Signed $file }
+    }
+    if ($ExpectedSigner) { Assert-Signed $uninstall }
     if ((Get-FileHash $html).Hash -ne $guide.Hash) { throw 'Installed guide differs from source' }
     $unexpected = Get-ChildItem $install -Recurse -File -Include 'wpcap.dll','Packet.dll','npcap*.exe','*-test.exe','*.dpapi','*.sqlite','*.log','*.pcap*'
     if ($unexpected) { throw "Unexpected files: $unexpected" }

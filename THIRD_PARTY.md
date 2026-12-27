@@ -1,0 +1,38 @@
+# Third-party software and source availability
+
+CACT's own source is GPL-3.0-only. Independent dependencies keep their own
+licenses. The following is a **pre-release audit**, not a declaration that all
+transitive packages or all externally hosted services have been cleared.
+
+| Component | License / boundary | Distribution and required evidence |
+| --- | --- | --- |
+| Qt 6 Core, Network, Quick, QML, SQL, plugins | GPLv3 or LGPLv3, plus component-specific terms | Windows DLLs and QML bundled; Linux system packages. Preserve notices and provide the exact corresponding source for distributed copyleft binaries, including MSYS2 patches and build instructions. [Qt licensing](https://doc.qt.io/qt-6/licensing.html) |
+| GCC / MinGW-w64 / winpthreads | GPL with GCC runtime exception and permissive licenses, package-specific | Windows runtime DLLs bundled. Verify individual copyright files, exact source versions and applicable runtime exceptions. [GCC Runtime Library Exception](https://www.gnu.org/licenses/gcc-exception-3.1.html) |
+| Tesseract and language data | Apache-2.0, verify each data package | Windows bundled; Linux installed separately. Preserve notices and license. [Tesseract](https://github.com/tesseract-ocr/tesseract) |
+| Leptonica, image/compression/Unicode libraries, SQLite and other transitive dependencies | Mixed permissive/copyleft terms | Review exact staged package inventory, not just direct dependencies. Provide licenses and corresponding source where required. |
+| Python embedded runtime, PyJWT, cryptography, cffi, pycparser | PSF / MIT / Apache-2.0 or BSD / BSD; inspect embedded native dependencies and wheel notices | Windows runtime and wheels downloaded at pinned hashes in `cmake/windows_auth.cmake`. Preserve included notices and review bundled native code and source obligations. [Python license](https://docs.python.org/3/license.html) |
+| X11, libxcb, libpcap | Permissive licenses | Linux build/system packages; libpcap probe is not part of the Linux tarball. |
+| Npcap | Proprietary, not OSS | Only SDK headers used at build time; no Npcap DLL, driver or installer distributed in CACT. End users install it separately. Verify licensing of used headers and runtime interoperability, and obtain SignPath eligibility confirmation before signing. [Npcap terms](https://npcap.com/guide/#npcap-license) |
+| Inno Setup 6.7.4 | Separate Inno Setup license | Compiler is a build dependency; generated setup/uninstaller include its runtime. Review terms and confirm SignPath accepts signing CACT-specific generated executables. [Inno Setup](https://jrsoftware.org/inno-setup) |
+| Local AI engines/models, cloud providers, game | Separate external services and user-installed products | Not part of the installers. Their terms govern use; CACT does not relicense their software or models. |
+
+## Release acceptance
+
+- Review the Windows CI `licenses/packages.txt`, `packages-versions.txt`,
+  `packages-details.txt`, wheel license files and complete staged file inventory.
+- For every bundled GPL/LGPL binary, identify its exact corresponding source,
+  including packaging patches and build scripts. Provide it alongside the binary
+  release or via a compliant equivalent-access source distribution. Do not rely on
+  links to a moving upstream branch or on CACT's source tag alone.
+- Record the reviewed source material and its hashes in a versioned release
+  source manifest; retain access for the required period. The release workflow
+  requires `doc/v0.2.2-source-manifest.json` containing
+  `windows_packages_sha256` (SHA-256 of the exact staged package-version list) and
+  `sources` (list of objects with `component`, HTTPS `url`, lowercase SHA-256).
+  This is evidence for manual review, not automatic legal clearance.
+- Do not distribute Npcap or re-sign third-party DLLs under CACT's SignPath policy.
+- The v0.2.2 release configuration must not be enabled until these steps and the
+  SignPath review are complete. Ordinary unsigned PR builds are test artifacts,
+  not signed production releases.
+
+The maintainer must set repository variable `CACT_V022_SOURCE_REVIEW_SHA` to the exact reviewed release commit only after all source distribution obligations are satisfied. Rebuilding the rolling MSYS2 environment with different package versions must fail the production signature gate.
