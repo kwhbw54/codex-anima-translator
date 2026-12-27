@@ -3,6 +3,16 @@
 AppId=CodexAnimaChatTranslator
 AppName=Codex Anima Chat Translator
 AppVersion={#Revision}
+VersionInfoVersion={#ProductVersion}
+VersionInfoProductVersion={#ProductVersion}
+VersionInfoProductName=Codex Anima Chat Translator
+VersionInfoDescription=Codex Anima Chat Translator
+InfoBeforeFile=privacy.txt
+LicenseFile={#Payload}\INSTALL-LICENSES.txt
+#ifdef SignedUninstallerCache
+SignedUninstaller=yes
+SignedUninstallerDir={#SignedUninstallerCache}
+#endif
 AppVerName=Codex Anima Chat Translator ({#Revision})
 DefaultDirName={localappdata}\Programs\CACT
 DefaultGroupName=CACT

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CACT VERSION 0.2.1 LANGUAGES CXX)
+project(CACT VERSION 0.2.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -103,8 +103,12 @@ if(CACT_BUILD_CHATGPT_PROTOTYPE)
     add_executable(cact-chatgpt-prototype WIN32 src/chatgpt_prototype.cpp)
     target_link_libraries(cact-chatgpt-prototype PRIVATE cact_overlay_ui)
     if(WIN32)
+        enable_language(RC)
+        configure_file(packaging/windows/version.rc.in cact-version.rc @ONLY)
+        target_sources(cact-chatgpt-prototype PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/cact-version.rc")
         find_path(CACT_NPCAP_INCLUDE_DIR NAMES pcap/pcap.h REQUIRED)
         add_executable(cact-windows-chat-capture tools/windows_chat_capture.cpp)
+        target_sources(cact-windows-chat-capture PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/cact-version.rc")
         target_include_directories(cact-windows-chat-capture PRIVATE "${CACT_NPCAP_INCLUDE_DIR}")
         target_link_libraries(cact-windows-chat-capture PRIVATE cact_receive Qt6::Network iphlpapi ws2_32)
         set_target_properties(cact-chatgpt-prototype PROPERTIES OUTPUT_NAME CACT-Windows-Prototype)
@@ -131,6 +135,7 @@ if(CACT_BUILD_CHATGPT_PROTOTYPE)
                 "${cact_windows_dir}/CACT-Local-LLM.cmd"
                 "${cact_windows_dir}/cact-openai-connection.py"
                 DESTINATION . COMPONENT WindowsApp)
+            install(FILES LICENSE PRIVACY.md CODE_SIGNING.md THIRD_PARTY.md DESTINATION . COMPONENT WindowsApp)
             install(FILES doc/index.html DESTINATION doc COMPONENT WindowsApp)
             install(DIRECTORY "${cact_windows_dir}/python" DESTINATION . COMPONENT WindowsApp
                 PATTERN ".cact-runtime" EXCLUDE PATTERN "__pycache__" EXCLUDE PATTERN "*.pyc" EXCLUDE)
@@ -149,6 +154,7 @@ if(CACT_BUILD_SCREEN_OCR)
         DESTINATION . COMPONENT LinuxApp)
     install(FILES tools/screen_chat_ocr.py "${CMAKE_CURRENT_BINARY_DIR}/cact-openai-connection.py"
         DESTINATION . COMPONENT LinuxApp)
+    install(FILES LICENSE PRIVACY.md CODE_SIGNING.md THIRD_PARTY.md DESTINATION . COMPONENT LinuxApp)
     install(FILES doc/linux.html DESTINATION doc COMPONENT LinuxApp)
 endif()
 
