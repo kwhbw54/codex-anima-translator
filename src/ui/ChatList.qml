@@ -24,8 +24,10 @@ ListView {
     }
 
     function goToLatest() {
+        // The archive is a snapshot, not the live source model.
+        // Leaving history mode reconnects the overlay to incoming chat.
         if (preferences.historyMode)
-            windowManager.showLatestHistory(overlay)
+            preferences.historyMode = false
         jumpToLatest()
     }
 

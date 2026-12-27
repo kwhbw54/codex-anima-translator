@@ -579,15 +579,25 @@ void OverlayTest::browsesSavedChatWithTheOverlayChannelFilter()
 
     QVERIFY(live.appendOriginal({{}, QStringLiteral("Guild live message"), Guild, MessageKind::Chat, Server}));
     QCOMPARE(preferences->index(199, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 250"));
-    click(*settings, *historyToggle);
-    QVERIFY(!preferences->historyMode());
+    // "Latest" must leave the archived snapshot and resume live updates.
+    auto *latest = window->findChild<QQuickItem *>(QStringLiteral("jumpToLatest"));
+    QVERIFY(latest);
+    click(*window, *latest);
+    QTRY_VERIFY(!preferences->historyMode());
+    QCOMPARE(preferences->sourceModel(), &live);
+    QTRY_VERIFY(view->property("atYEnd").toBool());
+    QVERIFY(preferences->autoFollow());
+    QVERIFY(live.appendOriginal({{}, QStringLiteral("Guild after returning live"), Guild, MessageKind::Chat, Server}));
+    QTRY_COMPARE(preferences->index(99, 0).data(cact::ChatHistory::MessageRole).toString(),
+                 QStringLiteral("Guild after returning live"));
+    QTRY_VERIFY(view->property("atYEnd").toBool());
     for (int row = 0; row <= cact::ChatHistory::MaxEntries; ++row) {
         QVERIFY(live.appendOriginal({{}, QStringLiteral("Synthetic world arrival"), World, MessageKind::Chat, Server}));
     }
     QCOMPARE(live.rowCount(), 2 * cact::ChatHistory::MaxEntries);
     QCOMPARE(preferences->rowCount(), 100);
-    QCOMPARE(preferences->index(0, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 152"));
-    QCOMPARE(preferences->index(99, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild live message"));
+    QCOMPARE(preferences->index(0, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild 153"));
+    QCOMPARE(preferences->index(99, 0).data(cact::ChatHistory::MessageRole).toString(), QStringLiteral("Guild after returning live"));
     QTRY_VERIFY(view->property("atYEnd").toBool());
     QTRY_COMPARE(window->flags().testFlag(Qt::WindowTransparentForInput), !manager.hasInputRegions());
 }
@@ -917,6 +927,16 @@ void OverlayTest::followsNewMessagesUnlessBrowsingHistory()
     click(*first, *latest);
     QTRY_VERIFY(left->property("atYEnd").toBool());
     QVERIFY(!left->property("browsingHistory").toBool());
+
+    // Scrolling back down in the live model also resumes follow.
+    wheel(*first, *left, 120);
+    QTRY_VERIFY(left->property("browsingHistory").toBool());
+    wheel(*first, *left, -1200);
+    QTRY_VERIFY(left->property("atYEnd").toBool());
+    QTRY_VERIFY(!left->property("browsingHistory").toBool());
+    QVERIFY(cact::appendSyntheticSample(demo.translation, 1));
+    QTRY_VERIFY(left->property("atYEnd").toBool());
+
     preferences->setAutoFollow(false);
     QVERIFY(cact::appendSyntheticSample(demo.translation, 1));
     QTRY_VERIFY(!left->property("atYEnd").toBool());

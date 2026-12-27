@@ -206,7 +206,8 @@ Window {
             OverlayButton {
                 objectName: "jumpToLatest"
                 text: qsTr("最新へ")
-                enabled: history.count > 0 && (root.preferences.historyMode || !history.atYEnd)
+                enabled: root.preferences.historyMode || (history.count > 0
+                         && (history.browsingHistory || !history.atYEnd))
                 onClicked: history.goToLatest()
             }
 
