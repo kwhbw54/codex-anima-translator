@@ -69,4 +69,5 @@ Do not download or install Npcap automatically as part of the CACT installer.
   releases additionally require SignPath approval. Ordinary PR builds remain
   test artifacts, not formal releases.
 
-The maintainer must set repository variable `CACT_V022_SOURCE_REVIEW_SHA` to the exact reviewed release commit only after all source distribution obligations are satisfied. Rebuilding the rolling MSYS2 environment with different package versions must fail the formal release gate, whether signed or unsigned.
+For the explicitly unsigned v0.2.2 release only, additional manual third-party license review and the `CACT_V022_SOURCE_REVIEW_SHA` attestation are deferred; this is not a declaration of legal clearance. The automated dependency inventory, notices, exact source manifest and source archive verification remain required. For production signing, the maintainer must set the review SHA to the exact reviewed release commit only after all source distribution obligations are satisfied. Rebuilding the rolling MSYS2 environment with different package versions must fail the formal release gate, whether signed or unsigned.
+
