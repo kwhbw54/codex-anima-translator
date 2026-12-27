@@ -21,7 +21,9 @@ a later version before enabling production signing.
 - Validate originating release tag, all signatures and timestamp, installed
   files and uninstall, and calculate checksums **after** signing.
 - v0.2.2 is an explicitly unsigned pre-enrollment release, not a fallback after
-  failed signing. Source/license review and installation tests remain mandatory.
+  failed signing. Installation tests and automated source/inventory checks remain
+  mandatory. Additional manual third-party license review is deferred for v0.2.2
+  only; production signing still requires completed source/license review.
   After enrollment, a separate versioned release must explicitly enable signing;
   if approval or signature verification fails, do not publish or fall back to unsigned artifacts.
 - [Privacy policy](PRIVACY.md) and [third-party notices / source audit](THIRD_PARTY.md).
@@ -44,7 +46,7 @@ GitHub repository variables: `SIGNPATH_ORGANIZATION_ID`,
 `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_POLICY_SLUG`, `SIGNPATH_PAYLOAD_CONFIG`,
 `SIGNPATH_UNINSTALL_CONFIG`, `SIGNPATH_INSTALLER_CONFIG`,
 `SIGNPATH_SIGNER_SUBJECT` (exact certificate subject supplied by SignPath) and
-`CACT_V022_SOURCE_REVIEW_SHA` (see third-party audit).
+`CACT_V022_SOURCE_REVIEW_SHA` (see third-party audit; required for the gated signing path).
 The submitter-only API token must be configured as the GitHub Actions secret
 `SIGNPATH_API_TOKEN`; never put its value in code, logs or documentation.
 Enforce a protected release tag policy and restrict secret access; do not enable
