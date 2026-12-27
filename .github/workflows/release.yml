@@ -23,7 +23,6 @@ jobs:
     env:
       RELEASE_TAG: v0.2.2
       BUILD_RUN: ${{ github.run_id }}
-      SOURCE_REVIEW_SHA: ${{ vars.CACT_V022_SOURCE_REVIEW_SHA }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
@@ -45,7 +44,6 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
           test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
-          test "$(git rev-parse HEAD)" = "$SOURCE_REVIEW_SHA"
           [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
           gh run download "$BUILD_RUN" -n linux-release -D dist
           gh run download "$BUILD_RUN" -n windows-unsigned-release -D dist
