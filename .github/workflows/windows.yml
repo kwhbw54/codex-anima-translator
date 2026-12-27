@@ -142,7 +142,7 @@ jobs:
           if-no-files-found: error
 
       - name: Match exact dependency inventory to reviewed source manifest
-        if: inputs.sign_release
+        if: github.ref == 'refs/tags/v0.2.2'
         shell: pwsh
         run: |
           $manifest = Get-Content 'doc/v0.2.2-source-manifest.json' -Raw | ConvertFrom-Json
@@ -327,7 +327,17 @@ jobs:
           archive: false
           if-no-files-found: error
 
-      - name: Stage the tested Windows release
+      - name: Stage the tested unsigned Windows release
+        if: "!inputs.sign_release && github.ref == 'refs/tags/v0.2.2'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-unsigned-release
+          path: |
+            build/CACT-Windows-x64-Setup.exe
+            build/CACT-Windows-Guide.html
+          if-no-files-found: error
+
+      - name: Stage the tested signed Windows release
         if: inputs.sign_release && github.ref == 'refs/tags/v0.2.2'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -22,7 +22,7 @@ Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べま�
 
 ### インストールと使い方
 
-[正式版の配布ページ](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。v0.2.1 以前のインストーラは未署名です。v0.2.2 以降の正式公開は署名・ライセンス検証を条件とします。入手元と `SHA256SUMS.txt` を確認してください。
+[正式版の配布ページ](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。v0.2.2 までの CACT インストーラは未署名です。v0.2.2 は SignPath Foundation の審査に先行する版で、署名工程は準備済みですが無効です。署名開始は別のリリースで明示し、開始後は署名・ライセンス検証を条件とします。入手元と `SHA256SUMS.txt` を確認してください。
 
 インストール後はスタートメニューの「CACT デモ」でゲームなしの動作確認、「CACT」で通常起動、「CACT 使い方」で同梱の説明書を開けます。インストール先は既定で `%LOCALAPPDATA%\Programs\CACT` です。ゲームの受信には別途 Npcap、ローカル翻訳には別途エンジンとモデルが必要です。インストールだけでは受信やログインは始まりません。
 

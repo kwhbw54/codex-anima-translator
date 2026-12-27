@@ -8,7 +8,7 @@ VersionInfoProductVersion={#ProductVersion}
 VersionInfoProductName=Codex Anima Chat Translator
 VersionInfoDescription=Codex Anima Chat Translator
 InfoBeforeFile=privacy.txt
-LicenseFile={#Payload}\LICENSE
+LicenseFile={#Payload}\INSTALL-LICENSES.txt
 #ifdef SignedUninstallerCache
 SignedUninstaller=yes
 SignedUninstallerDir={#SignedUninstallerCache}

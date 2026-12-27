@@ -29,9 +29,14 @@ try {
             'tessdata/kor.traineddata', 'tessdata/chi_tra.traineddata',
             'CACT-ChatGPT-Test.cmd', 'cact-openai-connection.py', 'python/python.exe', 'plugins/platforms/qwindows.dll',
             'plugins/sqldrivers/qsqlite.dll', 'plugins/tls/qschannelbackend.dll', 'qml/QtQuick/Controls/Basic/qmldir',
-            'LICENSE', 'PRIVACY.md', 'CODE_SIGNING.md', 'THIRD_PARTY.md', 'licenses/packages-versions.txt', 'licenses/packages-details.txt', 'licenses/payload-files.txt', 'Qt6Quick.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'qt.conf', 'doc/index.html')) {
+            'INSTALL-LICENSES.txt', 'LICENSE', 'PRIVACY.md', 'CODE_SIGNING.md', 'THIRD_PARTY.md', 'licenses/packages-versions.txt', 'licenses/packages-details.txt', 'licenses/payload-files.txt', 'Qt6Quick.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'qt.conf', 'doc/index.html')) {
         if (!(Test-Path -LiteralPath (Join-Path $install $file) -PathType Leaf)) { throw "Missing $file" }
     }
+    foreach ($noticeDir in 'giflib','icu','libidn2','openjpeg2','tesseract-data-chi_tra','tesseract-data-eng','tesseract-data-jpn','tesseract-data-kor','npcap-sdk-headers','inno-setup','python-embedded','cryptography-rust','cryptography-openssl') {
+        if (!(Get-ChildItem (Join-Path $install "licenses/$noticeDir") -File -Recurse)) { throw "Missing license notices: $noticeDir" }
+    }
+    $installTerms = Get-Content (Join-Path $install 'INSTALL-LICENSES.txt') -Raw
+    if ($installTerms -notmatch 'Additional Conditions for this Windows binary build' -or $installTerms -notmatch 'GNU GENERAL PUBLIC LICENSE') { throw 'Missing distinct installer component terms' }
     foreach ($notice in 'LICENSE','PRIVACY.md','CODE_SIGNING.md','THIRD_PARTY.md') {
         if ((Get-FileHash (Join-Path $install $notice)).Hash -ne (Get-FileHash $notice).Hash) { throw "Installed notice differs: $notice" }
     }

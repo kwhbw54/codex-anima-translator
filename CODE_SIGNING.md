@@ -3,7 +3,9 @@
 CACT intends to apply for free code signing by [SignPath.io](https://signpath.io/)
 with a certificate provided by [SignPath Foundation](https://signpath.org/).
 Enrollment is pending; this statement does not claim that CACT has been approved
-or that previous releases are signed.
+or that v0.2.2 or previous releases are signed. The v0.2.2 release workflow does
+not receive the SignPath API token. Update the explicit tag and review policy in
+a later version before enabling production signing.
 
 - Maintainer, committer, reviewer and release approver: [kwhbw54](https://github.com/kwhbw54).
   External contributions require maintainer review. Every signing request requires
@@ -18,8 +20,10 @@ or that previous releases are signed.
   of eligibility before production signing. No signing on PR or branch CI.
 - Validate originating release tag, all signatures and timestamp, installed
   files and uninstall, and calculate checksums **after** signing.
-- If enrollment, manual approval, source/license review, signature verification,
-  or installation tests fail, do not publish the release. Do not fall back to unsigned artifacts.
+- v0.2.2 is an explicitly unsigned pre-enrollment release, not a fallback after
+  failed signing. Source/license review and installation tests remain mandatory.
+  After enrollment, a separate versioned release must explicitly enable signing;
+  if approval or signature verification fails, do not publish or fall back to unsigned artifacts.
 - [Privacy policy](PRIVACY.md) and [third-party notices / source audit](THIRD_PARTY.md).
 - Report suspected signing abuse to the maintainer and cooperate with SignPath Foundation's review.
 

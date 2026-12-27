@@ -10,7 +10,7 @@ transitive packages or all externally hosted services have been cleared.
 | GCC / MinGW-w64 / winpthreads | GPL with GCC runtime exception and permissive licenses, package-specific | Windows runtime DLLs bundled. Verify individual copyright files, exact source versions and applicable runtime exceptions. [GCC Runtime Library Exception](https://www.gnu.org/licenses/gcc-exception-3.1.html) |
 | Tesseract and language data | Apache-2.0, verify each data package | Windows bundled; Linux installed separately. Preserve notices and license. [Tesseract](https://github.com/tesseract-ocr/tesseract) |
 | Leptonica, image/compression/Unicode libraries, SQLite and other transitive dependencies | Mixed permissive/copyleft terms | Review exact staged package inventory, not just direct dependencies. Provide licenses and corresponding source where required. |
-| Python embedded runtime, PyJWT, cryptography, cffi, pycparser | PSF / MIT / Apache-2.0 or BSD / BSD; inspect embedded native dependencies and wheel notices | Windows runtime and wheels downloaded at pinned hashes in `cmake/windows_auth.cmake`. Preserve included notices and review bundled native code and source obligations. [Python license](https://docs.python.org/3/license.html) |
+| Python embedded runtime, PyJWT, cryptography, cffi, pycparser | PSF / MIT / Apache-2.0 or BSD / BSD; inspect embedded native dependencies and wheel notices | Windows runtime and wheels downloaded at pinned hashes in `cmake/windows_auth.cmake`. Preserve included notices, supplemental native and Rust dependency notices, and review bundled native code and source obligations. The official embedded Windows build contains Microsoft Distributable Code with additional, separate redistribution conditions. The installer presents the Python license including those conditions; they do not alter CACT’s GPL. Verify actual redistribution authorization before the release. [Python license](https://docs.python.org/3/license.html) |
 | X11, libxcb, libpcap | Permissive licenses | Linux build/system packages; libpcap probe is not part of the Linux tarball. |
 | Npcap | Proprietary, not OSS; external runtime dependency | Only SDK headers used at build time; no Npcap DLL, driver, installer or SDK is distributed in CACT. At runtime CACT loads the separately installed library. End users obtain Npcap from its official site under its own license; this is the distribution model recommended by the vendor. Npcap is outside CACT's signing scope. Confirm SDK-header terms, GPLv3 runtime interoperability and SignPath eligibility before production signing. [Npcap license](https://github.com/nmap/npcap/blob/master/LICENSE) / [vendor guidance](https://github.com/nmap/npcap#license) |
 | Inno Setup 6.7.4 | Separate Inno Setup license | Compiler is a build dependency; generated setup/uninstaller include its runtime. Review terms and confirm SignPath accepts signing CACT-specific generated executables. [Inno Setup](https://jrsoftware.org/inno-setup) |
@@ -24,6 +24,30 @@ disclosed in the SignPath Foundation application. Neither the absence of
 redistribution nor the adoption of GPLv3 is a legal determination about
 runtime interoperability; obtain clarification before production release.
 Do not download or install Npcap automatically as part of the CACT installer.
+
+## v0.2.2 inventory and evidence
+
+- [Exact Windows package versions](doc/v0.2.2-windows-packages.txt)
+  and [license inventory](doc/v0.2.2-windows-license-inventory.tsv), plus the
+  [source manifest](doc/v0.2.2-source-manifest.json), derived from the
+  successful v0.2.2 PR Windows CI inventory (run 52137626139).
+- Fourteen exact MSYS2 source archives were downloaded and SHA-256 recorded;
+  the source archives include package recipes, patches and upstream sources.
+  The release workflow retrieves the reviewed archives and publishes them
+  beside the binaries (not merely moving links).
+- JBIG-KIT 2.2 is GPL-2.0-or-later according to the actual upstream `libjbig/jbig.c`
+  notice in the exact source archive, although its MSYS2 package metadata says
+  GPL-2.0. Prefer the source license notice over this ambiguous metadata.
+- This product includes software developed by the FreeType Project
+  (https://www.freetype.org/), used under the FreeType License.
+- [Supplemental notices](doc/windows-license-notices/) cover missing MSYS2
+  split-package notices, embedded Python dependencies, and the specific
+  cryptography wheel's 40 Rust SBOM entries (including build-only crates).
+  The CMake download hashes pin the Python distribution and wheels.
+- The Python embedded package contains Microsoft VC runtime binaries and its
+  license includes additional Windows-build conditions. The source packages
+  and notices are evidence for review, not a legal conclusion about that
+  separate redistribution license or all Qt component-specific conditions.
 
 ## Release acceptance
 
@@ -40,8 +64,9 @@ Do not download or install Npcap automatically as part of the CACT installer.
   `sources` (list of objects with `component`, HTTPS `url`, lowercase SHA-256).
   This is evidence for manual review, not automatic legal clearance.
 - Do not distribute Npcap or re-sign third-party DLLs under CACT's SignPath policy.
-- The v0.2.2 release configuration must not be enabled until these steps and the
-  SignPath review are complete. Ordinary unsigned PR builds are test artifacts,
-  not signed production releases.
+- v0.2.2 is an explicitly unsigned pre-enrollment release. Dependency/source
+  obligations remain mandatory, independent of code signing. Future signed
+  releases additionally require SignPath approval. Ordinary PR builds remain
+  test artifacts, not formal releases.
 
-The maintainer must set repository variable `CACT_V022_SOURCE_REVIEW_SHA` to the exact reviewed release commit only after all source distribution obligations are satisfied. Rebuilding the rolling MSYS2 environment with different package versions must fail the production signature gate.
+The maintainer must set repository variable `CACT_V022_SOURCE_REVIEW_SHA` to the exact reviewed release commit only after all source distribution obligations are satisfied. Rebuilding the rolling MSYS2 environment with different package versions must fail the formal release gate, whether signed or unsigned.
