@@ -12,7 +12,10 @@ or that previous releases are signed.
   Only builds of reviewed release tags on GitHub-hosted runners are eligible.
 - Sign only CACT-built executables and CACT-specific generated setup/uninstaller
   if accepted by SignPath. Do not sign independently produced upstream DLLs,
-  Python, Tesseract, or Npcap. No signing on PR or branch CI.
+  Python, Tesseract, or Npcap. Npcap is a proprietary, user-provided external
+  runtime dependency; CACT does not bundle, redistribute, install, or sign it.
+  Disclose this distinction in the Foundation application and obtain confirmation
+  of eligibility before production signing. No signing on PR or branch CI.
 - Validate originating release tag, all signatures and timestamp, installed
   files and uninstall, and calculate checksums **after** signing.
 - If enrollment, manual approval, source/license review, signature verification,

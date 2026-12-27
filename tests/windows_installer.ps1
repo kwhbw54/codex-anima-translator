@@ -42,7 +42,7 @@ try {
     }
     if ($ExpectedSigner) { Assert-Signed $uninstall }
     if ((Get-FileHash $html).Hash -ne $guide.Hash) { throw 'Installed guide differs from source' }
-    $unexpected = Get-ChildItem $install -Recurse -File -Include 'wpcap.dll','Packet.dll','npcap*.exe','*-test.exe','*.dpapi','*.sqlite','*.log','*.pcap*'
+    $unexpected = Get-ChildItem $install -Recurse -File -Include 'wpcap.dll','Packet.dll','npcap*.exe','npcap*.sys','npcap*.inf','npcap*.cat','npf.sys','npf.inf','npf.cat','*-test.exe','*.dpapi','*.sqlite','*.log','*.pcap*'
     if ($unexpected) { throw "Unexpected files: $unexpected" }
 
     # Do not let a preinstalled Qt, MSYS2, or Python mask missing runtime dependencies.

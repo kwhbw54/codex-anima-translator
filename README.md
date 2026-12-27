@@ -18,7 +18,7 @@ Linux は `tar -xzf CACT-Linux-x86_64.tgz` で展開して [CACT/doc/linux.html]
 
 ## Windows版
 
-Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べます。全体・叫ぶ・PT・ギルド・ささやきの受信には、利用者がインストールした[Npcap](https://npcap.com/)を使います。初期状態では全チャンネルがオンです。クラウド利用時にはPT・ギルド・ささやきの本文も送信対象です。翻訳しないチャンネルはすべてのオーバーレイでオフにしてください。
+Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べます。全体・叫ぶ・PT・ギルド・ささやきの受信には、利用者が別途導入する[Npcap](https://npcap.com/#download)を使います。Npcap は独自ライセンスの外部ランタイム依存であり、CACT のソース・インストーラー・配布アーカイブには同梱せず、再配布や CACT の証明書による署名も行いません。利用者は公式サイトから入手し、[Npcap の利用条件](https://npcap.com/guide/#npcap-license)に従ってください。初期状態では全チャンネルがオンです。クラウド利用時にはPT・ギルド・ささやきの本文も送信対象です。翻訳しないチャンネルはすべてのオーバーレイでオフにしてください。
 
 ### インストールと使い方
 

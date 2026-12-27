@@ -12,9 +12,18 @@ transitive packages or all externally hosted services have been cleared.
 | Leptonica, image/compression/Unicode libraries, SQLite and other transitive dependencies | Mixed permissive/copyleft terms | Review exact staged package inventory, not just direct dependencies. Provide licenses and corresponding source where required. |
 | Python embedded runtime, PyJWT, cryptography, cffi, pycparser | PSF / MIT / Apache-2.0 or BSD / BSD; inspect embedded native dependencies and wheel notices | Windows runtime and wheels downloaded at pinned hashes in `cmake/windows_auth.cmake`. Preserve included notices and review bundled native code and source obligations. [Python license](https://docs.python.org/3/license.html) |
 | X11, libxcb, libpcap | Permissive licenses | Linux build/system packages; libpcap probe is not part of the Linux tarball. |
-| Npcap | Proprietary, not OSS | Only SDK headers used at build time; no Npcap DLL, driver or installer distributed in CACT. End users install it separately. Verify licensing of used headers and runtime interoperability, and obtain SignPath eligibility confirmation before signing. [Npcap terms](https://npcap.com/guide/#npcap-license) |
+| Npcap | Proprietary, not OSS; external runtime dependency | Only SDK headers used at build time; no Npcap DLL, driver, installer or SDK is distributed in CACT. At runtime CACT loads the separately installed library. End users obtain Npcap from its official site under its own license; this is the distribution model recommended by the vendor. Npcap is outside CACT's signing scope. Confirm SDK-header terms, GPLv3 runtime interoperability and SignPath eligibility before production signing. [Npcap license](https://github.com/nmap/npcap/blob/master/LICENSE) / [vendor guidance](https://github.com/nmap/npcap#license) |
 | Inno Setup 6.7.4 | Separate Inno Setup license | Compiler is a build dependency; generated setup/uninstaller include its runtime. Review terms and confirm SignPath accepts signing CACT-specific generated executables. [Inno Setup](https://jrsoftware.org/inno-setup) |
 | Local AI engines/models, cloud providers, game | Separate external services and user-installed products | Not part of the installers. Their terms govern use; CACT does not relicense their software or models. |
+
+## Npcap boundary
+
+The project adopts GPL-3.0-only without an additional Npcap exception at this
+stage. The separate external dependency and its proprietary status will be
+disclosed in the SignPath Foundation application. Neither the absence of
+redistribution nor the adoption of GPLv3 is a legal determination about
+runtime interoperability; obtain clarification before production release.
+Do not download or install Npcap automatically as part of the CACT installer.
 
 ## Release acceptance
 
