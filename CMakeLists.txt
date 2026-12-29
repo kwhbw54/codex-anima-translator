@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CACT VERSION 0.2.2 LANGUAGES CXX)
+project(CACT VERSION 0.2.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,7 +21,7 @@ add_library(cact_decoder STATIC src/decoder.cpp src/normal_frame_log.cpp src/opc
 target_include_directories(cact_decoder PUBLIC src)
 target_link_libraries(cact_decoder PUBLIC Qt6::Core)
 
-add_library(cact_receive STATIC src/chat_stream.cpp src/ipv4_chat_packet.cpp src/packet_chat.cpp
+add_library(cact_receive STATIC src/chat_stream.cpp src/direct_chat_log.cpp src/ipv4_chat_packet.cpp src/packet_chat.cpp
     src/receive_adapter.cpp src/tcp_reassembler.cpp)
 target_link_libraries(cact_receive PUBLIC cact_decoder)
 
@@ -185,7 +185,10 @@ if(BUILD_TESTING)
     add_executable(cact-receive-test tests/receive_test.cpp)
     target_link_libraries(cact-receive-test PRIVATE cact_receive cact_fixtures Qt6::Test)
     add_test(NAME cact-receive COMMAND cact-receive-test)
-    set_tests_properties(cact-decoder cact-receive PROPERTIES TIMEOUT 25)
+    add_executable(cact-direct-chat-log-test tests/direct_chat_log_test.cpp)
+    target_link_libraries(cact-direct-chat-log-test PRIVATE cact_receive cact_fixtures Qt6::Test)
+    add_test(NAME cact-direct-chat-log COMMAND cact-direct-chat-log-test)
+    set_tests_properties(cact-decoder cact-receive cact-direct-chat-log PROPERTIES TIMEOUT 25)
 
     add_executable(cact-chatgpt-translation-test tests/chatgpt_translation_test.cpp)
     target_link_libraries(cact-chatgpt-translation-test PRIVATE cact_overlay_ui Qt6::Sql Qt6::Test)

@@ -85,7 +85,7 @@ ApplicationWindow {
             text: (root.geminiForm
                    ? (root.connection.geminiFallback ? qsTr("Ollamaで訳せない場合はGoogleに送ります。") : qsTr("Googleに送ります。APIは有料の場合があります。"))
                    : root.connection.chatGptOnly ? qsTr("ChatGPTに送ります。") : qsTr("Ollamaで訳せない場合はOpenAIに送ります。"))
-                  + qsTr("いずれかのオーバーレイで選んだ新着の本文（PT・ギルド・ささやきを含む）が対象です。送信用の下書きは翻訳を依頼したときに送ります。")
+                  + qsTr("オーバーレイで選択した新着の本文（PT・ギルド・ささやき・個別チャットを含む）が対象です。送信用の下書きは翻訳を依頼したときに送ります。")
             wrapMode: Text.Wrap
         }
 

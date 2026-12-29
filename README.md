@@ -12,17 +12,17 @@ CACT独自コードは [GPLv3](LICENSE)（GPL-3.0-only）です。[依存ライ�
 
 ## 正式版を入手する
 
-[GitHub Releases の最新版](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。[v0.2.2 の変更点](doc/release-v0.2.2.md)・[v0.2.1 の変更点](doc/release-v0.2.1.md)・[v0.2.0 の変更点](doc/release-v0.2.0.md)
+[GitHub Releases の最新版](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。[v0.2.3 の変更点](doc/release-v0.2.3.md)・[v0.2.2 の変更点](doc/release-v0.2.2.md)・[v0.2.1 の変更点](doc/release-v0.2.1.md)・[v0.2.0 の変更点](doc/release-v0.2.0.md)
 
 Linux は `tar -xzf CACT-Linux-x86_64.tgz` で展開して [CACT/doc/linux.html](doc/linux.html) の依存パッケージを導入し、`cd CACT` → `./CACT --setup` で翻訳サービスを設定します。ゲーム起動後は `./CACT` で X11 / XWayland 上の一般チャットを OCR で読み取ります。Linux 用のパケット受信ランチャーは含まれません。
 
 ## Windows版
 
-Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べます。全体・叫ぶ・PT・ギルド・ささやきの受信には、利用者が別途導入する[Npcap](https://npcap.com/#download)を使います。Npcap は独自ライセンスの外部ランタイム依存であり、CACT のソース・インストーラー・配布アーカイブには同梱せず、再配布や CACT の証明書による署名も行いません。利用者は公式サイトから入手し、[Npcap の利用条件](https://npcap.com/guide/#npcap-license)に従ってください。初期状態では全チャンネルがオンです。クラウド利用時にはPT・ギルド・ささやきの本文も送信対象です。翻訳しないチャンネルはすべてのオーバーレイでオフにしてください。
+Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べます。全体・叫ぶ・PT・ギルド・ささやき・個別チャットの受信には、利用者が別途導入する[Npcap](https://npcap.com/#download)を使います。Npcap は独自ライセンスの外部ランタイム依存であり、CACT のソース・インストーラー・配布アーカイブには同梱せず、再配布や CACT の証明書による署名も行いません。利用者は公式サイトから入手し、[Npcap の利用条件](https://npcap.com/guide/#npcap-license)に従ってください。初期状態では全チャンネルがオンです。クラウド利用時にはPT・ギルド・ささやき・個別チャットの本文も送信対象です。翻訳しないチャンネルはすべてのオーバーレイでオフにしてください。
 
 ### インストールと使い方
 
-[正式版の配布ページ](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。v0.2.2 までの CACT インストーラは未署名です。v0.2.2 は SignPath Foundation の審査に先行する版で、署名工程は準備済みですが無効です。署名開始は別のリリースで明示し、開始後は署名・ライセンス検証を条件とします。入手元と `SHA256SUMS.txt` を確認してください。
+[正式版の配布ページ](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。v0.2.3 までの CACT インストーラは未署名です。v0.2.3 は SignPath Foundation の審査に先行する版で、署名工程は準備済みですが無効です。署名開始は別のリリースで明示し、開始後は署名・ライセンス検証を条件とします。入手元と `SHA256SUMS.txt` を確認してください。
 
 インストール後はスタートメニューの「CACT デモ」でゲームなしの動作確認、「CACT」で通常起動、「CACT 使い方」で同梱の説明書を開けます。インストール先は既定で `%LOCALAPPDATA%\Programs\CACT` です。ゲームの受信には別途 Npcap、ローカル翻訳には別途エンジンとモデルが必要です。インストールだけでは受信やログインは始まりません。
 
@@ -50,9 +50,17 @@ Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build
 
 Windows CI は実際にインストールし、開発環境の PATH を外して合成文の起動テストと認証用ランタイムのテストを実行します。HTML の一致・同梱物・アンインストールを確認後に Actions の成果物を作ります。
 
-Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.2.2` タグを対象に、両 OS のテスト成功と main への取り込みを確認してから正式版を公開します。
+Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.2.3` タグを対象に、両 OS のテスト成功と main への取り込みを確認してから正式版を公開します。
 
-## フレンドとの個人チャット
+## ささやきと個別チャット
+
+パケットで受信した1対1ミニチャットは「個別チャット」をオンにしたオーバーレイにだけ表示します。両方のチャンネルを選ぶと、ミニは `[個別]`、通常のささやきは `[ささやき]` と表示します。従来の「個人チャット」の選択状態と色を引き継ぎます。クラウドへの自動送信を止めるには、すべてのオーバーレイで「個別チャット」をオフにしてください。
+
+どちらも受信した発信者名をチャンネルの隣に表示します。翻訳には本文だけを渡し、末尾の `/Mini` は表示・翻訳・保存の前に取り除きます。ミニの履歴保存にはささやきと同じ設定を使います。Windows版の `--chat-log` で保存するのは公開チャットのみです。旧版で名前が保存されていない行は「発言者不明」のままです。一般チャットだけを読み取る Linux 配布版には、この自動受信機能は含まれません。
+
+### 専用画面で手動翻訳する場合
+
+## フレンドの小窓の手動翻訳
 
 「設定」→「フレンドの個人チャットを翻訳」で1対1の専用画面を開きます。ゲーム画面内の小窓から「本文の範囲を選ぶ」で読み取るか、本文だけを貼り付けて翻訳します。小窓を継続監視せず、通常欄のささやきの設定とは独立しています。
 
@@ -112,7 +120,7 @@ voice: personal
 | [Strata](https://github.com/Niko1221/Strata/blob/main/docs/DETAILS.md) | `strata` | 8080 | 配信画面のポートとモデル名に合わせます。負荷はStrata側で調整します |
 | [Ollama](https://docs.ollama.com/) | `qwen2.5:1.5b` | 11434 | 導入済みのローカルモデルにCPU 2スレッド、GPU 0層を要求します |
 
-ローカル専用では、オーバーレイで選んだ新着（PT・ギルド・ささやきを含む）、依頼した送信用の下書き、対応環境での範囲翻訳に同じローカルサーバーを使います。クラウドへのフォールバックは行いません。
+ローカル専用では、オーバーレイで選んだ新着（PT・ギルド・ささやき・個別チャットを含む）、依頼した送信用の下書き、対応環境での範囲翻訳に同じローカルサーバーを使います。クラウドへのフォールバックは行いません。
 
 CACTの送信先は `127.0.0.1` に限定します。ローカルサーバー側でも外部転送を無効にしてください。翻訳に失敗した受信文は原文を残します。「通常モードに戻す」と従来のクラウド設定も再び有効になります。
 

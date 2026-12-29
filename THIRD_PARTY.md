@@ -25,12 +25,21 @@ redistribution nor the adoption of GPLv3 is a legal determination about
 runtime interoperability; obtain clarification before production release.
 Do not download or install Npcap automatically as part of the CACT installer.
 
-## v0.2.2 inventory and evidence
+## v0.2.2 and v0.2.3 inventory and evidence
 
-- [Exact Windows package versions](doc/v0.2.2-windows-packages.txt)
+- [v0.2.2 Windows package versions](doc/v0.2.2-windows-packages.txt)
   and [license inventory](doc/v0.2.2-windows-license-inventory.tsv), plus the
   [source manifest](doc/v0.2.2-source-manifest.json), derived from the
   successful v0.2.2 PR Windows CI inventory (run 52137626139).
+- [v0.2.3 Windows package versions](doc/v0.2.3-windows-packages.txt) and
+  [license inventory](doc/v0.2.3-windows-license-inventory.tsv) reflect the
+  MSYS2 UCRT64 packages staged in [Windows CI run 52635104241](https://github.com/kwhbw54/codex-anima-translator/actions/runs/52635104241).
+  Five versions changed since v0.2.2
+  (gettext-runtime, harfbuzz, libwinpthread, ngtcp2 and zlib). Their license
+  metadata is unchanged and their packages include notices. The
+  [v0.2.3 source manifest](doc/v0.2.3-source-manifest.json) includes the
+  updated gettext 1.0-2 source archive. Windows CI checks the staged package
+  list against its digest on the release branch, the release PR and the tag.
 - Fourteen exact MSYS2 source archives were downloaded and SHA-256 recorded;
   the source archives include package recipes, patches and upstream sources.
   The release workflow retrieves the reviewed archives and publishes them
@@ -59,15 +68,20 @@ Do not download or install Npcap automatically as part of the CACT installer.
   links to a moving upstream branch or on CACT's source tag alone.
 - Record the reviewed source material and its hashes in a versioned release
   source manifest; retain access for the required period. The release workflow
-  requires `doc/v0.2.2-source-manifest.json` containing
+  requires `doc/v0.2.3-source-manifest.json` containing
   `windows_packages_sha256` (SHA-256 of the exact staged package-version list) and
   `sources` (list of objects with `component`, HTTPS `url`, lowercase SHA-256).
   This is evidence for manual review, not automatic legal clearance.
 - Do not distribute Npcap or re-sign third-party DLLs under CACT's SignPath policy.
-- v0.2.2 is an explicitly unsigned pre-enrollment release. Dependency/source
+- v0.2.2 and v0.2.3 are explicitly unsigned pre-enrollment releases. Dependency/source
   obligations remain mandatory, independent of code signing. Future signed
   releases additionally require SignPath approval. Ordinary PR builds remain
   test artifacts, not formal releases.
 
-For the explicitly unsigned v0.2.2 release only, additional manual third-party license review and the `CACT_V022_SOURCE_REVIEW_SHA` attestation are deferred; this is not a declaration of legal clearance. The automated dependency inventory, notices, exact source manifest and source archive verification remain required. For production signing, the maintainer must set the review SHA to the exact reviewed release commit only after all source distribution obligations are satisfied. Rebuilding the rolling MSYS2 environment with different package versions must fail the formal release gate, whether signed or unsigned.
-
+The maintainer deferred the additional manual third-party license review for
+the unsigned v0.2.2 and v0.2.3 releases only. This does not establish legal
+clearance. The automated dependency inventory, notices, exact source manifest
+and source archive verification remain required. Before production signing the
+maintainer must set the review SHA to the exact reviewed release commit after
+completing the source and license review. A change in the staged MSYS2 package
+versions blocks publication until the corresponding source evidence matches.

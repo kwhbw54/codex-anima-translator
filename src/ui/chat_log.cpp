@@ -46,7 +46,7 @@ bool needsJapaneseRetry(ChatChannel channel, const QString &original, const QStr
 }
 
 constexpr ChatChannel HistoryChannels[]{ChatChannel::Normal, ChatChannel::Shout, ChatChannel::World,
-                                        ChatChannel::Party, ChatChannel::Guild, ChatChannel::Whisper};
+                                        ChatChannel::Party, ChatChannel::Guild, ChatChannel::Whisper, ChatChannel::Private};
 
 } // namespace
 
@@ -165,7 +165,7 @@ bool ChatLog::canStore(const ChatEvent &event) const
 {
     const bool publicChat = isPublicChatChannel(event.channel) &&
         (event.origin == MessageOrigin::Server || event.origin == MessageOrigin::Unverified);
-    const bool groupChat = includePartyGuildWhisper_ && isGroupOrWhisper(event.channel) &&
+    const bool groupChat = includePartyGuildWhisper_ && (isGroupOrWhisper(event.channel) || event.isReceivedMiniChat()) &&
         event.origin == MessageOrigin::Server;
     return event.kind == MessageKind::Chat && (publicChat || groupChat) && !isPartyControlMessage(event) &&
            isValidPublicChatText(event.sender, event.message);
@@ -240,6 +240,8 @@ QList<ChatLog::Message> ChatLog::page(const Location &cursor, Direction directio
             ChatEvent event{query.value(2).toString(), query.value(3).toString(),
                             packetChatChannel(query.value(1).toString()), MessageKind::Chat,
                             static_cast<MessageOrigin>(query.value(4).toInt())};
+            // Only verified mini messages are archived under the private channel.
+            event.miniChat = event.channel == ChatChannel::Private;
             if (canStore(event)) {
                 auto translation = query.value(5).toString();
                 if (needsJapaneseRetry(event.channel, event.message, translation)) {

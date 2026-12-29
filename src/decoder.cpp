@@ -14,7 +14,7 @@ StreamDecoder::StreamDecoder(OpcodeRegistry registry)
 }
 
 void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue,
-                         NormalFrameLog *normalLog)
+                         NormalFrameLog *normalLog, const RejectionSink &onRejected)
 {
     if (blocked_) {
         return;
@@ -35,6 +35,9 @@ void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const I
                 // There is no verified marker to recover a frame boundary.
                 buffered_ = 0;
                 blocked_ = true;
+                if (onRejected) {
+                    onRejected(qFromLittleEndian<quint16>(buffer_.data()), {}, DecodeIssue::BodyTooLarge);
+                }
                 onIssue(DecodeIssue::BodyTooLarge);
                 return;
             }
@@ -56,7 +59,11 @@ void StreamDecoder::feed(QByteArrayView chunk, const EventSink &onEvent, const I
         if (auto *event = std::get_if<ChatEvent>(&decoded)) {
             onEvent(std::move(*event));
         } else {
-            onIssue(std::get<DecodeIssue>(decoded));
+            const auto issue = std::get<DecodeIssue>(decoded);
+            if (onRejected) {
+                onRejected(opcode, body, issue);
+            }
+            onIssue(issue);
         }
     }
 }

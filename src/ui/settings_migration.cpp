@@ -146,10 +146,10 @@ MigrationResult migrateSettings(const QString &profile)
         notice = QStringLiteral("翻訳対象をオーバーレイのフィルタに統合しました。サービス別・キー別の送信許可とローカルのPT専用設定は廃止しました。");
         for (auto it = permissions.cbegin(); it != permissions.cend(); ++it)
             notice += QStringLiteral("\n旧設定  %1　ON %2件 / OFF %3件").arg(it.key()).arg(it->count("ON")).arg(it->count("OFF"));
-        notice += QStringLiteral("\n\n移行後　PT %1　ギルド %2　ささやき %3\n"
+        notice += QStringLiteral("\n\n移行後　PT %1　ギルド %2　ささやき %3　個別チャット %4\n"
             "旧設定がOFFでも、どれかの画面でONなら翻訳対象です。クラウド利用時は本文が外部に送信されます。"
             "除外するには全画面の「設定」で該当チャンネルをオフにしてください。").arg(
-                state(ChatChannel::Party), state(ChatChannel::Guild), state(ChatChannel::Whisper));
+                state(ChatChannel::Party), state(ChatChannel::Guild), state(ChatChannel::Whisper), state(ChatChannel::Private));
         if (font)
             notice += QStringLiteral("\n\n共通の文字サイズは原文と訳文の個別設定に引き継ぎました。");
         if (move)

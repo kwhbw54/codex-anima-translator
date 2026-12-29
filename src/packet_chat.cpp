@@ -16,6 +16,9 @@ constexpr qsizetype MaxMessageBytes = 2048;
 constexpr qsizetype MaxSenderBytes = 256;
 constexpr qsizetype ChatFieldLengthBytes = 2 * sizeof(quint16);
 constexpr qsizetype PartyNameOffset = 4;
+constexpr quint16 IncomingWhisperOpcode = 0x00b0;
+constexpr quint16 LegacyWhisperOpcode = 0x00b1;
+constexpr QLatin1StringView PrivateChannelName("private");
 constexpr auto MaxNamedBodyBytes = MaxSenderBytes + MaxMessageBytes + ChatFieldLengthBytes;
 constexpr auto MaxBoundaryBytes = 2 * StreamDecoder::MaxBufferedBytes + StreamDecoder::HeaderBytes +
                                   PartyNameOffset + MaxNamedBodyBytes;
@@ -38,22 +41,33 @@ OpcodeRegistry::Result decodeNamedChat(QByteArrayView body)
     return result;
 }
 
-template<ChatChannel Channel, qsizetype TextOffset, qsizetype TrailerBytes, MessageOrigin Origin = MessageOrigin::Server>
-OpcodeRegistry::Result decodeObservedChat(QByteArrayView body)
+template<qsizetype TextOffset, qsizetype TrailerBytes>
+std::optional<DecodeIssue> readObservedText(QByteArrayView body, QString &message)
 {
     if (body.size() <= TextOffset + TrailerBytes) {
-        return DecodeIssue::UnverifiedChatLayout;
+        return DecodeIssue::InvalidMessageLength;
     }
     const auto textBytes = qFromLittleEndian<quint16>(body.data() + TextOffset - sizeof(quint16));
     if (textBytes > MaxMessageBytes || textBytes != body.size() - TextOffset - TrailerBytes) {
-        return DecodeIssue::UnverifiedChatLayout;
+        return DecodeIssue::InvalidMessageLength;
     }
     const auto text = body.sliced(TextOffset, textBytes);
     if (!text.isValidUtf8()) {
-        return DecodeIssue::UnverifiedChatLayout;
+        return DecodeIssue::InvalidUtf8;
     }
-    auto message = QString::fromUtf8(text);
+    message = QString::fromUtf8(text);
     if (!isValidPublicChatText({}, message)) {
+        return DecodeIssue::InvalidChatText;
+    }
+    return std::nullopt;
+}
+
+template<ChatChannel Channel, qsizetype TextOffset, qsizetype TrailerBytes, MessageOrigin Origin = MessageOrigin::Server>
+OpcodeRegistry::Result decodeObservedChat(QByteArrayView body)
+{
+    QString message;
+    // Keep the existing non-fatal outcome for every unverified layout.
+    if (readObservedText<TextOffset, TrailerBytes>(body, message)) {
         return DecodeIssue::UnverifiedChatLayout;
     }
     return ChatEvent{{}, std::move(message), Channel, MessageKind::Chat, Origin};
@@ -76,7 +90,67 @@ struct ChatDecoder {
     ChatChannel channel;
     QLatin1StringView name;
     OpcodeRegistry::BodyDecoder decode;
+    std::optional<DecodeIssue> (*diagnose)(QByteArrayView) = nullptr;
 };
+
+std::optional<DecodeIssue> readIncomingWhisper(QByteArrayView body, ChatEvent &event)
+{
+    // 0x00b0 carries two length-prefixed UTF-8 strings. A 15-byte name
+    // therefore puts the first byte of the message at offset 19.
+    if (body.size() < sizeof(quint16) || qFromLittleEndian<quint16>(body.data()) > MaxSenderBytes) {
+        return DecodeIssue::InvalidNameLength;
+    }
+    auto named = decodeNamedChat<ChatChannel::Whisper>(body);
+    if (auto *issue = std::get_if<DecodeIssue>(&named)) {
+        return *issue;
+    }
+    event = std::get<ChatEvent>(std::move(named));
+    return std::nullopt;
+}
+
+template<quint16 Opcode>
+std::optional<DecodeIssue> readWhisper(QByteArrayView body, ChatEvent &event)
+{
+    if constexpr (Opcode == IncomingWhisperOpcode) {
+        if (auto issue = readIncomingWhisper(body, event)) {
+            return issue;
+        }
+    } else if (auto issue = readObservedText<7, 1>(body, event.message)) {
+        return issue;
+    }
+    // The length on the wire includes the marker. Classify before dropping it.
+    constexpr QStringView suffix = u"/Mini";
+    const auto text = QStringView(event.message).trimmed();
+    event.miniChat = text.endsWith(suffix);
+    if (event.miniChat) {
+        event.message = text.chopped(suffix.size()).trimmed().toString();
+        if (event.message.isEmpty()) {
+            return DecodeIssue::InvalidChatText;
+        }
+    }
+    event.channel = event.miniChat ? ChatChannel::Private : ChatChannel::Whisper;
+    event.kind = MessageKind::Chat;
+    event.origin = MessageOrigin::Server;
+    return std::nullopt;
+}
+
+template<quint16 Opcode>
+constexpr ChatDecoder whisperDecoder()
+{
+    static_assert(Opcode == IncomingWhisperOpcode || Opcode == LegacyWhisperOpcode);
+    return {Opcode, ChatChannel::Whisper, QLatin1StringView("whisper"),
+            [](QByteArrayView body) -> OpcodeRegistry::Result {
+                ChatEvent event;
+                if (readWhisper<Opcode>(body, event)) {
+                    return DecodeIssue::UnverifiedChatLayout;
+                }
+                return event;
+            },
+            [](QByteArrayView body) {
+                ChatEvent ignored;
+                return readWhisper<Opcode>(body, ignored);
+            }};
+}
 
 constexpr std::array ChatDecoders{
     ChatDecoder{NamedChatCandidateOpcode, ChatChannel::World, QLatin1StringView("world"), decodeNamedChat<ChatChannel::World>},
@@ -86,7 +160,8 @@ constexpr std::array ChatDecoders{
     ChatDecoder{0x006f, ChatChannel::Shout, QLatin1StringView("shout"), decodeObservedChat<ChatChannel::Shout, 7, 0>},
     ChatDecoder{0x007e, ChatChannel::Party, QLatin1StringView("party"),
                 decodeNamedOrObservedChat<ChatChannel::Party, PartyNameOffset, 11>},
-    ChatDecoder{0x00b1, ChatChannel::Whisper, QLatin1StringView("whisper"), decodeObservedChat<ChatChannel::Whisper, 7, 1>},
+    whisperDecoder<IncomingWhisperOpcode>(),
+    whisperDecoder<LegacyWhisperOpcode>(),
     ChatDecoder{0x0113, ChatChannel::Guild, QLatin1StringView("guild"),
                 decodeNamedOrObservedChat<ChatChannel::Guild, 0, 7>},
 };
@@ -172,6 +247,9 @@ bool hasControlCharacters(const QString &text)
 
 QString packetChatChannelName(ChatChannel channel)
 {
+    if (channel == ChatChannel::Private) {
+        return QString(PrivateChannelName);
+    }
     const auto entry = std::find_if(ChatDecoders.begin(), ChatDecoders.end(), [channel](const auto &decoder) {
         return decoder.channel == channel;
     });
@@ -180,6 +258,9 @@ QString packetChatChannelName(ChatChannel channel)
 
 ChatChannel packetChatChannel(QStringView name)
 {
+    if (name == PrivateChannelName) {
+        return ChatChannel::Private;
+    }
     const auto entry = std::find_if(ChatDecoders.begin(), ChatDecoders.end(), [name](const auto &decoder) {
         return decoder.name == name;
     });
@@ -232,15 +313,28 @@ void PacketChatStream::consume(QByteArrayView bytes, const StreamDecoder::EventS
 {
     const auto decode = [&](QByteArrayView input) {
         bool valid = true;
+        StreamDecoder::RejectionSink rejected;
+        if (directLog_.enabled()) {
+            rejected = [this](quint16 opcode, QByteArrayView body, DecodeIssue issue) {
+                const auto *decoder = chatDecoder(opcode);
+                const auto candidate = decoder ? decoder->channel : ChatChannel::Unknown;
+                if (decoder && decoder->diagnose && issue == DecodeIssue::UnverifiedChatLayout) {
+                    issue = decoder->diagnose(body).value_or(issue);
+                }
+                directLog_.rejected(opcode, candidate, body, issue);
+            };
+        }
         decoder_.feed(input, [&](ChatEvent event) {
             if (valid) {
                 onEvent(std::move(event));
+            } else {
+                directLog_.decoded(event, DirectChatLog::Handoff::LostSync);
             }
         }, [&](DecodeIssue issue) {
             if (issue != DecodeIssue::UnknownOpcode && issue != DecodeIssue::UnverifiedChatLayout) {
                 valid = false;
             }
-        }, &normalLog_);
+        }, &normalLog_, rejected);
         if (!valid) {
             decoder_.reset();
             aligned_ = false;
@@ -254,11 +348,18 @@ void PacketChatStream::consume(QByteArrayView bytes, const StreamDecoder::EventS
     unaligned_.append(bytes.data(), bytes.size());
     const auto boundary = findBoundary_(unaligned_);
     if (boundary && *boundary >= 0 && *boundary < unaligned_.size()) {
+        const auto previous = unaligned_.size() - bytes.size();
+        if (*boundary > previous) {
+            directLog_.waiting(QByteArrayView(unaligned_).first(*boundary), *boundary - previous);
+        }
         aligned_ = true;
         decode(QByteArrayView(unaligned_).sliced(*boundary));
         unaligned_.clear();
-    } else if (unaligned_.size() > MaxBoundaryBytes) {
-        unaligned_.remove(0, unaligned_.size() - MaxBoundaryBytes);
+    } else {
+        directLog_.waiting(unaligned_, bytes.size());
+        if (unaligned_.size() > MaxBoundaryBytes) {
+            unaligned_.remove(0, unaligned_.size() - MaxBoundaryBytes);
+        }
     }
 }
 
@@ -268,6 +369,7 @@ void PacketChatStream::feed(CapturedTcpSegment segment, TcpReassembler::TimePoin
 {
     if (segment.rst) {
         reset();
+        directLog_.activity(false, false);
         ended_ = true;
         return;
     }
@@ -289,18 +391,27 @@ void PacketChatStream::feed(CapturedTcpSegment segment, TcpReassembler::TimePoin
     }
 
     const auto emitPublicChat = [&](ChatEvent event) {
+        using Handoff = DirectChatLog::Handoff;
         if (event.channel == ChatChannel::Normal &&
             (event.origin != MessageOrigin::Server || event.speaker != SpeakerKind::Player)) {
+            directLog_.decoded(event, Handoff::UnverifiedSpeaker);
             if (event.speaker == SpeakerKind::Unknown && onUnclassifiedNormal) {
                 onUnclassifiedNormal();
             }
             return;
         }
         if (event.origin != MessageOrigin::Server) {
+            directLog_.decoded(event, Handoff::Origin);
+            return;
+        }
+        if (event.channel == ChatChannel::Private && !event.isReceivedMiniChat()) {
+            directLog_.decoded(event, Handoff::Channel);
             return;
         }
         const auto channel = packetChatChannelName(event.channel);
         if (channel.isEmpty() || event.kind != MessageKind::Chat || !isValidPublicChatText(event.sender, event.message)) {
+            directLog_.decoded(event, channel.isEmpty() ? Handoff::Channel :
+                               event.kind != MessageKind::Chat ? Handoff::Kind : Handoff::Text);
             return;
         }
         QJsonObject record{
@@ -311,11 +422,16 @@ void PacketChatStream::feed(CapturedTcpSegment segment, TcpReassembler::TimePoin
         };
         if (event.channel == ChatChannel::Normal) {
             record.insert(QStringLiteral("speaker"), QStringLiteral("player"));
+        } else if (event.isReceivedMiniChat()) {
+            record.insert(QStringLiteral("subtype"), QStringLiteral("mini"));
         }
         auto line = QJsonDocument(record).toJson(QJsonDocument::Compact);
         if (line.size() <= MaxPublicChatLineBytes) {
             line.append('\n');
             onPublicLine(line);
+            directLog_.decoded(event, Handoff::LineReady);
+        } else {
+            directLog_.decoded(event, Handoff::LineSize);
         }
     };
     const auto issue = tcp_.feed({connection_, segment.sequence, segment.bytes}, now, [&](QByteArrayView bytes) {
@@ -325,6 +441,7 @@ void PacketChatStream::feed(CapturedTcpSegment segment, TcpReassembler::TimePoin
         reset();
         ended_ = segment.fin;
     }
+    directLog_.activity(aligned_, issue.has_value());
 }
 
 } // namespace cact

@@ -137,8 +137,10 @@ void ReceivePipe::deliverPublicChatLine()
     const auto record = document.object();
     const auto channel = packetChatChannel(record.value(QStringLiteral("channel")).toString());
     const bool general = channel == ChatChannel::Normal;
-    const bool fromPacket = record.size() == (general ? 5 : 4) &&
+    const bool personal = channel == ChatChannel::Private;
+    const bool fromPacket = record.size() == (general || personal ? 5 : 4) &&
         (!general || record.value(QStringLiteral("speaker")).toString() == QLatin1StringView("player")) &&
+        (!personal || record.value(QStringLiteral("subtype")).toString() == QLatin1StringView("mini")) &&
         record.value(QStringLiteral("source")).toString() == QLatin1StringView("packet");
     if (channel == ChatChannel::Unknown || (!fromPacket && (record.size() != 3 || !isPublicChatChannel(channel)))) {
         return;
@@ -159,6 +161,7 @@ void ReceivePipe::deliverPublicChatLine()
     if (fromPacket && general) {
         event.speaker = SpeakerKind::Player;
     }
+    event.miniChat = fromPacket && personal;
     if (isPartyControlMessage(event)) {
         return;
     }
