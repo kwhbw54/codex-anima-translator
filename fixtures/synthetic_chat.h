@@ -13,6 +13,7 @@ QByteArray header(quint16 opcode, quint32 bodyBytes);
 QByteArray frame(quint16 opcode, QByteArrayView body);
 QByteArray chatFrame(QByteArrayView sender, QByteArrayView message);
 QByteArray incomingWhisperFrame(QByteArrayView sender, QByteArrayView message);
+QByteArray sentWhisperFrame(QByteArrayView recipient, QByteArrayView message, char trailer = '\0');
 
 struct DemoFrame {
     QByteArray bytes;

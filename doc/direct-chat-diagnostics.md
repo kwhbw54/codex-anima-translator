@@ -10,6 +10,7 @@
 4. `decoded` の `handoff=line_ready` を確認する。通常は `channel=whisper`、`mini_suffix=false`、ミニは `channel=private`、`mini_suffix=true` になる。同期前の記録があれば、同期後の結果まで確認する。
 5. 同時刻の `cact.log` に `Verified packet chat received (whisper)` と `Verified packet chat received (private)` があれば、両方ともオーバーレイ側まで届いている。1枚目で「ささやき」だけ、2枚目で「個別チャット」だけを有効にし、原文表示でそれぞれ該当する1件だけが表示されることを確認する。ミニの本文に末尾の `/Mini` は表示されない。
 6. 新着2件の `decoded` が `sender_present=true`、オーバーレイ側が `sender_present=1` であることを確認する。画面で `[ささやき]` と `[個別]` の隣に表示された発信者名をゲーム内の表示と照合する。診断には発信者名を記録しない。旧履歴の「発言者不明」は今回の受信判定に使わない。
+7. 逆方向も確認する。自分でゲーム内から相手に同じテスト文をそれぞれ1回送る。サーバーから応答が届くと、受信器の `decoded` に `sent_echo=true` と `sender_present=false` が記録される。宛先名は発信者名に数えない。画面上では `[ささやき] [自分 → 宛先名]` と `[個別] [自分 → 宛先名]` が各1件増える。診断に宛先名や本文は記録されない。
 
 ## 読み方
 
