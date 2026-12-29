@@ -1,5 +1,5 @@
 {
-  "windows_packages_sha256": "f0edc488638d65721098b0423499cae08f0820f588bbbdd0c153ae278495bdaf",
+  "windows_packages_sha256": "d6af20bb7cff88d9edbe19b60de0e5044d0df4e662f5060364983226a8e4722f",
   "sources": [
     {
       "component": "libgcc, libgomp, libstdc++",
@@ -8,8 +8,8 @@
     },
     {
       "component": "gettext-runtime",
-      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gettext-1.0-1.src.tar.zst",
-      "sha256": "cca0d0c8f60353faccc5ad40405240014e4a7ccc8b1c6ca9f4626aef3097d26e"
+      "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gettext-1.0-2.src.tar.zst",
+      "sha256": "e4a6f83ff683db86611d31aeca2f5299c2faf28ad2ca6ff35ceb6a3e8e2c5a67"
     },
     {
       "component": "giflib",

@@ -27,13 +27,19 @@ Do not download or install Npcap automatically as part of the CACT installer.
 
 ## v0.2.2 and v0.2.3 inventory and evidence
 
-- [Exact Windows package versions](doc/v0.2.2-windows-packages.txt)
+- [v0.2.2 Windows package versions](doc/v0.2.2-windows-packages.txt)
   and [license inventory](doc/v0.2.2-windows-license-inventory.tsv), plus the
   [source manifest](doc/v0.2.2-source-manifest.json), derived from the
   successful v0.2.2 PR Windows CI inventory (run 52137626139).
-- The [v0.2.3 source manifest](doc/v0.2.3-source-manifest.json) uses the same dependency
-  inventory. Windows CI checks the staged package list against its digest on
-  the release branch, the release PR and the tag.
+- [v0.2.3 Windows package versions](doc/v0.2.3-windows-packages.txt) and
+  [license inventory](doc/v0.2.3-windows-license-inventory.tsv) reflect the
+  MSYS2 UCRT64 packages staged in [Windows CI run 52635104241](https://github.com/kwhbw54/codex-anima-translator/actions/runs/52635104241).
+  Five versions changed since v0.2.2
+  (gettext-runtime, harfbuzz, libwinpthread, ngtcp2 and zlib). Their license
+  metadata is unchanged and their packages include notices. The
+  [v0.2.3 source manifest](doc/v0.2.3-source-manifest.json) includes the
+  updated gettext 1.0-2 source archive. Windows CI checks the staged package
+  list against its digest on the release branch, the release PR and the tag.
 - Fourteen exact MSYS2 source archives were downloaded and SHA-256 recorded;
   the source archives include package recipes, patches and upstream sources.
   The release workflow retrieves the reviewed archives and publishes them
