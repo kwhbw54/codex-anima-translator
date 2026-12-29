@@ -41,6 +41,14 @@ struct ChatEvent {
     MessageKind kind = MessageKind::Unknown;
     MessageOrigin origin = MessageOrigin::Unverified;
     SpeakerKind speaker = SpeakerKind::Unknown;
+    // Only a verified /Mini frame may use the automatic private-chat path.
+    bool miniChat = false;
+
+    [[nodiscard]] bool isReceivedMiniChat() const
+    {
+        return miniChat && channel == ChatChannel::Private && origin == MessageOrigin::Server &&
+               kind == MessageKind::Chat;
+    }
 };
 
 } // namespace cact

@@ -18,12 +18,14 @@ public:
 
     using EventSink = std::function<void(ChatEvent)>;
     using IssueSink = std::function<void(DecodeIssue)>;
+    // Optional diagnostics for rejected, framed input. The view expires on return.
+    using RejectionSink = std::function<void(quint16, QByteArrayView, DecodeIssue)>;
 
     explicit StreamDecoder(OpcodeRegistry registry = candidateOpcodes());
 
     // Sinks run synchronously in stream order and must not re-enter this decoder.
     void feed(QByteArrayView chunk, const EventSink &onEvent, const IssueSink &onIssue,
-              NormalFrameLog *normalLog = nullptr);
+              NormalFrameLog *normalLog = nullptr, const RejectionSink &onRejected = {});
 
     // Report any partial frame and reset before the next stream.
     [[nodiscard]] std::optional<DecodeIssue> finish();

@@ -25,6 +25,7 @@ struct Channel {
     const char *key;
     const char *label;
     QRgb color;
+    const char *chatLabel = nullptr;
 };
 
 constexpr std::array<Channel, OverlayChannelCount> Channels{{
@@ -35,7 +36,8 @@ constexpr std::array<Channel, OverlayChannelCount> Channels{{
     {"party", QT_TRANSLATE_NOOP("OverlayChannels", "パーティー"), 0xff5299cb},
     {"guild", QT_TRANSLATE_NOOP("OverlayChannels", "ギルド"), 0xff65dc65},
     {"whisper", QT_TRANSLATE_NOOP("OverlayChannels", "ささやき"), 0xffeeeeee},
-    {"private", QT_TRANSLATE_NOOP("OverlayChannels", "個人チャット"), 0xffeeeeee},
+    {"private", QT_TRANSLATE_NOOP("OverlayChannels", "個別チャット"), 0xffeeeeee,
+     QT_TRANSLATE_NOOP("OverlayChannels", "個別")},
     {"anima", QT_TRANSLATE_NOOP("OverlayChannels", "アニマ"), 0xffeeeeee},
     {"system", QT_TRANSLATE_NOOP("OverlayChannels", "システム"), 0xffffef35},
     {"announcement", QT_TRANSLATE_NOOP("OverlayChannels", "運営アナウンス"), 0xffeeeeee},
@@ -197,8 +199,12 @@ QVariantList OverlayPreferences::channels() const
     QVariantList result;
     result.reserve(OverlayChannelCount);
     for (int i = 0; i < OverlayChannelCount; ++i) {
+        const auto &channel = Channels[i];
+        const auto label = QCoreApplication::translate("OverlayChannels", channel.label);
         result.append(QVariantMap{
-            {QStringLiteral("label"), QCoreApplication::translate("OverlayChannels", Channels[i].label)},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("chatLabel"), channel.chatLabel
+                ? QCoreApplication::translate("OverlayChannels", channel.chatLabel) : label},
             {QStringLiteral("color"), settings_.colors[i]},
             {QStringLiteral("visible"), (settings_.visibleChannels & (quint32{1} << i)) != 0},
         });

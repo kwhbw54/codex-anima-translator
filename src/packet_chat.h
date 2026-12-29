@@ -1,6 +1,7 @@
 #pragma once
 
 #include "decoder.h"
+#include "direct_chat_log.h"
 #include "normal_frame_log.h"
 #include "tcp_reassembler.h"
 
@@ -51,6 +52,7 @@ private:
     TcpReassembler tcp_{TcpReassembler::IdlePolicy::Keep};
     StreamDecoder decoder_;
     NormalFrameLog normalLog_;
+    DirectChatLog directLog_;
     PacketChatProtocol::FindBoundary findBoundary_;
     QByteArray unaligned_;
     bool aligned_ = false;

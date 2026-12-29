@@ -5,6 +5,7 @@
 #include "diagnostic_log.h"
 #include "openai_connection.h"
 #include "overlay.h"
+#include "packet_chat.h"
 #include "receive_pipe.h"
 #include "receive_records.h"
 #include "synthetic_chat.h"
@@ -106,6 +107,8 @@ private slots:
     void queuesOnlyCompleteSyntheticMessagesAcrossReconnect();
     void displaysPipeChatInSharedHistory();
     void translatesVerifiedIncomingChat();
+    void separatesMiniChatTranslationAndHistory();
+    void displaysMiniChatOnlyOnSelectedOverlays();
     void learnsDungeonAliasesFromMatchingRecruitment();
     void boundsPendingTranslationsAndDropsEvictedResults();
     void startsAndEndsOneMove();
@@ -1208,6 +1211,171 @@ void OverlayTest::displaysPipeChatInSharedHistory()
     QFile settings(path);
     QVERIFY(settings.open(QIODevice::ReadOnly));
     QVERIFY(!settings.readAll().contains("CACT_SYNTHETIC_PRIVATE_"));
+}
+
+void OverlayTest::separatesMiniChatTranslationAndHistory()
+{
+    using namespace cact;
+    constexpr auto mini = 1u << static_cast<int>(ChatChannel::Private);
+    constexpr auto whisper = 1u << static_cast<int>(ChatChannel::Whisper);
+    const auto pair = fixture::incomingWhisperFrame("DemoA", "Wait at the west gate.") +
+                      fixture::incomingWhisperFrame("テストネコ", "Meet us by the bridge./Mini");
+    for (bool save : {false, true}) {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        ChatLog log(directory.path(), save);
+        QVERIFY(log.isOpen());
+        ChatHistory history;
+        history.restoreChatLog(log);
+        ControlledTranslationBackend backend;
+        ChatTranslation translation(history, backend);
+        ReceivePipe input([&](ChatEvent event) {
+            const bool isMini = history.rowCount() % 2 == 1;
+            QCOMPARE(event.channel, isMini ? ChatChannel::Private : ChatChannel::Whisper);
+            QCOMPARE(event.sender, isMini ? QStringLiteral("テストネコ") : QStringLiteral("DemoA"));
+            QCOMPARE(event.isReceivedMiniChat(), isMini);
+            QCOMPARE(event.origin, MessageOrigin::Server);
+            QVERIFY(translation.appendReceivedChat(std::move(event)));
+        }, ReceivePipe::Mode::PublicChatLines);
+        QVERIFY(input.feedPublicChatLines(
+            R"({"channel":"private","sender":"","message":"No source/Mini"})" "\n"
+            R"({"channel":"private","sender":"","message":"Unmarked","source":"packet"})" "\n"
+            R"({"channel":"private","sender":"","message":"Other","source":"packet","subtype":"other"})" "\n"
+            R"({"channel":"private","sender":"","message":"Screen","source":"ocr","subtype":"mini"})" "\n"));
+        QCOMPARE(history.rowCount(), 0);
+        PacketChatStream stream(verifiedPacketChatProtocol());
+        const auto receive = [&](QByteArrayView line) { QVERIFY(input.feedPublicChatLines(line)); };
+        translation.setTranslationChannels(mini);
+        stream.feed({1, pair, false, false, false}, {}, receive);
+        QCOMPARE(history.rowCount(), 2);
+        QCOMPARE(backend.jobs.size(), 1);
+        QCOMPARE(backend.jobs.front().request.text, QStringLiteral("Meet us by the bridge."));
+        backend.complete(0, QStringLiteral("橋で会おう。"), true);
+        translation.setTranslationChannels(whisper);
+        stream.feed({1u + quint32(pair.size()), pair, false, false, false}, {}, receive);
+        QCOMPARE(history.rowCount(), 4);
+        QCOMPARE(backend.jobs.size(), 2);
+        QCOMPARE(backend.jobs.at(1).request.text, QStringLiteral("Wait at the west gate."));
+        const auto stored = log.recent(10);
+        QCOMPARE(stored.size(), save ? 4 : 0);
+        for (int row = 0; row < 4; ++row) {
+            const auto original = history.index(row, 0).data(ChatHistory::MessageRole).toString();
+            QCOMPARE(original, backend.jobs.at(1 - row % 2).request.text);
+            if (save) {
+                QCOMPARE(stored.at(row).event.channel, row % 2 ? ChatChannel::Private : ChatChannel::Whisper);
+                QCOMPARE(stored.at(row).event.sender, row % 2 ? QStringLiteral("テストネコ") : QStringLiteral("DemoA"));
+                QCOMPARE(stored.at(row).event.message, original);
+            }
+        }
+        const auto privateRows = log.page({}, ChatLog::Direction::Older, 10, mini);
+        QCOMPARE(privateRows.size(), save ? 2 : 0);
+        QCOMPARE(log.page({}, ChatLog::Direction::Older, 10, whisper).size(), save ? 2 : 0);
+        if (save) {
+            QCOMPARE(privateRows.front().translation, QStringLiteral("橋で会おう。"));
+            QVERIFY(privateRows.front().event.isReceivedMiniChat());
+        }
+    }
+}
+
+void OverlayTest::displaysMiniChatOnlyOnSelectedOverlays()
+{
+    using namespace cact;
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    ChatHistory history;
+    ControlledTranslationBackend backend;
+    ChatTranslation translation(history, backend);
+    QQmlEngine engine;
+    const auto path = directory.filePath(QStringLiteral("overlays.json"));
+    OverlayManager manager(engine, history, path, false);
+    manager.bindTranslationFilters(translation);
+    auto *a = manager.openWindow();
+    auto *b = manager.openWindow();
+    QVERIFY(a && b);
+    auto *left = a->findChild<OverlayPreferences *>();
+    auto *right = b->findChild<OverlayPreferences *>();
+    auto *leftView = a->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    auto *rightView = b->findChild<QQuickItem *>(QStringLiteral("chatHistoryView"));
+    QVERIFY(left && right && leftView && rightView);
+    constexpr int mini = static_cast<int>(ChatChannel::Private);
+    constexpr int whisper = static_cast<int>(ChatChannel::Whisper);
+    left->setShowOriginal(false);
+    left->setChannelVisible(whisper, false);
+    right->setChannelVisible(mini, false);
+    ReceivePipe input([&](ChatEvent event) {
+        QVERIFY(translation.appendReceivedChat(std::move(event)));
+    }, ReceivePipe::Mode::PublicChatLines);
+    PacketChatStream stream(verifiedPacketChatProtocol());
+    const auto receive = [&](QByteArrayView line) { QVERIFY(input.feedPublicChatLines(line)); };
+    const auto ordinary = fixture::incomingWhisperFrame("DemoA", "Wait at the west gate.");
+    const auto personal = fixture::incomingWhisperFrame("テストネコ", "Meet us by the bridge. /Mini");
+    const auto pair = ordinary + personal;
+    stream.feed({1, pair, false, false, false}, {}, receive);
+    QCOMPARE(backend.jobs.size(), 2);
+    const auto expectOne = [](QQuickItem *view, const QString &label, const QString &sender, const QString &message) {
+        QTRY_COMPARE(view->property("count").toInt(), 1);
+        QTRY_VERIFY(view->property("currentItem").value<QQuickItem *>());
+        auto *row = view->property("currentItem").value<QQuickItem *>();
+        auto *tag = row->findChild<QQuickItem *>(QStringLiteral("chatChannelText"));
+        auto *body = row->findChild<QQuickItem *>(QStringLiteral("primaryChatText"));
+        auto *name = row->findChild<QQuickItem *>(QStringLiteral("chatSenderText"));
+        QVERIFY(tag && body && name);
+        QTRY_VERIFY(tag->isVisible() && body->isVisible() && name->isVisible());
+        QTRY_COMPARE(tag->property("text").toString(), label);
+        QTRY_COMPARE(name->property("text").toString(), sender);
+        QTRY_COMPARE(body->property("text").toString(), message);
+    };
+    QVERIFY(history.index(1, 0).data(ChatHistory::TranslationPendingRole).toBool());
+    expectOne(leftView, QStringLiteral("[個別]"), QStringLiteral("[テストネコ]"), QStringLiteral("Meet us by the bridge."));
+    expectOne(rightView, QStringLiteral("[ささやき]"), QStringLiteral("[DemoA]"), QStringLiteral("Wait at the west gate."));
+    backend.complete(1, QStringLiteral("橋で会おう。"), true);
+    expectOne(leftView, QStringLiteral("[個別]"), QStringLiteral("[テストネコ]"), QStringLiteral("橋で会おう。"));
+    expectOne(rightView, QStringLiteral("[ささやき]"), QStringLiteral("[DemoA]"), QStringLiteral("Wait at the west gate."));
+
+    const auto dialogs = directWindows(*b);
+    QCOMPARE(dialogs.size(), 1);
+    auto *settings = dialogs.first();
+    showSettings(manager, b, settings);
+    auto *rows = settings->findChild<QQuickItem *>(QStringLiteral("channelRows"));
+    QVERIFY(rows);
+    QQuickItem *row = nullptr;
+    QVERIFY(QMetaObject::invokeMethod(rows, "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, mini)));
+    QVERIFY(row);
+    const auto controls = row->childItems();
+    const auto box = std::ranges::find_if(controls, [](QQuickItem *item) {
+        return item->property("text").toString() == QStringLiteral("個別チャット");
+    });
+    QVERIFY(box != controls.end());
+    QCOMPARE((*box)->property("checked"), QVariant(false));
+    click(*settings, **box);
+    QTRY_COMPARE(rightView->property("count").toInt(), 2);
+    const auto channelAt = [rightView](int index) {
+        QQuickItem *item = nullptr;
+        if (!QMetaObject::invokeMethod(rightView, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item),
+                                       Q_ARG(int, index)) || !item) {
+            return QString{};
+        }
+        const auto *tag = item->findChild<QQuickItem *>(QStringLiteral("chatChannelText"));
+        return tag ? tag->property("text").toString() : QString{};
+    };
+    QTRY_COMPARE(channelAt(0), QStringLiteral("[ささやき]"));
+    QTRY_COMPARE(channelAt(1), QStringLiteral("[個別]"));
+    manager.saveSettings();
+    const auto saved = readOverlaySettings(path);
+    QCOMPARE(saved.size(), 2);
+    QVERIFY(saved.at(1).visibleChannels & (quint32{1} << mini));
+    quint32 next = 1u + quint32(pair.size());
+    stream.feed({next, personal, false, false, false}, {}, receive);
+    QTRY_COMPARE(leftView->property("count").toInt(), 2);
+    QTRY_COMPARE(rightView->property("count").toInt(), 3);
+    QTRY_COMPARE(channelAt(2), QStringLiteral("[個別]"));
+    QCOMPARE(backend.jobs.size(), 3); // One translation shared across both views.
+    left->setChannelVisible(mini, false);
+    right->setChannelVisible(mini, false);
+    stream.feed({next + quint32(personal.size()), personal, false, false, false}, {}, receive);
+    QTRY_COMPARE(leftView->property("count").toInt(), 0);
+    QTRY_COMPARE(rightView->property("count").toInt(), 1);
+    QCOMPARE(backend.jobs.size(), 3);
 }
 
 void OverlayTest::translatesVerifiedIncomingChat()

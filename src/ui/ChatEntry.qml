@@ -52,7 +52,7 @@ Item {
 
             Text {
                 objectName: "chatChannelText"
-                text: qsTr("[%1]").arg(root.channelStyle.label)
+                text: qsTr("[%1]").arg(root.channelStyle.chatLabel)
                 textFormat: Text.PlainText
                 style: Text.Outline
                 styleColor: root.outlineColor

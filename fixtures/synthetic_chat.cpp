@@ -70,6 +70,14 @@ QByteArray chatFrame(QByteArrayView sender, QByteArrayView message)
     return frame(0x0277, body);
 }
 
+QByteArray incomingWhisperFrame(QByteArrayView sender, QByteArrayView message)
+{
+    QByteArray body;
+    appendField(body, sender);
+    appendField(body, message);
+    return frame(0x00b0, body);
+}
+
 DemoFrame demoFrame(int index)
 {
     Q_ASSERT(index >= 0 && index < DemoEntryCount);

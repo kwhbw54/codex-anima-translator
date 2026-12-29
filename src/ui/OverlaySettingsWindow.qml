@@ -222,7 +222,7 @@ ApplicationWindow {
                         Layout.columnSpan: 2
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: qsTr("どれか1つの画面でオンにすると翻訳します。クラウド利用時はPT・ギルド・ささやきの本文も送信対象です。")
+                        text: qsTr("どれか1つの画面でオンにすると翻訳します。クラウド利用時はPT・ギルド・ささやき・個別チャットの本文も送信対象です。")
                     }
                     Repeater {
                         objectName: "channelRows"

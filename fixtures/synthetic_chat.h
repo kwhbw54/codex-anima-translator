@@ -12,6 +12,7 @@ namespace cact::fixture {
 QByteArray header(quint16 opcode, quint32 bodyBytes);
 QByteArray frame(quint16 opcode, QByteArrayView body);
 QByteArray chatFrame(QByteArrayView sender, QByteArrayView message);
+QByteArray incomingWhisperFrame(QByteArrayView sender, QByteArrayView message);
 
 struct DemoFrame {
     QByteArray bytes;

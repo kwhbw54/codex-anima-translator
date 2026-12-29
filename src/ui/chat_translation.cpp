@@ -249,7 +249,7 @@ bool ChatTranslation::allowsManagedChat(const ChatEvent &event) const
         return false;
     }
     return event.channel == ChatChannel::Party || event.channel == ChatChannel::Guild ||
-           event.channel == ChatChannel::Whisper;
+           event.channel == ChatChannel::Whisper || event.isReceivedMiniChat();
 }
 
 bool ChatTranslation::selected(ChatChannel channel) const
@@ -264,9 +264,9 @@ void ChatTranslation::setTranslationChannels(quint32 channels)
         return;
     }
     channels_ = channels;
-    qCInfo(activityLog, "Overlay translation channels=0x%x normal=%d shout=%d world=%d party=%d guild=%d whisper=%d announcement=%d",
+    qCInfo(activityLog, "Overlay translation channels=0x%x normal=%d shout=%d world=%d party=%d guild=%d whisper=%d private=%d announcement=%d",
            channels_, selected(ChatChannel::Normal), selected(ChatChannel::Shout), selected(ChatChannel::World),
-           selected(ChatChannel::Party), selected(ChatChannel::Guild), selected(ChatChannel::Whisper),
+           selected(ChatChannel::Party), selected(ChatChannel::Guild), selected(ChatChannel::Whisper), selected(ChatChannel::Private),
            selected(ChatChannel::Announcement));
     cancelExcludedRequests();
 }

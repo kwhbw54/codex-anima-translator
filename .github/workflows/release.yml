@@ -2,7 +2,7 @@ name: CACT release
 
 on:
   push:
-    tags: ['v0.2.2']
+    tags: ['v0.2.3']
 
 permissions:
   contents: read
@@ -16,12 +16,12 @@ jobs:
       contents: read
       actions: read
     with:
-      # v0.2.2 is explicitly an unsigned pre-enrollment release.
+      # v0.2.3 is explicitly an unsigned pre-enrollment release.
       sign_release: false
   publish:
     needs: [linux, windows]
     env:
-      RELEASE_TAG: v0.2.2
+      RELEASE_TAG: v0.2.3
       BUILD_RUN: ${{ github.run_id }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
@@ -53,14 +53,15 @@ jobs:
           if guide.replace(b'\r\n', b'\n') != Path('doc/index.html').read_bytes():
               raise SystemExit('The Windows guide does not match the release tag')
           PY
-          test -s doc/v0.2.2-source-manifest.json
-          cp doc/v0.2.2-source-manifest.json dist/CACT-source-manifest.json
-          python3 tools/collect-release-sources.py doc/v0.2.2-source-manifest.json dist
-          git archive --format=tar.gz --prefix=CACT-source/ -o dist/CACT-source-v0.2.2.tar.gz HEAD
+          test -s "doc/$RELEASE_TAG-source-manifest.json"
+          cp "doc/$RELEASE_TAG-source-manifest.json" dist/CACT-source-manifest.json
+          python3 tools/collect-release-sources.py "doc/$RELEASE_TAG-source-manifest.json" dist
+          git archive --format=tar.gz --prefix=CACT-source/ -o dist/CACT-source-${RELEASE_TAG}.tar.gz HEAD
           cd dist
           test -s CACT-Windows-x64-Setup.exe
           gzip -t CACT-Linux-x86_64.tgz
-          sha256sum CACT-Windows-x64-Setup.exe CACT-Windows-Guide.html CACT-Linux-x86_64.tgz CACT-source-v0.2.2.tar.gz CACT-source-manifest.json *.src.tar.zst > SHA256SUMS.txt
+          sha256sum CACT-Windows-x64-Setup.exe CACT-Windows-Guide.html CACT-Linux-x86_64.tgz CACT-source-${RELEASE_TAG}.tar.gz CACT-source-manifest.json *.src.tar.zst > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
       - name: Publish the stable release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,5 +69,5 @@ jobs:
           gh release create "$RELEASE_TAG" --verify-tag --draft \
             --title "CACT $RELEASE_TAG" --notes-file "doc/release-$RELEASE_TAG.md" \
             dist/CACT-Windows-x64-Setup.exe dist/CACT-Windows-Guide.html \
-            dist/CACT-Linux-x86_64.tgz dist/CACT-source-v0.2.2.tar.gz dist/CACT-source-manifest.json dist/*.src.tar.zst dist/SHA256SUMS.txt
+            dist/CACT-Linux-x86_64.tgz dist/CACT-source-${RELEASE_TAG}.tar.gz dist/CACT-source-manifest.json dist/*.src.tar.zst dist/SHA256SUMS.txt
           gh release edit "$RELEASE_TAG" --draft=false --latest
