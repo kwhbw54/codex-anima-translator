@@ -12,7 +12,7 @@ CACT独自コードは [GPLv3](LICENSE)（GPL-3.0-only）です。[依存ライ�
 
 ## 正式版を入手する
 
-[GitHub Releases の最新版](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。[v0.2.3 の変更点](doc/release-v0.2.3.md)・[v0.2.2 の変更点](doc/release-v0.2.2.md)・[v0.2.1 の変更点](doc/release-v0.2.1.md)・[v0.2.0 の変更点](doc/release-v0.2.0.md)
+[GitHub Releases の最新版](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から自分の環境向けのファイルを選びます。Windows 11 x64 は `CACT-Windows-x64-Setup.exe`、Ubuntu 26.04 x86_64 は `CACT-Linux-x86_64.tgz` です。[v0.2.4 の変更点](doc/release-v0.2.4.md)・[v0.2.3 の変更点](doc/release-v0.2.3.md)・[v0.2.2 の変更点](doc/release-v0.2.2.md)・[v0.2.1 の変更点](doc/release-v0.2.1.md)・[v0.2.0 の変更点](doc/release-v0.2.0.md)
 
 Linux は `tar -xzf CACT-Linux-x86_64.tgz` で展開して [CACT/doc/linux.html](doc/linux.html) の依存パッケージを導入し、`cd CACT` → `./CACT --setup` で翻訳サービスを設定します。ゲーム起動後は `./CACT` で X11 / XWayland 上の一般チャットを OCR で読み取ります。Linux 用のパケット受信ランチャーは含まれません。
 
@@ -22,7 +22,7 @@ Windows 11 x64 では ChatGPT、Gemini APIキー、ローカルLLMを選べま�
 
 ### インストールと使い方
 
-[正式版の配布ページ](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。v0.2.3 までの CACT インストーラは未署名です。v0.2.3 は SignPath Foundation の審査に先行する版で、署名工程は準備済みですが無効です。署名開始は別のリリースで明示し、開始後は署名・ライセンス検証を条件とします。入手元と `SHA256SUMS.txt` を確認してください。
+[正式版の配布ページ](https://github.com/kwhbw54/codex-anima-translator/releases/latest) から `CACT-Windows-x64-Setup.exe` をダウンロードします。[使い方ガイド](doc/index.html)は `CACT-Windows-Guide.html` として単独でもダウンロードできます。v0.2.4 までの CACT インストーラは未署名です。v0.2.3 は SignPath Foundation の審査に先行する版で、署名工程は準備済みですが無効です。署名開始は別のリリースで明示し、開始後は署名・ライセンス検証を条件とします。入手元と `SHA256SUMS.txt` を確認してください。
 
 インストール後はスタートメニューの「CACT デモ」でゲームなしの動作確認、「CACT」で通常起動、「CACT 使い方」で同梱の説明書を開けます。インストール先は既定で `%LOCALAPPDATA%\Programs\CACT` です。ゲームの受信には別途 Npcap、ローカル翻訳には別途エンジンとモデルが必要です。インストールだけでは受信やログインは始まりません。
 
@@ -50,7 +50,7 @@ Windows CI と同じ UCRT64 のビルド後、`bash tools/stage-windows.sh build
 
 Windows CI は実際にインストールし、開発環境の PATH を外して合成文の起動テストと認証用ランタイムのテストを実行します。HTML の一致・同梱物・アンインストールを確認後に Actions の成果物を作ります。
 
-Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.2.3` タグを対象に、両 OS のテスト成功と main への取り込みを確認してから正式版を公開します。
+Linux は `CACT_BUILD_SCREEN_OCR=ON` でビルドし、`tools/package-linux.sh build/linux` と `tests/linux_package.sh build/CACT-Linux-x86_64.tgz` で配布物を作成・検証します。[公開ワークフロー](.github/workflows/release.yml) は `v0.2.4` タグを対象に、両 OS のテスト成功と main への取り込みを確認してから正式版を公開します。
 
 ## ささやきと個別チャット
 

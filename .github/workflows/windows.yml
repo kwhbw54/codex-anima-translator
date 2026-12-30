@@ -49,9 +49,9 @@ jobs:
           UNINSTALL_CONFIG: ${{ vars.SIGNPATH_UNINSTALL_CONFIG }}
           INSTALLER_CONFIG: ${{ vars.SIGNPATH_INSTALLER_CONFIG }}
           EXPECTED_SIGNER: ${{ vars.SIGNPATH_SIGNER_SUBJECT }}
-          SOURCE_REVIEW_SHA: ${{ vars.CACT_V023_SOURCE_REVIEW_SHA }}
+          SOURCE_REVIEW_SHA: ${{ vars.CACT_V024_SOURCE_REVIEW_SHA }}
         run: |
-          if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REF -cne 'refs/tags/v0.2.3') { throw 'Signing limited to v0.2.3 tag push' }
+          if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REF -cne 'refs/tags/v0.2.4') { throw 'Signing limited to v0.2.4 tag push' }
           git merge-base --is-ancestor HEAD origin/main
           if ($LASTEXITCODE -ne 0) { throw 'Release must originate from main' }
           if ($env:SOURCE_REVIEW_SHA -cne (git rev-parse HEAD)) { throw 'Exact-tag dependency/source review required' }
@@ -142,10 +142,10 @@ jobs:
           if-no-files-found: error
 
       - name: Match exact dependency inventory to reviewed source manifest
-        if: github.ref == 'refs/tags/v0.2.3' || startsWith(github.ref, 'refs/heads/fix/release-v') || startsWith(github.head_ref, 'fix/release-v')
+        if: github.ref == 'refs/tags/v0.2.4' || startsWith(github.ref, 'refs/heads/fix/release-v') || startsWith(github.head_ref, 'fix/release-v')
         shell: pwsh
         run: |
-          $manifest = Get-Content 'doc/v0.2.3-source-manifest.json' -Raw | ConvertFrom-Json
+          $manifest = Get-Content 'doc/v0.2.4-source-manifest.json' -Raw | ConvertFrom-Json
           $actual = (Get-FileHash 'build/CACT/licenses/packages-versions.txt' -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($manifest.windows_packages_sha256 -cne $actual -or @($manifest.sources).Count -eq 0) {
             Get-Content 'build/CACT/licenses/packages-versions.txt'
@@ -211,7 +211,7 @@ jobs:
           $compiler = Join-Path $env:RUNNER_TEMP 'InnoSetup'
           $cache = Join-Path $PWD 'build/unsigned-uninstaller-cache'
           New-Item -ItemType Directory -Path $cache | Out-Null
-          & "$compiler\ISCC.exe" "/DRevision=v0.2.3" "/DProductVersion=0.2.3" "/DPayload=$PWD\build\CACT" "/O$PWD\build" "/DSignedUninstallerCache=$cache" packaging/windows/CACT.iss
+          & "$compiler\ISCC.exe" "/DRevision=v0.2.4" "/DProductVersion=0.2.4" "/DPayload=$PWD\build\CACT" "/O$PWD\build" "/DSignedUninstallerCache=$cache" packaging/windows/CACT.iss
           if ($LASTEXITCODE -eq 0) { throw 'Expected compiler to request signing of a newly generated uninstaller' }
           $files = @(Get-ChildItem -LiteralPath $cache -File)
           if ($files.Count -ne 1) { throw 'Expected exactly one generated uninstaller cache file' }
@@ -262,7 +262,7 @@ jobs:
           $compiler = Join-Path $env:RUNNER_TEMP 'InnoSetup'
           $revision = $env:GITHUB_SHA.Substring(0, 12)
           if ($env:GITHUB_REF -match '^refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$') { $revision = $Matches[1] }
-          $arguments = @("/DRevision=$revision", "/DProductVersion=0.2.3", "/DPayload=$PWD\build\CACT", "/O$PWD\build")
+          $arguments = @("/DRevision=$revision", "/DProductVersion=0.2.4", "/DPayload=$PWD\build\CACT", "/O$PWD\build")
           if ($env:SIGN_RELEASE -eq 'true') { $arguments += "/DSignedUninstallerCache=$PWD\build\unsigned-uninstaller-cache" }
           & "$compiler\ISCC.exe" @arguments packaging/windows/CACT.iss
           if ($LASTEXITCODE -ne 0) { throw 'Failed to compile installer' }
@@ -331,7 +331,7 @@ jobs:
           if-no-files-found: error
 
       - name: Stage the tested unsigned Windows release
-        if: "!inputs.sign_release && github.ref == 'refs/tags/v0.2.3'"
+        if: "!inputs.sign_release && github.ref == 'refs/tags/v0.2.4'"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-unsigned-release
@@ -341,7 +341,7 @@ jobs:
           if-no-files-found: error
 
       - name: Stage the tested signed Windows release
-        if: inputs.sign_release && github.ref == 'refs/tags/v0.2.3'
+        if: inputs.sign_release && github.ref == 'refs/tags/v0.2.4'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-signed-release

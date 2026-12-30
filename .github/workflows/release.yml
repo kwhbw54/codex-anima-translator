@@ -2,7 +2,7 @@ name: CACT release
 
 on:
   push:
-    tags: ['v0.2.3']
+    tags: ['v0.2.4']
 
 permissions:
   contents: read
@@ -16,12 +16,12 @@ jobs:
       contents: read
       actions: read
     with:
-      # v0.2.3 is explicitly an unsigned pre-enrollment release.
+      # v0.2.4 is explicitly an unsigned pre-enrollment release.
       sign_release: false
   publish:
     needs: [linux, windows]
     env:
-      RELEASE_TAG: v0.2.3
+      RELEASE_TAG: v0.2.4
       BUILD_RUN: ${{ github.run_id }}
     runs-on: ubuntu-26.04
     timeout-minutes: 25
