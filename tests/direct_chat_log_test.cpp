@@ -13,12 +13,8 @@ constexpr auto Directory = "CACT_DIRECT_LOG_DIR";
 
 QByteArray whisper(QByteArrayView text)
 {
-    QByteArray body("ABCDE", 5);
-    body.resize(7);
-    qToLittleEndian(static_cast<quint16>(text.size()), body.data() + 5);
-    body.append(text);
-    body.append('\0');
-    return cact::fixture::frame(0x00b1, body);
+    // Three UTF-8 bytes reproduce the originally observed text offset of 7.
+    return cact::fixture::sentWhisperFrame("ABC", text);
 }
 
 QByteArray syncFrames()
@@ -85,7 +81,7 @@ private slots:
         qputenv(Directory, dir.path().toUtf8());
         QCOMPARE(deliver(input), baseline);
         const auto raw = readLog(dir);
-        for (const auto *value : {"ABCDE", "SyntheticSender", "SyntheticBody", "SensitiveMessage",
+        for (const auto *value : {"ABC", "SyntheticSender", "SyntheticBody", "SensitiveMessage",
                                   "OtherPrivateText", "CACT-", "/Mini", "192.0.2.34", "dummy-credential", "7f01"}) {
             QVERIFY(!raw.contains(value));
         }
@@ -190,7 +186,7 @@ private slots:
         qputenv(Directory, dir.path().toUtf8());
         QVERIFY(deliver(input).isEmpty());
         const auto raw = readLog(dir);
-        for (const auto *value : {"PrivatePrefix", "ABCDE", "CACT-", "/Mini"}) {
+        for (const auto *value : {"PrivatePrefix", "ABC", "CACT-", "/Mini"}) {
             QVERIFY(!raw.contains(value));
         }
         const auto starts = entries(raw, "start");
@@ -344,8 +340,8 @@ private slots:
         QCOMPARE(at(1).value("message").toString(), QStringLiteral("CACT-M-TEST"));
         QCOMPARE(at(2).value("sender").toString(), QStringLiteral("TestA"));
         QCOMPARE(at(3).value("sender").toString(), QStringLiteral("테스트"));
-        QCOMPARE(at(4).value("sender").toString(), QString{});
-        QCOMPARE(at(5).value("sender").toString(), QString{});
+        QCOMPARE(at(4).value("sender").toString(), QStringLiteral("自分 → ABC"));
+        QCOMPARE(at(5).value("sender").toString(), QStringLiteral("自分 → ABC"));
         const auto raw = readLog(dir);
         QVERIFY(!raw.contains(kana) && !raw.contains("TestA") && !raw.contains("테스트"));
         QVERIFY(!raw.contains("CACT-") && !raw.contains("Again"));
@@ -354,6 +350,72 @@ private slots:
         for (int i = 0; i < decoded.size(); ++i) {
             QCOMPARE(decoded[i].value("sender_present").toBool(), i < 4);
         }
+    }
+
+    void separatesSentAndIncomingDirectMessages()
+    {
+        using namespace cact::fixture;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv(Directory, dir.path().toUtf8());
+        const QByteArray peer("テストネコ");
+        const auto mini = sentWhisperFrame(peer, "CACT-M-TEST/Mini");
+        const auto normal = sentWhisperFrame(peer, "CACT-W-TEST", '\x01');
+        QCOMPARE(mini.size(), 6 + 36);
+        QCOMPARE(normal.size(), 6 + 31);
+        const auto input = mini + normal + incomingWhisperFrame(peer, "CACT-M-TEST/Mini") +
+            incomingWhisperFrame(peer, "CACT-W-TEST") + sentWhisperFrame("ABC", "Again /Mini") +
+            sentWhisperFrame("LongerName", "Keep /Mini within") + sentWhisperFrame(QByteArray(256, 'X'), "Long");
+        const auto output = deliver(input);
+        QCOMPARE(output.count('\n'), 7);
+        const auto lines = output.trimmed().split('\n');
+        const auto at = [&](int i) { return QJsonDocument::fromJson(lines.at(i)).object(); };
+        for (int i = 0; i < 4; ++i) {
+            const auto row = at(i);
+            QCOMPARE(row.value("channel").toString(), i % 2 ? QStringLiteral("whisper") : QStringLiteral("private"));
+            QCOMPARE(row.value("sender").toString(), i < 2 ? QStringLiteral("自分 → テストネコ") : QString::fromUtf8(peer));
+            QCOMPARE(row.value("source").toString(), QStringLiteral("packet"));
+            QCOMPARE(row.value("subtype").toString(), i % 2 ? QString{} : QStringLiteral("mini"));
+            QCOMPARE(row.value("message").toString(), i % 2 ? QStringLiteral("CACT-W-TEST") : QStringLiteral("CACT-M-TEST"));
+        }
+        QCOMPARE(at(4).value("sender").toString(), QStringLiteral("自分 → ABC"));
+        QCOMPARE(at(4).value("message").toString(), QStringLiteral("Again"));
+        QCOMPARE(at(5).value("sender").toString(), QStringLiteral("自分 → LongerName"));
+        QCOMPARE(at(5).value("message").toString(), QStringLiteral("Keep /Mini within"));
+        QCOMPARE(at(6).value("sender").toString(), QStringLiteral("自分"));
+        const auto raw = readLog(dir);
+        QVERIFY(!raw.contains(peer) && !raw.contains("LongerName") && !raw.contains("CACT-"));
+        const auto rows = entries(raw, "decoded");
+        QCOMPARE(rows.size(), 7);
+        for (int i = 0; i < rows.size(); ++i) {
+            const bool sent = i < 2 || i >= 4;
+            QCOMPARE(rows.at(i).value("sent_echo").toBool(), sent);
+            QCOMPARE(rows.at(i).value("sender_present").toBool(), !sent);
+        }
+    }
+
+    void rejectsMalformedSentMessagesAndKeepsNextFrame()
+    {
+        using namespace cact::fixture;
+        auto wrongSize = sentWhisperFrame("ABC", "Hidden");
+        qToLittleEndian<quint16>(257, wrongSize.data() + 6);
+        auto missing = sentWhisperFrame("ABC", "Hidden/Mini");
+        missing.chop(1);
+        qToLittleEndian<quint32>(quint32(missing.size() - 6), missing.data() + 2);
+        auto extra = sentWhisperFrame("テストネコ", "Hidden/Mini");
+        extra.append('x');
+        qToLittleEndian<quint32>(quint32(extra.size() - 6), extra.data() + 2);
+        const auto invalid = wrongSize + missing + extra + sentWhisperFrame("", "Hidden") +
+            sentWhisperFrame("   ", "Hidden") + sentWhisperFrame("Bad\nName", "Hidden") +
+            sentWhisperFrame(QByteArray(3, char(0xff)), "Hidden") + sentWhisperFrame("Test", " /Mini") +
+            sentWhisperFrame("Test", QByteArray(2049, 'x')) + sentWhisperFrame("Test", "");
+        const auto output = deliver(syncFrames() + invalid + sentWhisperFrame("NewPeer", "Ready/Mini"));
+        QCOMPARE(output.count('\n'), 3);
+        QVERIFY(!output.contains("Hidden"));
+        const auto last = QJsonDocument::fromJson(output.trimmed().split('\n').last()).object();
+        QCOMPARE(last.value("channel").toString(), QStringLiteral("private"));
+        QCOMPARE(last.value("sender").toString(), QStringLiteral("自分 → NewPeer"));
+        QCOMPARE(last.value("message").toString(), QStringLiteral("Ready"));
     }
 
     void rejectsMalformedDirectSendersWithoutMisattributingLaterMessages()

@@ -25,7 +25,7 @@ redistribution nor the adoption of GPLv3 is a legal determination about
 runtime interoperability; obtain clarification before production release.
 Do not download or install Npcap automatically as part of the CACT installer.
 
-## v0.2.2 and v0.2.3 inventory and evidence
+## Inventory and source evidence for v0.2.2 through v0.2.4
 
 - [v0.2.2 Windows package versions](doc/v0.2.2-windows-packages.txt)
   and [license inventory](doc/v0.2.2-windows-license-inventory.tsv), plus the
@@ -40,8 +40,12 @@ Do not download or install Npcap automatically as part of the CACT installer.
   [v0.2.3 source manifest](doc/v0.2.3-source-manifest.json) includes the
   updated gettext 1.0-2 source archive. Windows CI checks the staged package
   list against its digest on the release branch, the release PR and the tag.
-- Fourteen exact MSYS2 source archives were downloaded and SHA-256 recorded;
-  the source archives include package recipes, patches and upstream sources.
+- The [v0.2.4 source manifest](doc/v0.2.4-source-manifest.json) uses the same
+  49 package versions, license inventory and 14 source archives as v0.2.3.
+  Windows CI compares the SHA-256 of the staged package list with this manifest
+  on the release branch, the pull request and the tag.
+- Fourteen exact MSYS2 source archives were downloaded and SHA-256 recorded.
+  The archives include package recipes, patches and upstream sources.
   The release workflow retrieves the reviewed archives and publishes them
   beside the binaries (not merely moving links).
 - JBIG-KIT 2.2 is GPL-2.0-or-later according to the actual upstream `libjbig/jbig.c`
@@ -68,18 +72,18 @@ Do not download or install Npcap automatically as part of the CACT installer.
   links to a moving upstream branch or on CACT's source tag alone.
 - Record the reviewed source material and its hashes in a versioned release
   source manifest; retain access for the required period. The release workflow
-  requires `doc/v0.2.3-source-manifest.json` containing
+  requires `doc/v0.2.4-source-manifest.json` containing
   `windows_packages_sha256` (SHA-256 of the exact staged package-version list) and
   `sources` (list of objects with `component`, HTTPS `url`, lowercase SHA-256).
   This is evidence for manual review, not automatic legal clearance.
 - Do not distribute Npcap or re-sign third-party DLLs under CACT's SignPath policy.
-- v0.2.2 and v0.2.3 are explicitly unsigned pre-enrollment releases. Dependency/source
+- v0.2.2, v0.2.3, and v0.2.4 are explicitly unsigned pre-enrollment releases. Dependency/source
   obligations remain mandatory, independent of code signing. Future signed
   releases additionally require SignPath approval. Ordinary PR builds remain
   test artifacts, not formal releases.
 
 The maintainer deferred the additional manual third-party license review for
-the unsigned v0.2.2 and v0.2.3 releases only. This does not establish legal
+the unsigned v0.2.2, v0.2.3, and v0.2.4 releases only. This does not establish legal
 clearance. The automated dependency inventory, notices, exact source manifest
 and source archive verification remain required. Before production signing the
 maintainer must set the review SHA to the exact reviewed release commit after

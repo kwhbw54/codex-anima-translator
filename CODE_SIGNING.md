@@ -3,7 +3,7 @@
 CACT intends to apply for free code signing by [SignPath.io](https://signpath.io/)
 with a certificate provided by [SignPath Foundation](https://signpath.org/).
 Enrollment is pending; this statement does not claim that CACT has been approved
-or that v0.2.3 or previous releases are signed. The v0.2.3 release workflow does
+or that v0.2.4 or previous releases are signed. The v0.2.4 release workflow does
 not receive the SignPath API token. Update the explicit tag and review policy in
 a later version before enabling production signing.
 
@@ -20,10 +20,10 @@ a later version before enabling production signing.
   of eligibility before production signing. No signing on PR or branch CI.
 - Validate originating release tag, all signatures and timestamp, installed
   files and uninstall, and calculate checksums **after** signing.
-- v0.2.3 is an explicitly unsigned pre-enrollment release, not a fallback after
+- v0.2.4 is an explicitly unsigned pre-enrollment release, not a fallback after
   failed signing. Installation tests and automated source/inventory checks remain
   mandatory. The maintainer deferred additional manual third-party license review
-  for v0.2.2 and v0.2.3 only. Production signing still requires completed source
+  for v0.2.2, v0.2.3, and v0.2.4 only. Production signing still requires completed source
   and license review.
   After enrollment, a separate versioned release must explicitly enable signing;
   if approval or signature verification fails, do not publish or fall back to unsigned artifacts.
@@ -47,7 +47,7 @@ GitHub repository variables: `SIGNPATH_ORGANIZATION_ID`,
 `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_POLICY_SLUG`, `SIGNPATH_PAYLOAD_CONFIG`,
 `SIGNPATH_UNINSTALL_CONFIG`, `SIGNPATH_INSTALLER_CONFIG`,
 `SIGNPATH_SIGNER_SUBJECT` (exact certificate subject supplied by SignPath) and
-`CACT_V023_SOURCE_REVIEW_SHA` (see third-party audit; required for the gated signing path).
+`CACT_V024_SOURCE_REVIEW_SHA` (see third-party audit; required for the gated signing path).
 The submitter-only API token must be configured as the GitHub Actions secret
 `SIGNPATH_API_TOKEN`; never put its value in code, logs or documentation.
 Enforce a protected release tag policy and restrict secret access; do not enable

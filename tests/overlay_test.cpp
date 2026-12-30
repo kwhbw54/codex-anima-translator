@@ -107,7 +107,9 @@ private slots:
     void queuesOnlyCompleteSyntheticMessagesAcrossReconnect();
     void displaysPipeChatInSharedHistory();
     void translatesVerifiedIncomingChat();
+    void separatesMiniChatTranslationAndHistory_data();
     void separatesMiniChatTranslationAndHistory();
+    void displaysMiniChatOnlyOnSelectedOverlays_data();
     void displaysMiniChatOnlyOnSelectedOverlays();
     void learnsDungeonAliasesFromMatchingRecruitment();
     void boundsPendingTranslationsAndDropsEvictedResults();
@@ -1213,13 +1215,38 @@ void OverlayTest::displaysPipeChatInSharedHistory()
     QVERIFY(!settings.readAll().contains("CACT_SYNTHETIC_PRIVATE_"));
 }
 
+static void addDirectChatRows()
+{
+    using namespace cact::fixture;
+    QTest::addColumn<QByteArray>("ordinary");
+    QTest::addColumn<QByteArray>("personal");
+    QTest::addColumn<QString>("whisperName");
+    QTest::addColumn<QString>("miniName");
+    QTest::newRow("incoming")
+        << incomingWhisperFrame("DemoA", "Wait at the west gate.")
+        << incomingWhisperFrame("テストネコ", "Meet us by the bridge./Mini")
+        << QStringLiteral("DemoA") << QStringLiteral("テストネコ");
+    QTest::newRow("sent-echo")
+        << sentWhisperFrame("DemoA", "Wait at the west gate.")
+        << sentWhisperFrame("テストネコ", "Meet us by the bridge. /Mini")
+        << QStringLiteral("自分 → DemoA") << QStringLiteral("自分 → テストネコ");
+}
+
+void OverlayTest::separatesMiniChatTranslationAndHistory_data()
+{
+    addDirectChatRows();
+}
+
 void OverlayTest::separatesMiniChatTranslationAndHistory()
 {
     using namespace cact;
+    QFETCH(QByteArray, ordinary);
+    QFETCH(QByteArray, personal);
+    QFETCH(QString, whisperName);
+    QFETCH(QString, miniName);
     constexpr auto mini = 1u << static_cast<int>(ChatChannel::Private);
     constexpr auto whisper = 1u << static_cast<int>(ChatChannel::Whisper);
-    const auto pair = fixture::incomingWhisperFrame("DemoA", "Wait at the west gate.") +
-                      fixture::incomingWhisperFrame("テストネコ", "Meet us by the bridge./Mini");
+    const auto pair = ordinary + personal;
     for (bool save : {false, true}) {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -1232,7 +1259,7 @@ void OverlayTest::separatesMiniChatTranslationAndHistory()
         ReceivePipe input([&](ChatEvent event) {
             const bool isMini = history.rowCount() % 2 == 1;
             QCOMPARE(event.channel, isMini ? ChatChannel::Private : ChatChannel::Whisper);
-            QCOMPARE(event.sender, isMini ? QStringLiteral("テストネコ") : QStringLiteral("DemoA"));
+            QCOMPARE(event.sender, isMini ? miniName : whisperName);
             QCOMPARE(event.isReceivedMiniChat(), isMini);
             QCOMPARE(event.origin, MessageOrigin::Server);
             QVERIFY(translation.appendReceivedChat(std::move(event)));
@@ -1263,7 +1290,7 @@ void OverlayTest::separatesMiniChatTranslationAndHistory()
             QCOMPARE(original, backend.jobs.at(1 - row % 2).request.text);
             if (save) {
                 QCOMPARE(stored.at(row).event.channel, row % 2 ? ChatChannel::Private : ChatChannel::Whisper);
-                QCOMPARE(stored.at(row).event.sender, row % 2 ? QStringLiteral("テストネコ") : QStringLiteral("DemoA"));
+                QCOMPARE(stored.at(row).event.sender, row % 2 ? miniName : whisperName);
                 QCOMPARE(stored.at(row).event.message, original);
             }
         }
@@ -1277,9 +1304,18 @@ void OverlayTest::separatesMiniChatTranslationAndHistory()
     }
 }
 
+void OverlayTest::displaysMiniChatOnlyOnSelectedOverlays_data()
+{
+    addDirectChatRows();
+}
+
 void OverlayTest::displaysMiniChatOnlyOnSelectedOverlays()
 {
     using namespace cact;
+    QFETCH(QByteArray, ordinary);
+    QFETCH(QByteArray, personal);
+    QFETCH(QString, whisperName);
+    QFETCH(QString, miniName);
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     ChatHistory history;
@@ -1307,8 +1343,6 @@ void OverlayTest::displaysMiniChatOnlyOnSelectedOverlays()
     }, ReceivePipe::Mode::PublicChatLines);
     PacketChatStream stream(verifiedPacketChatProtocol());
     const auto receive = [&](QByteArrayView line) { QVERIFY(input.feedPublicChatLines(line)); };
-    const auto ordinary = fixture::incomingWhisperFrame("DemoA", "Wait at the west gate.");
-    const auto personal = fixture::incomingWhisperFrame("テストネコ", "Meet us by the bridge. /Mini");
     const auto pair = ordinary + personal;
     stream.feed({1, pair, false, false, false}, {}, receive);
     QCOMPARE(backend.jobs.size(), 2);
@@ -1326,11 +1360,13 @@ void OverlayTest::displaysMiniChatOnlyOnSelectedOverlays()
         QTRY_COMPARE(body->property("text").toString(), message);
     };
     QVERIFY(history.index(1, 0).data(ChatHistory::TranslationPendingRole).toBool());
-    expectOne(leftView, QStringLiteral("[個別]"), QStringLiteral("[テストネコ]"), QStringLiteral("Meet us by the bridge."));
-    expectOne(rightView, QStringLiteral("[ささやき]"), QStringLiteral("[DemoA]"), QStringLiteral("Wait at the west gate."));
+    const auto leftName = QStringLiteral("[%1]").arg(miniName);
+    const auto rightName = QStringLiteral("[%1]").arg(whisperName);
+    expectOne(leftView, QStringLiteral("[個別]"), leftName, QStringLiteral("Meet us by the bridge."));
+    expectOne(rightView, QStringLiteral("[ささやき]"), rightName, QStringLiteral("Wait at the west gate."));
     backend.complete(1, QStringLiteral("橋で会おう。"), true);
-    expectOne(leftView, QStringLiteral("[個別]"), QStringLiteral("[テストネコ]"), QStringLiteral("橋で会おう。"));
-    expectOne(rightView, QStringLiteral("[ささやき]"), QStringLiteral("[DemoA]"), QStringLiteral("Wait at the west gate."));
+    expectOne(leftView, QStringLiteral("[個別]"), leftName, QStringLiteral("橋で会おう。"));
+    expectOne(rightView, QStringLiteral("[ささやき]"), rightName, QStringLiteral("Wait at the west gate."));
 
     const auto dialogs = directWindows(*b);
     QCOMPARE(dialogs.size(), 1);

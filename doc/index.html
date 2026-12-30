@@ -55,7 +55,7 @@ footer{border-top:1px solid var(--line);font-size:.86rem;color:var(--muted);padd
 </div>
 <nav aria-label="目次"><a href="#start">はじめに</a><a href="#ai">翻訳の準備</a><a href="#read">ゲームで読む</a><a href="#reply">返信する</a><a href="#layout">見やすくする</a><a href="#help">困ったとき</a></nav>
 <section id="start">
-<p>CACTはGPLv3のソフトウェアです。v0.2.3のWindowsインストーラーはSignPath Foundation審査前のため未署名です。<a href="https://github.com/kwhbw54/codex-anima-translator/blob/main/PRIVACY.md">プライバシーポリシー</a>と<a href="https://github.com/kwhbw54/codex-anima-translator/blob/main/CODE_SIGNING.md">コード署名ポリシー</a>を参照してください。</p>
+<p>CACTはGPLv3のソフトウェアです。v0.2.4のWindowsインストーラーはSignPath Foundation審査前のため未署名です。<a href="https://github.com/kwhbw54/codex-anima-translator/blob/main/PRIVACY.md">プライバシーポリシー</a>と<a href="https://github.com/kwhbw54/codex-anima-translator/blob/main/CODE_SIGNING.md">コード署名ポリシー</a>を参照してください。</p>
 <h2><span>01</span>まずはデモで試してみよう</h2>
 <ol>
 <li>ダウンロードした <strong>CACT-Windows-x64-Setup.exe</strong> を開き、画面に沿ってインストールします。デスクトップにアイコンを置きたい方は、途中でチェックを入れます。</li>
@@ -102,7 +102,7 @@ footer{border-top:1px solid var(--line);font-size:.86rem;color:var(--muted);padd
 <p>例として、1枚目で全体だけ、2枚目でPTだけを選ぶと、全体とPTを翻訳し、それぞれの画面に表示します。新しい画面は全チャンネルがオンで開きます。</p>
 <p>全画面でオフにすると翻訳待ちの分も取り消します。すでに送った本文は取り消せません。</p>
 <p><strong>1対1ミニチャット</strong>は「個別チャット」をオンにした画面にだけ表示します。「ささやき」とは別に選べます。同じ画面で両方を選ぶと、ミニは <code>[個別]</code>、通常のささやきは <code>[ささやき]</code> と表示します。末尾の <code>/Mini</code> は表示・翻訳・保存の前に取り除きます。クラウドへ自動送信したくない場合は、すべてのオーバーレイで「個別チャット」をオフにしてください。</p>
-<p>どちらもチャンネルの隣に発信者名を表示し、本文だけを翻訳します。発信者名を取得できなかった行や、旧版で名前が保存されていない行は「発言者不明」と表示します。</p>
+<p>相手から届いた発言には発信者名が付きます。自分の発言はサーバーから応答が届くと <code>[自分 → 宛先名]</code> と表示されます。どちらも同じチャンネル設定に従い、翻訳対象は本文だけです。発信者名を取得できなかった行や、旧版で名前が保存されていない行は「発言者不明」と表示します。</p>
 <h3>全体・叫ぶ・一般の読み方</h3>
 <p><strong>全体・叫ぶ</strong>は Npcap で受信します。<strong>一般</strong>は設定で「一般の範囲を選ぶ」を押し、ゲーム画面で［一般］の見出しから本文の右端まで囲みます。ゲームが前面にある間、［一般］の付いた行だけを自動で読み取ります。翻訳欄は選んだ範囲の外に移してください。</p>
 <p>範囲は起動するたびに選びます。読み取りを止めるには設定の「一般の読み取りを停止」を押します。別のウィンドウが重なっていたり、文字が小さかったりすると、認識に失敗することがあります。</p>
@@ -176,6 +176,6 @@ footer{border-top:1px solid var(--line);font-size:.86rem;color:var(--muted);padd
 <p>個人設定や保存した連携情報はアプリ本体と別の場所に残ります。必要に応じて先に連携を解除してください。別途導入した Npcap や AI モデルは削除されません。</p></details>
 </section>
 </main>
-<footer><span>Codex Anima Chat Translator · Windows v0.2.3</span><a href="#top">先頭に戻る ↑</a></footer>
+<footer><span>Codex Anima Chat Translator · Windows v0.2.4</span><a href="#top">先頭に戻る ↑</a></footer>
 </body>
 </html>

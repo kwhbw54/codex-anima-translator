@@ -78,6 +78,15 @@ QByteArray incomingWhisperFrame(QByteArrayView sender, QByteArrayView message)
     return frame(0x00b0, body);
 }
 
+QByteArray sentWhisperFrame(QByteArrayView recipient, QByteArrayView message, char trailer)
+{
+    QByteArray body;
+    appendField(body, recipient);
+    appendField(body, message);
+    body.append(trailer);
+    return frame(0x00b1, body);
+}
+
 DemoFrame demoFrame(int index)
 {
     Q_ASSERT(index >= 0 && index < DemoEntryCount);

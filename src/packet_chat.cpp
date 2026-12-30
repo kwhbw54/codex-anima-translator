@@ -1,5 +1,6 @@
 #include "packet_chat.h"
 
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -17,7 +18,7 @@ constexpr qsizetype MaxSenderBytes = 256;
 constexpr qsizetype ChatFieldLengthBytes = 2 * sizeof(quint16);
 constexpr qsizetype PartyNameOffset = 4;
 constexpr quint16 IncomingWhisperOpcode = 0x00b0;
-constexpr quint16 LegacyWhisperOpcode = 0x00b1;
+constexpr quint16 SentWhisperOpcode = 0x00b1;
 constexpr QLatin1StringView PrivateChannelName("private");
 constexpr auto MaxNamedBodyBytes = MaxSenderBytes + MaxMessageBytes + ChatFieldLengthBytes;
 constexpr auto MaxBoundaryBytes = 2 * StreamDecoder::MaxBufferedBytes + StreamDecoder::HeaderBytes +
@@ -93,10 +94,17 @@ struct ChatDecoder {
     std::optional<DecodeIssue> (*diagnose)(QByteArrayView) = nullptr;
 };
 
-std::optional<DecodeIssue> readIncomingWhisper(QByteArrayView body, ChatEvent &event)
+template<quint16 Opcode>
+std::optional<DecodeIssue> readWhisper(QByteArrayView body, ChatEvent &event)
 {
-    // 0x00b0 carries two length-prefixed UTF-8 strings. A 15-byte name
-    // therefore puts the first byte of the message at offset 19.
+    // Both frames carry a length-prefixed name and message. Only the server
+    // echo includes one additional byte, whose meaning is not established.
+    if constexpr (Opcode == SentWhisperOpcode) {
+        if (body.size() < ChatFieldLengthBytes + 1) {
+            return DecodeIssue::InvalidMessageLength;
+        }
+        body.chop(1);
+    }
     if (body.size() < sizeof(quint16) || qFromLittleEndian<quint16>(body.data()) > MaxSenderBytes) {
         return DecodeIssue::InvalidNameLength;
     }
@@ -105,18 +113,8 @@ std::optional<DecodeIssue> readIncomingWhisper(QByteArrayView body, ChatEvent &e
         return *issue;
     }
     event = std::get<ChatEvent>(std::move(named));
-    return std::nullopt;
-}
-
-template<quint16 Opcode>
-std::optional<DecodeIssue> readWhisper(QByteArrayView body, ChatEvent &event)
-{
-    if constexpr (Opcode == IncomingWhisperOpcode) {
-        if (auto issue = readIncomingWhisper(body, event)) {
-            return issue;
-        }
-    } else if (auto issue = readObservedText<7, 1>(body, event.message)) {
-        return issue;
+    if constexpr (Opcode == SentWhisperOpcode) {
+        event.directRecipient = std::exchange(event.sender, QString{});
     }
     // The length on the wire includes the marker. Classify before dropping it.
     constexpr QStringView suffix = u"/Mini";
@@ -134,10 +132,20 @@ std::optional<DecodeIssue> readWhisper(QByteArrayView body, ChatEvent &event)
     return std::nullopt;
 }
 
+QString packetSenderLabel(const ChatEvent &event)
+{
+    if (event.directRecipient.isEmpty()) {
+        return event.sender;
+    }
+    const auto label = QCoreApplication::translate("DirectChat", "自分 → %1").arg(event.directRecipient);
+    // Do not discard the message if adding the label would exceed the IPC limit.
+    return label.toUtf8().size() <= MaxSenderBytes ? label : QCoreApplication::translate("DirectChat", "自分");
+}
+
 template<quint16 Opcode>
 constexpr ChatDecoder whisperDecoder()
 {
-    static_assert(Opcode == IncomingWhisperOpcode || Opcode == LegacyWhisperOpcode);
+    static_assert(Opcode == IncomingWhisperOpcode || Opcode == SentWhisperOpcode);
     return {Opcode, ChatChannel::Whisper, QLatin1StringView("whisper"),
             [](QByteArrayView body) -> OpcodeRegistry::Result {
                 ChatEvent event;
@@ -161,7 +169,7 @@ constexpr std::array ChatDecoders{
     ChatDecoder{0x007e, ChatChannel::Party, QLatin1StringView("party"),
                 decodeNamedOrObservedChat<ChatChannel::Party, PartyNameOffset, 11>},
     whisperDecoder<IncomingWhisperOpcode>(),
-    whisperDecoder<LegacyWhisperOpcode>(),
+    whisperDecoder<SentWhisperOpcode>(),
     ChatDecoder{0x0113, ChatChannel::Guild, QLatin1StringView("guild"),
                 decodeNamedOrObservedChat<ChatChannel::Guild, 0, 7>},
 };
@@ -416,7 +424,7 @@ void PacketChatStream::feed(CapturedTcpSegment segment, TcpReassembler::TimePoin
         }
         QJsonObject record{
             {QStringLiteral("channel"), channel},
-            {QStringLiteral("sender"), event.sender},
+            {QStringLiteral("sender"), packetSenderLabel(event)},
             {QStringLiteral("message"), event.message},
             {QStringLiteral("source"), QStringLiteral("packet")},
         };

@@ -43,6 +43,9 @@ struct ChatEvent {
     SpeakerKind speaker = SpeakerKind::Unknown;
     // Only a verified /Mini frame may use the automatic private-chat path.
     bool miniChat = false;
+    // A server echo names the peer, not the local character. Keep the fields
+    // separate until the receiver formats the overlay's sender label.
+    QString directRecipient{};
 
     [[nodiscard]] bool isReceivedMiniChat() const
     {

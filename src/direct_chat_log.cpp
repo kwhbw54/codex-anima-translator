@@ -288,6 +288,9 @@ void DirectChatLog::decoded(const ChatEvent &event, Handoff result)
     QJsonObject row{{"event", "decoded"}, {"channel", channelName(event.channel)},
                     {"sender_present", !event.sender.isEmpty()}, {"mini_suffix", suffix},
                     {"handoff", handoffName(result)}};
+    if (!event.directRecipient.isEmpty()) {
+        row.insert(QStringLiteral("sent_echo"), true);
+    }
     addTest(row, label);
     write(row);
 }

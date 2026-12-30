@@ -42,7 +42,7 @@ try {
     }
     foreach ($file in $exe, (Join-Path $install 'cact-windows-chat-capture.exe')) {
         $info = (Get-Item -LiteralPath $file).VersionInfo
-        if ($info.ProductName -cne 'Codex Anima Chat Translator' -or $info.ProductVersion -cne '0.2.3') { throw "Incorrect version information: $file" }
+        if ($info.ProductName -cne 'Codex Anima Chat Translator' -or $info.ProductVersion -cne '0.2.4') { throw "Incorrect version information: $file" }
         if ($ExpectedSigner) { Assert-Signed $file }
     }
     if ($ExpectedSigner) { Assert-Signed $uninstall }
